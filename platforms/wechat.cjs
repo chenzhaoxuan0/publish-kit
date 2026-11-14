@@ -18,7 +18,7 @@
  *   node platforms/wechat.cjs check                 # 连通性检查（先比对出口 IP，再取 token，无写入）
  *   node platforms/wechat.cjs verify --media-id <草稿 media_id>
  *                    # **只读**核查：这条草稿到底在不在草稿箱里（只调 draft/get / draft/batchget，不碰任何写入接口）
- *   node platforms/wechat.cjs push --media <图片目录> --title "<标题 ≤32 字>"
+ *   node platforms/wechat.cjs push --media <图片目录> --title "<标题 ≤20 字>"
  *                    [--body-file <纯文本正文>] [--count N] [--app-id <appId>]
  *                    [--material-ids "<id1,id2,...>"] [--content-key <key>] [--variant <v>] [--allow-repeat]
  *
@@ -67,7 +67,7 @@ const cfg = require('../lib/config.cjs');
 const ledger = require('../lib/ledger.cjs');
 
 const API = 'https://api.weixin.qq.com';
-const TITLE_MAX = 32; // newspic 标题上限（微信平台限制，官方：总长度不超过32个字）
+const TITLE_MAX = 20; // newspic 标题上限（2026-11-14 用户裁定：微信贴图标题 20 字；旧值 32 是错的）
 const BODY_WARN = 1100; // 贴图配文建议上限（超过仅告警，不阻断）
 // newspic content 实测硬上限（经二分实测确定：1265 字通过 / 1266 字失败 → errcode 45166
 // "invalid content hint"）。官方文档写的是 2 万字符，那是普通图文类型的上限；
@@ -393,7 +393,7 @@ async function main() {
       '  node platforms/wechat.cjs ip\n' +
       '  node platforms/wechat.cjs check\n' +
       '  node platforms/wechat.cjs verify --media-id <草稿 media_id>   # 只读核查草稿在不在\n' +
-      '  node platforms/wechat.cjs push --media <图片目录> --title "<标题 ≤32 字>" [--body-file <纯文本>] [--count N] [--app-id <appId>]\n' +
+      '  node platforms/wechat.cjs push --media <图片目录> --title "<标题 ≤20 字>" [--body-file <纯文本>] [--count N] [--app-id <appId>]\n' +
       '                    [--material-ids "<id1,id2,...>"] [--content-key <key>] [--variant <v>] [--allow-repeat]'
     );
     process.exit(cmd ? 1 : 0);
@@ -439,7 +439,7 @@ async function main() {
   if (cmd === 'check') { ok('token 获取成功，API 通道可用。'); finish(0); return; }
 
   const title = args.title || '';
-  if (!title) fail('缺少 --title（newspic 标题必填，≤32 字）');
+  if (!title) fail('缺少 --title（newspic 标题必填，≤20 字）');
   if ([...title].length > TITLE_MAX) fail(`标题 ${[...title].length} 字超过 newspic 上限 ${TITLE_MAX} 字：${title}`);
 
   let content = '';
