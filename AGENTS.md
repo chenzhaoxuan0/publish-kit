@@ -66,7 +66,7 @@ node bin/publish-all.cjs --platforms douyin,weibo,zhihu --kind image \
 - **槽位隔离**：单个槽位物料缺失、台账已触达（`resumeSkipped`）或配额超限（`quotaSkipped`）时仅跳过该槽位，其余就绪槽位正常执行（输出 `partial: true`）。传 `--strict` 恢复全量阻塞。
 - **可选资源降级**：可选封面（`cover`/`vertical`/`horizontal`/`cover16x9`）或长文 `mediaDir` 缺失时告警并清空该字段，不阻塞整个槽位。
 - **`bodyFallback`**：分稿不存在时回退使用 `bodyFallback` 并告警。
-- **外链口径**：长文默认 `allowUrls: true`；短图文/视频发现外链或联系方式默认仅 WARN（需硬拦截时传 `forbidUrls: true` / `forbidContacts: true` 或 `--strict`）。
+- **外链口径**：长文默认 `allowUrls: true`；短图文/视频发现外链或联系方式默认仅 WARN（需硬拦截时由编程调用 `lib/preflight.cjs` 传 `forbidUrls: true` / `forbidContacts: true` / `strict: true`；CLI `--strict` 控制编排层清单/台账/配额全量阻断）。
 
 ### 3 泳道调度与双驱动
 
@@ -106,5 +106,5 @@ node bin/publish-all.cjs --platforms douyin,weibo,zhihu --kind image \
 ## 改代码与自检纪律
 
 - 改选择题/选择器前先读目标脚本头部与正文的坑位注释，出现「看着对但结果恒空」时先写真机探针抓地面真相，不猜参数。
-- `lib/` 改动后必须跑 `node selftest.cjs`（当前 **226 项**离线自检，不写入 `./logs/`）；平台脚本改动后至少跑 `node --check platforms/<file>.cjs`。
+- `lib/` 改动后必须跑 `node selftest.cjs`（当前 **228 项**离线自检，不写入 `./logs/`）；平台脚本改动后至少跑 `node --check platforms/<file>.cjs`。
 - 大文件（>48MB）走 `lib/bigfile-upload.cjs` 的 `setVideoFile()`；不要动 `runtime.profile_dir`。

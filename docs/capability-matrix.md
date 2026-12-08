@@ -22,7 +22,7 @@
 | **PicGo 图床上传** | ✅ | `lib/picgo-upload.cjs` | 配置驱动 + SHA-1 内容寻址磁盘缓存 + 并发 1 稳态上传 |
 | **平台注册表与链接域名闸** | ✅ | `lib/platforms.cjs` · `lib/platform-urls.cjs` | 15 通道唯一事实源；全形态 URL 校验 + 小红书（`xiaohongshu.com`/`xhslink.com`/`xhs.cn`）零 HTTP 核验 |
 | **大文件直传与平台专项工具** | ✅ | `lib/bigfile-upload.cjs` · `lib/zhihu-upload-gate.cjs` · `lib/douyin-*.cjs` | >48MB CDP 原生直传（含 shadowRoot 穿透）、知乎上传双计数门禁、抖音合集/配乐/话题复用库 |
-| **离线自检套件** | ✅ | `selftest.cjs` | **226 项**离线自检（不连浏览器、不污染 `./logs/`） |
+| **离线自检套件** | ✅ | `selftest.cjs` | **228 项**离线自检（不连浏览器、不污染 `./logs/`） |
 
 ---
 
@@ -71,4 +71,4 @@
 - **只沉淀通用机制，不混入上游业务目录结构或私有文案**。
 - **硬闸必须有实测依据**（如视频号短标题 ≤16 字、公众号 newspic ≤2200 字节）；未实测上限用软线 WARN。
 - **遇「逻辑看着对但结果恒空」时**：写真机探针 `import` 真实模块对照 DOM 快照，每轮只改一处，不在错误假设上调超时参数。
-- **自检入口**：`node selftest.cjs`（**226 项**离线全绿）。
+- **自检入口**：`node selftest.cjs`（**228 项**离线全绿）。

@@ -14,6 +14,7 @@ const {
   DEFAULT_ACCENT,
 } = require('../lib/md-to-wechat-html.cjs');
 const { convertZhihu, ZHIHU_CONTENT_MAX } = require('../lib/md-to-zhihu-html.cjs');
+const { EXIT, nextActionFor } = require('../lib/exit-codes.cjs');
 
 const BOOL_FLAGS = new Set(['no-verify', 'keep-title-h1', 'allow-overflow', 'json', 'help', 'h']);
 
@@ -53,28 +54,51 @@ function usage() {
   );
 }
 
+function failJsonOrExit(asJson, exitCode, msg, extra = {}) {
+  if (asJson) {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        exitCode,
+        nextAction: nextActionFor(exitCode),
+        error: msg,
+        errors: [msg],
+        ...extra,
+      })
+    );
+  } else {
+    console.error('✗ ' + msg);
+  }
+  process.exit(exitCode);
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
+  const asJson = Boolean(args.json);
   const target = String(args._[0] || '').trim().toLowerCase();
   if (args.help || !target) {
-    usage();
-    process.exit(target ? 1 : 0);
+    if (!asJson) usage();
+    if (args.help) {
+      if (asJson) {
+        console.log(JSON.stringify({ ok: true, exitCode: EXIT.OK, nextAction: nextActionFor(EXIT.OK) }));
+      }
+      process.exit(EXIT.OK);
+    }
+    failJsonOrExit(asJson, EXIT.USAGE, '缺少转换目标（可选 wechat | zhihu）');
   }
   if (!['wechat', 'zhihu'].includes(target)) {
-    console.error('未知目标格式：' + target + '（可选 wechat | zhihu）');
-    usage();
-    process.exit(1);
+    if (!asJson) usage();
+    failJsonOrExit(asJson, EXIT.USAGE, '未知目标格式：' + target + '（可选 wechat | zhihu）', { target });
   }
 
   const inPath = String(args.in || '').trim();
   const outPath = String(args.out || '').trim();
   if (!inPath || !outPath) {
-    usage();
-    process.exit(1);
+    if (!asJson) usage();
+    failJsonOrExit(asJson, EXIT.USAGE, '缺少必填参数 --in 或 --out', { target });
   }
   if (!fs.existsSync(inPath)) {
-    console.error('✗ 输入文件不存在：' + inPath);
-    process.exit(1);
+    failJsonOrExit(asJson, EXIT.PREFLIGHT, '输入文件不存在：' + inPath, { target });
   }
 
   const md = fs.readFileSync(inPath, 'utf8');
@@ -82,7 +106,6 @@ function main() {
   const imgPrefix = String(args['media-prefix'] || 'media-longform').trim();
   const keepTitleH1 = Boolean(args['keep-title-h1']);
   const verify = !args['no-verify'];
-  const asJson = Boolean(args.json);
   const mediaOut = String(args['media-out'] || '').trim();
 
   let maxChars;
@@ -121,12 +144,7 @@ function main() {
       });
     }
   } catch (e) {
-    if (asJson) {
-      console.log(JSON.stringify({ ok: false, target, errors: [e.message] }));
-    } else {
-      console.error('❌ ' + e.message);
-    }
-    process.exit(1);
+    failJsonOrExit(asJson, EXIT.PREFLIGHT, e.message, { target });
   }
 
   const absOut = path.resolve(outPath);
@@ -135,8 +153,11 @@ function main() {
     fs.writeFileSync(absOut, result.html, 'utf8');
   }
 
+  const exitCode = result.ok ? EXIT.OK : EXIT.PREFLIGHT;
   const summary = {
     ok: result.ok,
+    exitCode,
+    nextAction: nextActionFor(exitCode),
     target,
     out: result.ok ? absOut : '',
     chars: result.chars,
@@ -161,7 +182,7 @@ function main() {
     }
   }
 
-  process.exit(result.ok ? 0 : 1);
+  process.exit(exitCode);
 }
 
 main();

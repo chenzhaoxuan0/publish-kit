@@ -24,7 +24,7 @@
 | 缺单个槽位物料但其余平台仍运行 | 默认 `--strict` 为关闭，开启槽位级隔离 | 属预期行为：检查 JSON 中的 `partial: true`、`failedSlots`、`resumeSkipped`、`quotaSkipped`；要全有或全无请加 `--strict` |
 | 缺封面或长文 `mediaDir` 没报错 | 可选封面与长文 `mediaDir` 已降级为 WARN 并清空字段 | 在平台后台人工补图；核心 `bodyFile` / `video` / `media` 缺失仍会隔离该槽位 |
 | 分稿文件缺失但继续填单 | 触发了 `bodyFallback` 兜底 | 属于告警级别，发布前请人工复核兜底文案 |
-| 短图文含外链或联系方式没被拦 | 默认仅 WARN，只有长文默认 `allowUrls: true` | 需硬拦截时传 `forbidUrls: true` / `forbidContacts: true` 或 `--strict` |
+| 短图文含外链或联系方式没被拦 | 默认仅 WARN，长文默认 `allowUrls: true` | 需硬拦截时在调用 `lib/preflight.cjs` 时传 `forbidUrls: true` / `forbidContacts: true` / `strict: true`（CLI `--strict` 仅控制编排层槽位/台账/配额隔离） |
 | `sent_unconfirmed` 传 `--allow-repeat` 仍报错（exit 12） | 已触达提交但未确认结果的终态保护 | **严禁自动重试**！人工去平台后台确认是否已发出后再手动改台账 |
 
 ---
@@ -79,7 +79,7 @@
 
 ### 公众号（`wechat.cjs` / `wechat-article.cjs` / `wechat-article-browser.cjs`）
 
-- **贴图 `45166` 与 2200 UTF-8 字节硬线**：newspic 正文不仅受限于 1265 字符，中英/emoji 混排超过 **2200 UTF-8 字节**同样触发 `errcode 45166`；`lib/preflight.cjs` 用 `bodyMaxBytes: 2200` 在本地提前拦截。
+- **贴图 `45166` 与 2200 UTF-8 字节预警**：newspic 正文不仅建议 ≤1265 字符，中英/emoji 混排超过 **2200 UTF-8 字节**也可能触发 `errcode 45166`；`platforms/wechat.cjs` 当前按 2200 字节本地预警，调用 `lib/preflight.cjs` 传 `limits.bodyMaxBytes: 2200` 时可本地硬拦截。
 - **长文 API → 网页自动降级**：`wechat-article.cjs` 在 API 正文 >20,000 字符或运行时出现 `errcode 45166`（由 `lib/longform-channel.cjs` `isLengthFailure` 判定）时，编排器自动降级到 `wechat-article-browser.cjs`。
 - **网页编辑器仅允许 clipboard-only 粘贴**：`wechat-article-browser.cjs` 显式限定 `strategies: ['clipboard']`（`execCommand` 会导致 mp 编辑器存下双份正文），正文图片先经 `uploadContentImage` 转存 `mmbiz.qpic.cn` 再粘贴，最后只点「保存为草稿」。
 - **`invalid ip`（40164）**：运行 `node platforms/wechat.cjs ip` 查当前出口 IP 并加入公众号基本配置 IP 白名单。

@@ -55,7 +55,7 @@ ls ~/.agents/skills/publish-kit/
 
 # 2. 工具本体能不能跑
 cd <publish-kit 目录>
-node selftest.cjs                 # 226 项离线自检，不连浏览器、不写 ./logs
+node selftest.cjs                 # 228 项离线自检，不连浏览器、不写 ./logs
 node bin/doctor.cjs --no-launch --json
 ```
 
@@ -103,7 +103,7 @@ publish-kit/
 ├── docs/
 │   ├── capability-matrix.md         能力矩阵与实战演进
 │   └── manifest.example.yaml        发布清单模板（含图文/视频/长文）
-├── selftest.cjs                     226 项离线自检
+├── selftest.cjs                     228 项离线自检
 └── AGENTS.md                        给 AI agent 的完整操作说明
 ```
 

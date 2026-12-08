@@ -43,7 +43,7 @@ node bin/publish-manifest.cjs <manifest.yaml> --json          # 推荐；同物�
 - **默认 `--strict` 关闭**：单槽位物料/台账/配额失败仅隔离该槽位（`partial: true`、`failedSlots`、`resumeSkipped`、`quotaSkipped`），其余槽位照常执行；加 `--strict` 全量拦截。
 - **可选资源降 WARN**：缺可选封面（`cover`/`vertical`/`horizontal`/`cover16x9`）或长文 `mediaDir` 仅 WARN 并清空。
 - **`bodyFallback`**：分稿不存在时回退兜底稿并 WARN。
-- **外链口径**：长文允许外链；短图文/视频默认仅 WARN，传 `forbidUrls: true` / `--strict` 才 FAIL。
+- **外链口径**：长文默认允许外链（`allowUrls: true`）；短图文/视频默认仅 WARN，调用 `lib/preflight.cjs` 传 `forbidUrls: true` / `forbidContacts: true` / `strict: true` 才 FAIL（CLI `--strict` 用于编排级清单/台账/配额全量阻断）。
 - **3 泳道并发=6**：默认浏览器并发 **6**（`KIT_BROWSER_CONCURRENCY` 覆盖）；`api` 泳道（公众号）独立并行；`exclusive` 槽位串行。
 
 ## 15 条自动通道 + 人工小红书
@@ -55,16 +55,16 @@ node bin/publish-manifest.cjs <manifest.yaml> --json          # 推荐；同物�
 - **双驱动**：`playwright`（CDP Chrome）vs `ego`（`lib/ego-direct.cjs` 直调，无 PowerShell 冷启动；Windows 有浏览器槽位时 `bin/ego-window-restore.ps1` 自动恢复窗口）。
 - **辅助**：`node bin/convert.cjs wechat|zhihu --in <md> --out <html> --json` · `node bin/login.cjs <平台> --json`。
 
-## 平台硬限制
+## 平台上限与软线（以代码为准）
 
 | 平台 | 图文（`image`） | 视频（`video`） | 长文（`longform`） |
 |---|---|---|---|
-| **公众号** | 标题 ≤20，正文 ≤1265 字且 **≤2200 UTF-8 字节**，≤20 图（首=封面） | — | 标题 ≤64，API ≤20000 字（超限转网页） |
-| **抖音** | 标题 ≤30，正文 ≤900，≤35 图 | 标题 ≤30，正文 ≤900 | 标题 ≤30，正文 ≤20000 |
-| **视频号** | — | **短标题 ≤16（硬闸）**，正文 ≤1000 | — |
+| **公众号** | 标题 ≤20，正文建议 ≤1265 字（>2200 UTF-8 字节本地预警，超限由微信服务端报 `45166`），≤20 图（首=封面） | — | 标题 ≤64，API ≤20000 字（超限转网页） |
+| **抖音** | 标题 ≤30，正文软线 1000（建议 ≤900），≤35 图 | 标题 ≤30，正文软线 1000（建议 ≤900） | 标题 ≤30，正文 ≤20000 |
+| **视频号** | — | **短标题 ≤16（硬闸）**，正文软线 1000 | — |
 | **B站** | — | 标题 ≤80，**`--tags` 必填** | 标题 ≤50，正文 ≤100000（免 tags） |
-| **知乎** | 正文软线，标题并入首行 | 标题 ≤100 | 标题 ≤100 |
-| **微博** | 正文软线 900，`#tag#` | — | 标题 ≤32，正文 ≤90000 |
+| **知乎** | 正文软线，默认填标题框（加 `--title-in-body` 时并入首行） | 标题 ≤100 | 标题 ≤100 |
+| **微博** | 正文软线 2000（建议 900），`#tag#` | — | 标题 ≤32，正文 ≤90000 |
 | **头条** | — | — | 标题 ≤30 |
 
 详参 `references/commands.md` 与 `references/troubleshooting.md`。

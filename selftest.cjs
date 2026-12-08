@@ -33,6 +33,7 @@ function section(t) {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-selftest-'));
 
 async function main() {
+try {
 
 // ═══ 1. lib/wait.cjs ═══════════════════════════════════════════════
 section('lib/wait.cjs');
@@ -643,12 +644,16 @@ section('lib/platform-urls.cjs');
   // ⚠️ 禁核验：小红书**一个 HTTP 请求都不许发**
   let calls = 0;
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (...a) => {
+  globalThis.fetch = async () => {
     calls++;
-    return realFetch(...a);
+    throw new Error('XHS verifyUrl must not invoke fetch');
   };
-  const v = await urls.verifyUrl('https://www.xiaohongshu.com/explore/600000000000000000000001');
-  globalThis.fetch = realFetch;
+  let v;
+  try {
+    v = await urls.verifyUrl('https://www.xiaohongshu.com/explore/600000000000000000000001');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
   ok('小红书核验被跳过', v.skipped === true && v.ok === null);
   ok('小红书核验零 HTTP 请求', calls === 0, `实发 ${calls} 次`);
 }
@@ -1531,17 +1536,47 @@ section('lib/exit-codes.cjs + --json 冒烟');
       { cwd: __dirname, encoding: 'utf8' }
     );
     const cj = JSON.parse(String(cr.stdout || '').trim().split(/\r?\n/).pop() || '{}');
-    ok(`convert.cjs ${tgt} --json 退出 0`, cr.status === 0 && cj.ok === true && fs.existsSync(outHtml));
+    ok(
+      `convert.cjs ${tgt} --json 退出 0 含 exitCode/nextAction`,
+      cr.status === 0 && cj.ok === true && cj.exitCode === 0 && cj.nextAction === 'REPORT_AND_STOP' && fs.existsSync(outHtml)
+    );
   }
+  const cMiss = spawnSync(
+    process.execPath,
+    [path.join(__dirname, 'bin', 'convert.cjs'), 'wechat', '--in', path.join(tmp, 'missing.md'), '--out', path.join(tmp, 'miss.html'), '--json'],
+    { cwd: __dirname, encoding: 'utf8' }
+  );
+  const cMissJson = JSON.parse(String(cMiss.stdout || '').trim().split(/\r?\n/).pop() || '{}');
+  ok('convert.cjs 缺失输入退出 10 含 exitCode/nextAction', cMiss.status === 10 && cMissJson.exitCode === 10 && cMissJson.nextAction === 'FIX_CONTENT_OR_MANIFEST');
+
+  // longform.fetchImage 小红书零 HTTP 拦截
+  const { fetchImage } = require('./lib/longform.cjs');
+  const savedFetch = globalThis.fetch;
+  let lfFetchCalls = 0;
+  globalThis.fetch = async () => {
+    lfFetchCalls++;
+    throw new Error('fetch must not be called for XHS');
+  };
+  let xhsBlocked1 = false;
+  let xhsBlocked2 = false;
+  try {
+    try { await fetchImage('https://www.xiaohongshu.com/a.jpg'); } catch (e) { xhsBlocked1 = /小红书域名零 HTTP/.test(e.message); }
+    try { await fetchImage('https://xhs.cn/a.jpg'); } catch (e) { xhsBlocked2 = /小红书域名零 HTTP/.test(e.message); }
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
+  ok('longform.fetchImage 拦截小红书域名且零 fetch', xhsBlocked1 && xhsBlocked2 && lfFetchCalls === 0);
 }
 
 // ═══ 汇总 ══════════════════════════════════════════════════════════
 console.log(`\n${'═'.repeat(50)}`);
 console.log(`自检结果：✓ ${pass} 通过 / ✗ ${fail} 失败`);
 console.log(`${'═'.repeat(50)}\n`);
-try {
-  fs.rmSync(tmp, { recursive: true, force: true });
-} catch (_) {}
+} finally {
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  } catch (_) {}
+}
 process.exit(fail ? 1 : 0);
 }
 

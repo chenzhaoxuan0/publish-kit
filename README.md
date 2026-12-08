@@ -112,7 +112,7 @@ node bin/publish-manifest.cjs docs/manifest.example.yaml --resume --json
 node bin/publish-all.cjs --platforms douyin,weibo,zhihu --kind image \
   --media ./cards --count 8 --title "标题" --body-file body.txt --json
 
-# 离线自检（226 项，不连浏览器、不写 ./logs）
+# 离线自检（228 项，不连浏览器、不写 ./logs）
 node selftest.cjs
 ```
 
