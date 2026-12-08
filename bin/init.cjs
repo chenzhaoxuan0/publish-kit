@@ -12,9 +12,12 @@ const path = require('path');
 const readline = require('readline');
 const YAML = require('yaml');
 const cfg = require('../lib/config.cjs');
+const { EXIT, nextActionFor } = require('../lib/exit-codes.cjs');
 
 const C_BOLD = '\x1b[1m';
 const C_RESET = '\x1b[0m';
+const JSON_MODE = process.argv.includes('--json');
+const log = (...a) => { if (!JSON_MODE) console.log(...a); };
 
 // 内容领域 → 各平台分区建议。全部可在向导里改，也可留空让脚本跳过。
 // 新增领域就在这里加一条；key 用 slug。
@@ -52,6 +55,7 @@ const PLATFORMS = [
   { key: 'weibo', label: '微博', def: true },
   { key: 'shipinhao', label: '视频号', def: false },
   { key: 'wechat', label: '公众号（走 API，需凭证）', def: true },
+  { key: 'toutiao', label: '今日头条（长文线）', def: false },
 ];
 
 function rl() {
@@ -90,7 +94,7 @@ let readLine = async () => null;
 async function ask(q, def = '') {
   if (rlClosed) return def;
   const suffix = def ? ` [${def}]` : '';
-  process.stdout.write(`  ${q}${suffix}: `);
+  if (!JSON_MODE) process.stdout.write(`  ${q}${suffix}: `);
   const ans = await readLine();
   return (ans === null ? '' : String(ans).trim()) || def;
 }
@@ -108,13 +112,13 @@ async function main() {
   readLine = makeReader(r);
   const out = {};
 
-  console.log('\npublish-kit 首次配置');
-  console.log('─'.repeat(60));
-  console.log('所有「分区/分类/合集」这类字段，留空 = 脚本不碰它并在控制台提醒你手填。');
-  console.log('脚本不会猜一个值替你填上。\n');
+  log('\npublish-kit 首次配置');
+  log('─'.repeat(60));
+  log('所有「分区/分类/合集」这类字段，留空 = 脚本不碰它并在控制台提醒你手填。');
+  log('脚本不会猜一个值替你填上。\n');
 
   // ── 运行时 ──────────────────────────────────────────────
-  console.log('[1/5] 运行环境');
+  log('[1/5] 运行环境');
   const cdpPort = await ask('CDP 端口（占用会起不来，Windows 上先查保留段）', '39223');
   out.runtime = {
     cdp_url: `http://127.0.0.1:${cdpPort}`,
@@ -123,16 +127,16 @@ async function main() {
   };
 
   // ── 内容领域 ────────────────────────────────────────────
-  console.log('\n[2/5] 内容领域');
+  log('\n[2/5] 内容领域');
   const slugs = Object.keys(DOMAIN_PRESETS);
-  slugs.forEach((s, i) => console.log(`  ${i + 1}) ${DOMAIN_PRESETS[s].label}  (${s})`));
-  console.log(`  ${slugs.length + 1}) 其他（不预设，各平台字段全留空由你手填）`);
+  slugs.forEach((s, i) => log(`  ${i + 1}) ${DOMAIN_PRESETS[s].label}  (${s})`));
+  log(`  ${slugs.length + 1}) 其他（不预设，各平台字段全留空由你手填）`);
   const pick = (await ask('你的内容领域是哪个？可输序号或 slug', '1')).trim();
   const slug = /^\d+$/.test(pick) ? slugs[Number(pick) - 1] : pick;
   const preset = DOMAIN_PRESETS[slug] || null;
   out.content = { domain: preset ? preset.label : slug, language: 'zh' };
 
-  console.log(
+  log(
     preset
       ? `  → 选中「${preset.label}」，下面会按它给各平台分区建议值`
       : '  → 不套用预设，各平台分区/分类/领域将全部留空'
@@ -142,7 +146,7 @@ async function main() {
   // 注意：这里问出来的开关必须和 platforms 下的字段一一对应上。平台脚本只认
   // config.yaml 里的字段，init 不写某个字段，脚本就永远读到 undefined——
   // 「用户在向导里答了要，脚本却因为字段不存在而不做」是最难自查的一类 bug。
-  console.log('\n[3/5] 启用哪些平台');
+  log('\n[3/5] 启用哪些平台');
   out.platforms = {};
   for (const p of PLATFORMS) {
     const on = await yesno(`${p.label}`, p.def);
@@ -162,16 +166,16 @@ async function main() {
   }
 
   // ── 分区/分类/领域 ──────────────────────────────────────
-  console.log('\n[4/5] 各平台分区 / 分类 / 领域');
+  log('\n[4/5] 各平台分区 / 分类 / 领域');
   for (const [pk, spec] of Object.entries(preset ? preset.hints : {})) {
     if (!out.platforms[pk] || !out.platforms[pk].enabled) continue;
     const ans = await ask(`  ${spec.label}（回车=用建议「${spec.suggest}」，输入 '-' = 不填）`, spec.suggest);
     out.platforms[pk][spec.key] = ans === '-' ? '' : ans;
   }
-  if (!preset) console.log('  （未套用预设，跳过）');
+  if (!preset) log('  （未套用预设，跳过）');
 
   // ── 发布策略 + 公众号凭证 ───────────────────────────────
-  console.log('\n[5/5] 发布策略');
+  log('\n[5/5] 发布策略');
   out.publish = {
     declare_ai: await yesno('自动勾选「含 AI 生成内容」声明', true),
     screenshot_dir: './screenshots',
@@ -185,9 +189,9 @@ async function main() {
   }
 
   if (out.platforms.wechat && out.platforms.wechat.enabled) {
-    console.log('\n  公众号走官方 API，需要你自己的凭证：');
-    console.log('  获取路径：mp.weixin.qq.com → 设置与开发 → 基本配置');
-    console.log('  另外要把你本机公网 IP 加进「IP 白名单」，否则报 invalid ip。');
+    log('\n  公众号走官方 API，需要你自己的凭证：');
+    log('  获取路径：mp.weixin.qq.com → 设置与开发 → 基本配置');
+    log('  另外要把你本机公网 IP 加进「IP 白名单」，否则报 invalid ip。');
     out.platforms.wechat.app_id = await ask('  AppID（回车=稍后再填）', '');
     out.platforms.wechat.app_secret = await ask('  AppSecret（回车=稍后再填）', '');
     out.platforms.wechat.max_images = 20;
@@ -202,25 +206,6 @@ async function main() {
 
   r.close();
 
-  if (DRY) {
-    console.log('\n' + '─'.repeat(60));
-    console.log(`${C_BOLD}--dry-run：以下内容将被写入 config.yaml${C_RESET}\n`);
-    console.log(text);
-    console.log('未写入任何文件。');
-    return;
-  }
-
-  const target = cfg.CONFIG_PATH;
-  const existed = fs.existsSync(target);
-  if (existed) {
-    const bak = `${target}.bak`;
-    fs.copyFileSync(target, bak);
-    console.log(`\n  已备份旧配置 → ${bak}`);
-  }
-  fs.writeFileSync(target, text, 'utf8');
-
-  console.log('\n' + '─'.repeat(60));
-  console.log(`✅ 配置已写入：${target}`);
   const emptyFields = [];
   for (const [k, v] of Object.entries(out.platforms)) {
     if (!v.enabled) continue;
@@ -228,15 +213,78 @@ async function main() {
       if (f in v && !v[f]) emptyFields.push(`platforms.${k}.${f}`);
     }
   }
-  if (emptyFields.length) {
-    console.log('\n以下字段留空，发布时脚本会跳过并提醒你手填：');
-    emptyFields.forEach((f) => console.log(`  · ${f}`));
+
+  if (DRY) {
+    if (JSON_MODE) {
+      console.log(
+        JSON.stringify({
+          ok: true,
+          exitCode: EXIT.OK,
+          nextAction: nextActionFor(EXIT.OK),
+          dryRun: true,
+          configPath: cfg.CONFIG_PATH,
+          config: out,
+          emptyFields,
+        })
+      );
+      return;
+    }
+    log('\n' + '─'.repeat(60));
+    log(`${C_BOLD}--dry-run：以下内容将被写入 config.yaml${C_RESET}\n`);
+    log(text);
+    log('未写入任何文件。');
+    return;
   }
-  console.log('\n下一步：node bin/doctor.cjs   ← 检查浏览器与各平台登录态');
-  console.log('      node bin/login.cjs       ← 打开要登录的平台\n');
+
+  const target = cfg.CONFIG_PATH;
+  const existed = fs.existsSync(target);
+  let backupPath = '';
+  if (existed) {
+    const bak = `${target}.bak`;
+    fs.copyFileSync(target, bak);
+    backupPath = bak;
+    log(`\n  已备份旧配置 → ${bak}`);
+  }
+  fs.writeFileSync(target, text, 'utf8');
+
+  if (JSON_MODE) {
+    console.log(
+      JSON.stringify({
+        ok: true,
+        exitCode: EXIT.OK,
+        nextAction: nextActionFor(EXIT.OK),
+        dryRun: false,
+        configPath: target,
+        backupPath,
+        config: out,
+        emptyFields,
+      })
+    );
+    return;
+  }
+
+  log('\n' + '─'.repeat(60));
+  log(`✅ 配置已写入：${target}`);
+  if (emptyFields.length) {
+    log('\n以下字段留空，发布时脚本会跳过并提醒你手填：');
+    emptyFields.forEach((f) => log(`  · ${f}`));
+  }
+  log('\n下一步：node bin/doctor.cjs   ← 检查浏览器与各平台登录态');
+  log('      node bin/login.cjs       ← 打开要登录的平台\n');
 }
 
 main().catch((e) => {
-  console.error('\n配置向导中断：', e.message);
-  process.exit(1);
+  if (JSON_MODE) {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        exitCode: EXIT.RUNTIME,
+        nextAction: nextActionFor(EXIT.RUNTIME),
+        error: e.message,
+      })
+    );
+  } else {
+    console.error('\n配置向导中断：', e.message);
+  }
+  process.exit(EXIT.RUNTIME);
 });

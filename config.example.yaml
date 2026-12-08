@@ -70,6 +70,16 @@ publish:
   # 用法：node bin/publish-all.cjs --content-key "2026-10-21_xxx#video" ...
   # ledger: "./publish-ledger.yaml"
 
+  # 单账号日配额守卫（**可选**）。不配 = 零行为变化。
+  # quota_file: "./.cache/quota.json"
+  # quota:
+  #   douyin: 2
+  #   toutiao: 5
+
+# 图床上传配置（**可选**，供长文转换/图片转存使用）
+# picgo:
+#   server: "http://127.0.0.1:36677/upload"
+
 platforms:
   # ── 视频线 ──────────────────────────────────────────────
   bilibili:
@@ -114,3 +124,9 @@ platforms:
     app_secret: ""
     # newspic 单条图片数上限（微信侧限制）
     max_images: 20
+
+  # ── 长文线 ──────────────────────────────────────────────
+  toutiao:
+    enabled: false
+    # 专栏或合集名，留空 = 不选
+    column: ""
