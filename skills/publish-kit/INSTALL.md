@@ -13,7 +13,7 @@ cd publish-kit
 npm install
 
 # 把 skill 复制到你的 agent skills 目录
-cp -r skills/publish-kit ~/.minimax/agents/mavis/skills/     # mavis
+cp -r skills/publish-kit ~/.agents/skills/     # agent skills
 # 或
 cp -r skills/publish-kit ~/.claude/skills/                  # claude code
 ```
@@ -24,7 +24,7 @@ cp -r skills/publish-kit ~/.claude/skills/                  # claude code
 git clone https://github.com/chenzhaoxuan0/publish-kit.git
 cd publish-kit
 npm install
-Copy-Item -Recurse skills\publish-kit "$env:USERPROFILE\.minimax\agents\mavis\skills\publish-kit"
+Copy-Item -Recurse skills\publish-kit "$env:USERPROFILE\.agents\skills\publish-kit"
 ```
 
 ---
@@ -41,7 +41,7 @@ skill 本体在 npm 包的 `skills/publish-kit/` 下：
 
 ```bash
 npm root -g                       # 找到全局包目录
-cp -r "$(npm root -g)/publish-kit/skills/publish-kit" ~/.minimax/agents/mavis/skills/
+cp -r "$(npm root -g)/publish-kit/skills/publish-kit" ~/.agents/skills/
 ```
 
 ---
@@ -50,7 +50,7 @@ cp -r "$(npm root -g)/publish-kit/skills/publish-kit" ~/.minimax/agents/mavis/sk
 
 ```bash
 # 1. skill 在不在
-ls ~/.minimax/agents/mavis/skills/publish-kit/
+ls ~/.agents/skills/publish-kit/
 #   SKILL.md  references/commands.md  references/troubleshooting.md
 
 # 2. 工具本体能不能跑
@@ -103,10 +103,10 @@ git pull
 
 ```bash
 # macOS / Linux
-ln -s "$(pwd)/skills/publish-kit" ~/.minimax/agents/mavis/skills/publish-kit
+ln -s "$(pwd)/skills/publish-kit" ~/.agents/skills/publish-kit
 
 # Windows（需管理员或开发者模式）
-New-Item -ItemType SymbolicLink -Path "$env:USERPROFILE\.minimax\agents\mavis\skills\publish-kit" -Target "$(Get-Location)\skills\publish-kit"
+New-Item -ItemType SymbolicLink -Path "$env:USERPROFILE\.agents\skills\publish-kit" -Target "$(Get-Location)\skills\publish-kit"
 ```
 
 ⚠️ **软链是同一个文件的两条路径** —— 改仓库里的 skill，软链那边立即生效；

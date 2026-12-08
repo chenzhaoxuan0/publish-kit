@@ -17,12 +17,12 @@
     a) ego-browser 可能不在当前终端的 PATH 里（PATH 注册在 User 级、当前进程早于注册）。
        本脚本依次尝试：PATH → User PATH 里的 junction → 已知安装目录。
     b) ego 运行时不继承环境变量，也不透传 argv（实测 process.env / process.argv 均拿不到调用方参数）。
-       所以参数通过「生成一个 wrapper .mjs」注入：wrapper 里先把 globalThis.__OP_ARGS__
+       所以参数通过「生成一个 wrapper .mjs」注入：wrapper 里先把 globalThis.__KIT_ARGS__
        设好，再 import 真正的脚本。脚本用 `readArgs()` 取。
     c) 运行时的 cwd 是 ego lite 的安装目录，不是本工作区。脚本内一切路径都必须是绝对路径。
 
 .EXAMPLE
-  pwsh -File bin/ego-run.ps1 -Script 04_skills/ego-publish/platforms/weibo.mjs `
+  pwsh -File bin/ego-run.ps1 -Script platforms/weibo.cjs `
         -ScriptArgs @{ media = 'C:/x/img'; bodyFile = 'C:/x/body.md'; count = 6 }
 #>
 [CmdletBinding()]
@@ -176,7 +176,7 @@ if (-not $argsJson) { $argsJson = '{}' }
 
 $wrapper = @"
 // 由 ego-run.ps1 自动生成的参数注入 wrapper —— 不要手改，每次运行都会重建。
-globalThis.__OP_ARGS__ = $argsJson;
+globalThis.__KIT_ARGS__ = $argsJson;
 await import('$(ConvertTo-FileUrl $scriptPath)');
 "@
 [IO.File]::WriteAllText($wrapperPath, $wrapper, (New-Object System.Text.UTF8Encoding($false)))

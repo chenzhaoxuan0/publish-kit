@@ -50,12 +50,12 @@ skills/publish-kit/
 ```bash
 # 从仓库
 git clone https://github.com/chenzhaoxuan0/publish-kit.git && cd publish-kit && npm install
-cp -r skills/publish-kit ~/.minimax/agents/mavis/skills/    # mavis
+cp -r skills/publish-kit ~/.agents/skills/    # agent skills
 # 或 ~/.claude/skills/ 等你的 agent 的 skills 目录
 
 # 从 npm
 npm install -g publish-kit
-cp -r "$(npm root -g)/publish-kit/skills/publish-kit" ~/.minimax/agents/mavis/skills/
+cp -r "$(npm root -g)/publish-kit/skills/publish-kit" ~/.agents/skills/
 ```
 
 skill 的价值不在「教会模型敲命令」，而在**固化三条容易被忽略的东西**：
@@ -160,17 +160,17 @@ node bin/publish-manifest.cjs publish.yaml --variants image --only douyin,zhihu
 ```yaml
 version: 1
 content:
-  key: "2026-10-26_AI热点速递卡片"   # 防重复闸门的内容标识
+  key: "2026-01-01_example-post"   # 防重复闸门的内容标识
 variants:                            # 分发变体：同一份内容的不同形态
   image:
     slots:
       - platform: douyin
         kind: image
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/douyin.txt"
         media: "upload-kit/media"
         count: 8
-        options: { album: "每日新闻", music: "Opus 37" }
+        options: { album: "示例合集", music: "示例配乐" }
       - platform: xiaohongshu
         via: manual                        # 零自动化，只备料
         note: "零自动化，仅备料"
@@ -256,7 +256,7 @@ node bin/publish-all.cjs --platforms douyin,weibo,zhihu --kind image \
 ego 通道的三条专有约定：
 
 1. **TaskSpace 空间名 = `<前缀>-<平台>-<线>-<内容key>`**，前缀默认 `pk`（`runtime.space_prefix`）。
-   空间名在 ego 应用里**全局唯一** —— publish-kit 用 `pk` 与 operation 工作区的 `op` 隔离，
+   空间名在 ego 应用里**全局唯一** —— publish-kit 用 `pk` 与 上游工作区 工作区的 `op` 隔离，
    两边才能同时并行发布。一期一个空间：填完 `handOff()` 交还用户后，agent 接管不了旧空间。
 2. **只有序列最后一条命令交还用户**。编排器会自动给最后一条命令注入 `--handoff 1`；
    中间命令交还 = 后续命令撞墙（handOff 之后 agent 不能自行接管，这是 ego 的 hard stop）。
@@ -450,14 +450,14 @@ npx publish-kit platforms   # 列出所有脚本与用法
 ### 已有的另一条通道（参考实现）
 
 「把整套填单流程搬到另一条受控浏览器上跑」这个需求，已经有人做出来了 ——
-在 content 工作区里以 `04_skills/ego-publish/` 的形式存在（独立于本仓库，
+在 上游发布方里以 `ego 运行时目录/` 的形式存在（独立于本仓库，
 因为它还带了内容生产线的编排层）。
 
 它带来的**最大收获不是「多一条通道」，而是把凭手感的地方全变成了可判定的判据**：
 那些在原通道上「凑巧能跑」的写法，换条通道就暴露了 —— 假候选、零尺寸按钮、
 被破坏的 selection 状态、只信页面文字的计数判据……
 
-本仓库这一轮的内化（`docs/cability-matrix.md` 有完整对照）就是这么来的：
+本仓库这一轮的内化（`docs/capability-matrix.md` 有完整对照）就是这么来的：
 **在一条通道上暴露的问题，修好了对所有通道都成立。**
 
 ---

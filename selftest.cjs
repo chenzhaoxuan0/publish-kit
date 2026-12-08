@@ -365,7 +365,7 @@ section('lib/manifest.cjs');
       '        count: 3',
       '        options:',
       '          album: "合集A"',
-      '          music: "Opus 37"',
+      '          music: "示例配乐"',
       '  video:',
       '    slots:',
       '      - platform: shipinhao',
@@ -596,11 +596,11 @@ section('lib/platform-urls.cjs');
   ok('视频号链接不属于公众号（靠路径区分）', urls.urlMatchesPlatform('https://weixin.qq.com/sph/abc', 'wechat') === false);
   ok('视频号链接属于视频号', urls.urlMatchesPlatform('https://weixin.qq.com/sph/abc', 'shipinhao') === true);
   ok('公众号链接不属于视频号', urls.urlMatchesPlatform('https://mp.weixin.qq.com/s/abc', 'shipinhao') === false);
-  ok('微博链接属于微博', urls.urlMatchesPlatform('https://weibo.com/3985205283/RouubauwR', 'weibo') === true);
-  ok('抖音笔记链接属于抖音', urls.urlMatchesPlatform('https://www.douyin.com/note/7700956323348843826', 'douyin') === true);
-  ok('抖音视频链接属于抖音', urls.urlMatchesPlatform('https://www.douyin.com/video/7700957685864320306', 'douyin') === true);
-  ok('知乎想法链接属于知乎', urls.urlMatchesPlatform('https://zhihu.com/pin/2098153840356995264', 'zhihu') === true);
-  ok('B站链接属于B站', urls.urlMatchesPlatform('https://www.bilibili.com/video/BV1CznZ6WEnL/', 'bilibili') === true);
+  ok('微博链接属于微博', urls.urlMatchesPlatform('https://weibo.com/1000000001/AbCdEfGhI', 'weibo') === true);
+  ok('抖音笔记链接属于抖音', urls.urlMatchesPlatform('https://www.douyin.com/note/7000000000000000001', 'douyin') === true);
+  ok('抖音视频链接属于抖音', urls.urlMatchesPlatform('https://www.douyin.com/video/7000000000000000002', 'douyin') === true);
+  ok('知乎想法链接属于知乎', urls.urlMatchesPlatform('https://zhihu.com/pin/1000000000000000001', 'zhihu') === true);
+  ok('B站链接属于B站', urls.urlMatchesPlatform('https://www.bilibili.com/video/BV1xx411c7mD/', 'bilibili') === true);
   ok('陌生域名一律拒写', urls.urlMatchesPlatform('https://example.com/x', 'douyin') === false);
   ok('平台本身不在表里 → 不拦', urls.urlMatchesPlatform('https://example.com/x', 'someunknownplatform') === true);
   ok('跨平台错位：视频号链接放进小红书 → 拒', urls.urlMatchesPlatform('https://weixin.qq.com/sph/abc', 'xiaohongshu') === false);
@@ -614,8 +614,8 @@ section('lib/platform-urls.cjs');
   ok('抽取两条链接', got.length === 2, got.join(' | '));
 
   // 轮换 token 判定
-  ok('视频号链接 → 轮换 token', urls.isRotatingTokenUrl('https://weixin.qq.com/sph/A4GAfOX6s') === true);
-  ok('B站 BV 号 → 稳定', urls.isRotatingTokenUrl('https://www.bilibili.com/video/BV1CznZ6WEnL/') === false);
+  ok('视频号链接 → 轮换 token', urls.isRotatingTokenUrl('https://weixin.qq.com/sph/AbCdEf123') === true);
+  ok('B站 BV 号 → 稳定', urls.isRotatingTokenUrl('https://www.bilibili.com/video/BV1xx411c7mD/') === false);
 
   // ⚠️ 禁核验：小红书**一个 HTTP 请求都不许发**
   let calls = 0;
@@ -624,7 +624,7 @@ section('lib/platform-urls.cjs');
     calls++;
     return realFetch(...a);
   };
-  const v = await urls.verifyUrl('https://www.xiaohongshu.com/explore/6adf4bc5000000001200c077');
+  const v = await urls.verifyUrl('https://www.xiaohongshu.com/explore/600000000000000000000001');
   globalThis.fetch = realFetch;
   ok('小红书核验被跳过', v.skipped === true && v.ok === null);
   ok('小红书核验零 HTTP 请求', calls === 0, `实发 ${calls} 次`);
@@ -680,11 +680,11 @@ section('lib/driver.cjs + lib/drivers/ego.cjs');
   const { flatArgsToScriptArgs, sanitizeSpaceKey } = require('./lib/publish-all.cjs');
 
   // ── 通道判定 ──
-  const savedArgs = globalThis.__OP_ARGS__;
-  globalThis.__OP_ARGS__ = { _: ['open'] };
-  ok('__OP_ARGS__ 存在 → 判定 ego 通道', driver.runtimeChannel() === 'ego');
-  delete globalThis.__OP_ARGS__;
-  ok('__OP_ARGS__ 缺失 → 判定 playwright 通道', driver.runtimeChannel() === 'playwright');
+  const savedArgs = globalThis.__KIT_ARGS__;
+  globalThis.__KIT_ARGS__ = { _: ['open'] };
+  ok('__KIT_ARGS__ 存在 → 判定 ego 通道', driver.runtimeChannel() === 'ego');
+  delete globalThis.__KIT_ARGS__;
+  ok('__KIT_ARGS__ 缺失 → 判定 playwright 通道', driver.runtimeChannel() === 'playwright');
 
   // ── 扁平 argv → ScriptArgs 对象（编排器 ego spawn 的转换器）──
   const sa = flatArgsToScriptArgs(['open', '--kind', 'image', '--space-key', 'k1', '--handoff', '1']);
@@ -694,7 +694,7 @@ section('lib/driver.cjs + lib/drivers/ego.cjs');
   ok('扁平 argv 转换：无值 flag 读作 true', sa2.force === true);
 
   // ── 空间 key 清洗（TaskSpace 名只收 [A-Za-z0-9_-]）──
-  ok('空间 key 清洗：中文/# → -', sanitizeSpaceKey('2026-10-21_AI热点速递#video') === '2026-10-21_AI-video');
+  ok('空间 key 清洗：中文/# → -', sanitizeSpaceKey('2026-01-01_AI示例内容#video') === '2026-01-01_AI-video');
   ok('空间 key 清洗：空 → 空（调用方兜底）', sanitizeSpaceKey('') === '');
 
   // ── ego 门面：假 taskSpace 全局 + 假 raw page ──
@@ -756,7 +756,7 @@ section('lib/driver.cjs + lib/drivers/ego.cjs');
   ok('waitForEvent(filechooser) 映射到 waitForFileChooser', raw.__calls.chooserFiles[0][0] === 'C:/a/img-01.png');
 
   // 12b'. 零参 evaluate 不得携带 undefined 实参（ego 的 arguments.length 陷阱，
-  //       2026-10-27 bento-grids 实测抓到：显式 undefined → "must be JSON-serializable"）
+  //       2026-10-27 实测抓到：显式 undefined → "must be JSON-serializable"）
   await page.evaluate(() => 1);
   ok('零参 evaluate 只传 1 个实参', raw.__calls.evalArgc === 1, `实得 ${raw.__calls.evalArgc}`);
 
@@ -841,7 +841,7 @@ section('lib/driver.cjs + lib/drivers/ego.cjs');
   ok('接管被拒（hard stop）原样抛出', !!takeoverErr && /hard stop/i.test(takeoverErr.message));
 
   // 还原全局，避免污染后续用例
-  if (savedArgs !== undefined) globalThis.__OP_ARGS__ = savedArgs;
+  if (savedArgs !== undefined) globalThis.__KIT_ARGS__ = savedArgs;
   delete globalThis.taskSpace;
   delete globalThis.takeOverTaskSpace;
 }

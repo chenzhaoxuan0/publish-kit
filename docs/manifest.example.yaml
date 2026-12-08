@@ -60,7 +60,7 @@
 version: 1
 
 content:
-  key: "2026-10-26_AI热点速递卡片"
+  key: "2026-01-01_example-post"
   domain: "AI 科技"
 
 # ── 所有槽位共享的默认值（可省）────────────────────────────────
@@ -75,18 +75,18 @@ variants:
     slots:
       - platform: douyin
         kind: image
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/douyin.txt"
         media: "upload-kit/media"
         count: 8
         weight: 68
         options:
-          album: "每日新闻"
-          music: "Opus 37"
+          album: "示例合集"
+          music: "示例配乐"
 
       - platform: zhihu
         kind: image
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/zhihu.txt"
         media: "upload-kit/media"
         count: 8
@@ -96,7 +96,7 @@ variants:
 
       - platform: weibo
         kind: image
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/weibo.txt"
         media: "upload-kit/media"
         count: 8
@@ -105,7 +105,7 @@ variants:
       - platform: wechat
         kind: image
         via: api
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/gzh.txt"
         media: "cards/output"
         count: 8
@@ -122,7 +122,7 @@ variants:
     slots:
       - platform: douyin
         kind: video
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/body.txt"
         video: "video/release.mp4"
         covers:
@@ -130,11 +130,11 @@ variants:
           - "covers/cover-4x3.png"   # 横封面
         weight: 116
         options:
-          album: "每日新闻"
+          album: "示例合集"
 
       - platform: bilibili
         kind: video
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/body.txt"
         video: "video/release.mp4"
         covers:
@@ -145,7 +145,7 @@ variants:
 
       - platform: zhihu
         kind: video
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/body.txt"
         video: "video/release.mp4"
         cover: "covers/cover-3x4.png"
@@ -155,7 +155,7 @@ variants:
 
       - platform: weibo
         kind: video
-        title: "开发者用Codex：改造自家电视"
+        title: "示例文章标题"
         bodyFile: "manuscript/body.txt"
         video: "video/release.mp4"
         cover: "covers/cover-3x4.png"
@@ -173,5 +173,5 @@ variants:
         cover: "covers/cover-3x4.png"
         weight: 42
         options:
-          album: "每日新闻"
+          album: "示例合集"
           location: "off"
