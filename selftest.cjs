@@ -122,15 +122,38 @@ section('lib/wait.cjs');
 section('lib/log.cjs');
 {
   const { create } = require('./lib/log.cjs');
-  const log = create({ platform: 'selftest', kind: 'unit', tag: 'x' });
-  log.step('步骤甲', '细节甲');
-  log.step('步骤乙');
-  log.warn('一条告警');
-  const res = log.finish('ok');
-  ok('日志文件已落盘', fs.existsSync(res.file), path.basename(res.file));
-  const content = fs.readFileSync(res.file, 'utf8');
-  ok('日志含步骤与告警', content.includes('步骤甲') && content.includes('一条告警'));
-  ok('收尾返回耗时与步骤数', res.total >= 0 && res.steps.length === 2 && res.warns.length === 1);
+  const cfgMod = require('./lib/config.cjs');
+  const origLoad = cfgMod.load;
+  const origLogDir = cfgMod.logDir;
+  cfgMod.load = () => ({ publish: { log_dir: tmp } });
+  cfgMod.logDir = () => tmp;
+  try {
+    const log = create({
+      platform: 'selftest',
+      kind: 'unit',
+      tag: 'x',
+      logFile: path.join(tmp, 'selftest-unit-x.log'),
+    });
+    await new Promise((r) => setTimeout(r, 35));
+    log.step('步骤甲', '细节甲');
+    await new Promise((r) => setTimeout(r, 5));
+    log.step('步骤乙');
+    log.warn('一条告警');
+    const res = log.finish('ok');
+    ok('日志文件已落盘（写入 tmp，不污染 ./logs）', fs.existsSync(res.file) && res.file.startsWith(tmp), path.basename(res.file));
+    const content = fs.readFileSync(res.file, 'utf8');
+    ok('日志含步骤与告警', content.includes('步骤甲') && content.includes('一条告警'));
+    ok('收尾返回耗时与步骤数', res.total >= 0 && res.steps.length === 2 && res.warns.length === 1);
+    ok('步骤按增量耗时倒序排列', res.steps[0].msg === '步骤甲' && res.steps[0].ms >= res.steps[1].ms, `${res.steps[0].ms}ms >= ${res.steps[1].ms}ms`);
+
+    const log2 = create({ platform: 'selftest', kind: 'unit', attempt: 2 });
+    log2.step('重跑一步');
+    const res2 = log2.finish('ok');
+    ok('attempt: 2 生成独立轮次文件名', path.basename(res2.file).includes('attempt2') && res2.file.startsWith(tmp) && fs.existsSync(res2.file), path.basename(res2.file));
+  } finally {
+    cfgMod.load = origLoad;
+    cfgMod.logDir = origLogDir;
+  }
 }
 
 // ═══ 3. lib/preflight.cjs ═══════════════════════════════════════════
@@ -844,6 +867,672 @@ section('lib/driver.cjs + lib/drivers/ego.cjs');
   if (savedArgs !== undefined) globalThis.__KIT_ARGS__ = savedArgs;
   delete globalThis.taskSpace;
   delete globalThis.takeOverTaskSpace;
+}
+
+// ═══ 13. lib/ego-direct.cjs ══════════════════════════════════════════
+section('lib/ego-direct.cjs');
+{
+  const egoDirect = require('./lib/ego-direct.cjs');
+  const { toFileUrl, runEgoScript, gcStaleWrappers, killTree } = egoDirect;
+
+  const urlWithQuote = toFileUrl(path.join(tmp, "dir'quote", 'a.cjs'));
+  ok('toFileUrl 转义单引号并输出 file://', urlWithQuote.startsWith('file:///') && urlWithQuote.includes('%27') && !urlWithQuote.includes("'"));
+
+  const echoScript = path.join(tmp, 'ego-echo.cjs');
+  fs.writeFileSync(
+    echoScript,
+    'console.log("GOT_ARGS=" + JSON.stringify(globalThis.__KIT_ARGS__ || null));\n',
+    'utf8'
+  );
+  const runRes = await runEgoScript({
+    scriptPath: echoScript,
+    args: { _: ['fill'], title: '测试标题', handoff: '1' },
+    egoExe: process.execPath,
+    _execArgs: (wrapperPath) => [wrapperPath],
+    logFile: path.join(tmp, 'ego-direct-test.log'),
+  });
+  ok('runEgoScript 注入 __KIT_ARGS__ 并正常退出', runRes.code === 0 && /"title":"测试标题"/.test(runRes.stdout));
+  ok('runEgoScript 清理临时 wrapper 文件', !fs.existsSync(runRes.wrapperPath));
+  ok('runEgoScript 写入 logFile', fs.existsSync(path.join(tmp, 'ego-direct-test.log')));
+
+  const hangScript = path.join(tmp, 'ego-hang.cjs');
+  fs.writeFileSync(hangScript, 'setTimeout(() => {}, 10000);\n', 'utf8');
+  const toRes = await runEgoScript({
+    scriptPath: hangScript,
+    args: {},
+    timeoutMs: 120,
+    egoExe: process.execPath,
+    _execArgs: (wrapperPath) => [wrapperPath],
+  });
+  ok('runEgoScript 超时看门狗返回 124 且清理 wrapper', toRes.timedOut === true && toRes.code === 124 && !fs.existsSync(toRes.wrapperPath));
+  ok('killTree 导出且可安全处理 null', typeof killTree === 'function' && (() => { killTree(null); return true; })());
+
+  const gcDir = path.join(tmp, 'gc-wrappers');
+  fs.mkdirSync(gcDir, { recursive: true });
+  const staleFile = path.join(gcDir, 'run-old123.mjs');
+  const freshFile = path.join(gcDir, 'run-new123.mjs');
+  fs.writeFileSync(staleFile, '// old');
+  fs.writeFileSync(freshFile, '// new');
+  const oldTime = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  fs.utimesSync(staleFile, oldTime, oldTime);
+  const removed = gcStaleWrappers(gcDir, 60 * 60 * 1000);
+  ok('gcStaleWrappers 清理超时 wrapper 并保留新文件', removed === 1 && !fs.existsSync(staleFile) && fs.existsSync(freshFile));
+}
+
+// ═══ 14. lib/result-file.cjs ═════════════════════════════════════════
+section('lib/result-file.cjs');
+{
+  const rf = require('./lib/result-file.cjs');
+
+  ok('normalizeJsonPath 将 .log 转为 .json', rf.normalizeJsonPath(path.join(tmp, 'r1.log')).endsWith('.json'));
+  const targetJson = path.join(tmp, 'res-atomic.json');
+  rf.writeResultFile(targetJson, { ok: true, status: 'manual-handoff', spaceId: '123' });
+  const loaded = rf.readResultFile(targetJson);
+  ok('writeResultFile / readResultFile 原子读写', loaded && loaded.ok === true && loaded.spaceId === '123');
+  const leftover = fs.readdirSync(tmp).filter((f) => f.includes('.res-atomic.json.tmp'));
+  ok('writeResultFile 不留临时文件', leftover.length === 0);
+
+  const corruptFile = path.join(tmp, 'corrupt.json');
+  fs.writeFileSync(corruptFile, '{bad json');
+  ok('readResultFile 损坏文件返回 null', rf.readResultFile(corruptFile) === null);
+  ok('readResultFile 不存在返回 null', rf.readResultFile(path.join(tmp, 'no-such.json')) === null);
+
+  let printed = '';
+  const origLog = console.log;
+  console.log = (s) => { printed += String(s) + '\n'; };
+  try {
+    rf.emitResult({ ok: true, sentUnconfirmed: true }, { resultFile: path.join(tmp, 'emitted.log') });
+  } finally {
+    console.log = origLog;
+  }
+  const m = printed.match(/^KIT_RESULT:\s*(\{.*\})\s*$/m);
+  const parsedOut = m ? JSON.parse(m[1]) : null;
+  const emittedDoc = rf.readResultFile(path.join(tmp, 'emitted.json'));
+  ok('emitResult 输出 KIT_RESULT 并落盘 .json', parsedOut && parsedOut.sentUnconfirmed === true && emittedDoc && emittedDoc.sentUnconfirmed === true);
+}
+
+// ═══ 15. lib/guard.cjs ═══════════════════════════════════════════════
+section('lib/guard.cjs');
+{
+  const guard = require('./lib/guard.cjs');
+
+  ok('materialGuard 正常文本放行', guard.materialGuard('正常正文内容') === '正常正文内容');
+  let mgErr = 0;
+  for (const bad of ['含 undefined 文字', '数值 NaN 异常', '对象 [object Object]']) {
+    try { guard.materialGuard(bad, { step: 'g' }); } catch { mgErr++; }
+  }
+  ok('materialGuard 拦截 undefined/NaN/[object Object]', mgErr === 3);
+
+  ok('isLoginUrl 识别登录页', guard.isLoginUrl('https://passport.weibo.com/signin') && guard.isLoginUrl('https://www.zhihu.com/signin?next=%2F'));
+  ok('isLoginUrl 放行正常创作页', !guard.isLoginUrl('https://member.bilibili.com/york/read-editor') && !guard.isLoginUrl(''));
+
+  let closedTabs = 0;
+  const fakeTask = {
+    tabs: async () => [
+      { url: 'https://mp.toutiao.com/profile_v4/graphic/publish', page: { close: async () => { closedTabs++; } } },
+      { url: 'https://www.zhihu.com/creator', page: { close: async () => { closedTabs++; } } },
+    ],
+  };
+  const nTabs = await guard.closeStalePages(fakeTask, /mp\.toutiao\.com/);
+  ok('closeStalePages 清理匹配 tabs()', nTabs === 1 && closedTabs === 1);
+
+  let closedPages = 0;
+  const fakeCtx = {
+    pages: () => [
+      { url: () => 'https://card.weibo.com/article/v5/editor', close: async () => { closedPages++; } },
+      { url: () => 'https://www.bilibili.com/', close: async () => { closedPages++; } },
+    ],
+  };
+  const nPages = await guard.closeStalePages(fakeCtx, 'card\\.weibo\\.com');
+  ok('closeStalePages 清理匹配 pages()', nPages === 1 && closedPages === 1);
+
+  const cleanPage = { evaluate: async () => [] };
+  const dirtyPage = { evaluate: async () => ['这是一段超过十个字符的残留草稿内容'] };
+  ok('fillGuard 空页放行', Array.isArray(await guard.fillGuard(cleanPage)));
+  let fgThrew = false;
+  try { await guard.fillGuard(dirtyPage); } catch { fgThrew = true; }
+  ok('fillGuard 脏页抛错拦截', fgThrew);
+  const softRes = await guard.fillGuard(dirtyPage, { soft: true });
+  ok('fillGuard soft:true 仅告警不抛错', Array.isArray(softRes) && softRes.length === 1);
+}
+
+// ═══ 16. lib/text.cjs ════════════════════════════════════════════════
+section('lib/text.cjs');
+{
+  const { toPlainContent, stripLeadingH1, readImageSize, specChars, utf8Bytes } = require('./lib/text.cjs');
+
+  const md = '# 主标题\n\n## 小节一\n\n正文段落\n\n#AI工具# #效率提升';
+  const plain = toPlainContent(md);
+  ok('toPlainContent 剥离标题 # 但保留 #tag# 标签', !plain.includes('# 主标题') && plain.includes('小节一') && plain.includes('#AI工具# #效率提升'));
+  ok('stripLeadingH1 去掉与 title 同名首行 H1', stripLeadingH1('# 主标题\n\n正文', '主标题') === '正文');
+  ok('utf8Bytes 正确统计多字节字节数', utf8Bytes('中文a') === 7);
+  ok('specChars 忽略标题行/标签行/空白', specChars('# 标题\n\n正文 12\n\n#标签#') === 4);
+
+  const pngBuf = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngBuf, 0);
+  pngBuf.write('IHDR', 12, 'ascii');
+  pngBuf.writeUInt32BE(800, 16);
+  pngBuf.writeUInt32BE(600, 20);
+  const pngFile = path.join(tmp, 'sample.png');
+  fs.writeFileSync(pngFile, pngBuf);
+  const pngSize = readImageSize(pngFile);
+  ok('readImageSize 解析 PNG 宽高', pngSize && pngSize.width === 800 && pngSize.height === 600 && pngSize.format === 'png');
+
+  // 构造最小合法 JPEG（SOI + SOF0 + EOI）
+  const jpgBuf = Buffer.from([
+    0xff, 0xd8,
+    0xff, 0xc0, 0x00, 0x11, 0x08, 0x04, 0x38, 0x07, 0x80, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+    0xff, 0xd9,
+  ]);
+  const jpgFile = path.join(tmp, 'sample.jpg');
+  fs.writeFileSync(jpgFile, jpgBuf);
+  const jpgSize = readImageSize(jpgFile);
+  ok('readImageSize 解析 JPEG 宽高', jpgSize && jpgSize.width === 1920 && jpgSize.height === 1080 && jpgSize.format === 'jpeg');
+
+  const badImg = path.join(tmp, 'bad.jpg');
+  fs.writeFileSync(badImg, Buffer.from('not-a-real-image-header'));
+  ok('readImageSize 损坏图片返回 null', readImageSize(badImg) === null);
+}
+
+// ═══ 17. lib/wait.cjs 进阶边界 ════════════════════════════════════════
+section('lib/wait.cjs 进阶边界');
+{
+  const { waitFor, fillLongText } = require('./lib/wait.cjs');
+
+  const typedChunks = [];
+  let buf = '';
+  const chunkPage = {
+    keyboard: {
+      insertText: async () => { buf = 'x'; },
+      type: async (c) => { typedChunks.push(c); buf += c; },
+      press: async () => {},
+    },
+    evaluate: async () => {},
+  };
+  await fillLongText(chunkPage, async () => buf.length, 'ABCDEFGHIJ', { step: 'chunk', chunk: 3, delay: [1, 2] });
+  ok('fillLongText 遵循自定义 chunk=3 参数', typedChunks.length === 4 && typedChunks.join('') === 'ABCDEFGHIJ', typedChunks.join('|'));
+
+  const t0 = Date.now();
+  let closedErr = '';
+  try {
+    await waitFor(async () => false, {
+      timeout: 5000,
+      interval: 50,
+      step: 'dead-page',
+      page: { isClosed: () => true },
+    });
+  } catch (e) {
+    closedErr = e.message;
+  }
+  ok('waitFor 页面已关闭快速中止（不等满 timeout）', /页面已关闭/.test(closedErr) && Date.now() - t0 < 500);
+
+  const t1 = Date.now();
+  let targetErr = '';
+  try {
+    await waitFor(async () => { throw new Error('Execution context was destroyed'); }, { timeout: 5000, interval: 50, step: 'target-closed' });
+  } catch (e) {
+    targetErr = e.message;
+  }
+  ok('waitFor Target/Context closed 快速中止', /上下文失效|已关闭/.test(targetErr) && Date.now() - t1 < 500);
+}
+
+// ═══ 18. lib/preflight.cjs 进阶边界 ═══════════════════════════════════
+section('lib/preflight.cjs 进阶边界');
+{
+  const { preflight } = require('./lib/preflight.cjs');
+
+  // 默认 URL / 联系方式只 WARN 不阻塞
+  const rWarn = preflight({
+    platform: 'douyin',
+    bodyText: '详情看 https://example.com/post 或加微信 abcde12345',
+  });
+  ok('外链/联系方式默认只 WARN 不阻塞', rWarn.ok === true && rWarn.fail.length === 0 && rWarn.warn.length === 2);
+
+  // 结果数组隔离
+  rWarn.warn.push('mutated');
+  const rClean = preflight({ platform: 'douyin', bodyText: '干净正文' });
+  ok('preflight 返回独立结果数组', rClean.warn.length === 0 && rClean.fail.length === 0);
+
+  // forbidUrls / strict 升级为 FAIL
+  const rForbidUrl = preflight({
+    platform: 'douyin',
+    bodyText: '链接 https://example.com/a',
+    forbidUrls: true,
+    nonBlocking: true,
+  });
+  ok('forbidUrls: true 升级外链为 FAIL 且 nonBlocking 不抛', rForbidUrl.ok === false && rForbidUrl.fail.length === 1);
+
+  const rAllowUrl = preflight({
+    platform: 'zhihu-article',
+    bodyText: '参考 https://example.com/ref',
+    allowUrls: true,
+  });
+  ok('allowUrls: true 不产生外链告警', rAllowUrl.warn.length === 0);
+
+  const rStrict = preflight({
+    platform: 'douyin',
+    bodyText: '详情 https://example.com/x',
+    strict: true,
+    nonBlocking: true,
+  });
+  ok('strict: true 将外链升级为 FAIL', rStrict.ok === false && rStrict.fail.length >= 1);
+
+  // 公众号 2200 UTF-8 字节硬上限（800 个中文字符 = 2400 字节 > 2200，但字符数 < 1265）
+  const rBytes = preflight({
+    platform: 'wechat',
+    bodyText: '中'.repeat(800),
+    limits: { bodyMax: 1265, bodyMaxBytes: 2200 },
+    nonBlocking: true,
+  });
+  ok('公众号 bodyMaxBytes=2200 拦截多字节超限', rBytes.ok === false && /2200/.test(rBytes.fail[0]));
+
+  // .jpg 文件头校验：合法 JPEG 通过，损坏 >4 字节 .jpg 失败
+  const jpgOkDir = path.join(tmp, 'jpg-ok');
+  fs.mkdirSync(jpgOkDir, { recursive: true });
+  fs.copyFileSync(path.join(tmp, 'sample.jpg'), path.join(jpgOkDir, 'img-01.jpg'));
+  const rJpgOk = preflight({ platform: 'weibo', mediaDir: jpgOkDir, declaredCount: 1 });
+  ok('合法 .jpg 图片头通过 preflight', rJpgOk.ok === true);
+
+  const jpgBadDir = path.join(tmp, 'jpg-bad');
+  fs.mkdirSync(jpgBadDir, { recursive: true });
+  fs.writeFileSync(path.join(jpgBadDir, 'img-01.jpg'), Buffer.from('corrupt-jpeg-payload'));
+  const rJpgBad = preflight({ platform: 'weibo', mediaDir: jpgBadDir, declaredCount: 1, nonBlocking: true });
+  ok('损坏 .jpg 图片头被 preflight 拦截', rJpgBad.ok === false && /格式损坏|不可读/.test(rJpgBad.fail[0]));
+}
+
+// ═══ 19. lib/ledger.cjs 5 态与断点续跑 ═════════════════════════════════
+section('lib/ledger.cjs 5 态与断点续跑');
+{
+  const ledger = require('./lib/ledger.cjs');
+  const lCfg = { ROOT: tmp, load: () => ({ publish: { ledger: path.join(tmp, 'ledger-5s.yaml') } }) };
+
+  ok('ALREADY_TOUCHED 包含 5 个已触达态', ledger.ALREADY_TOUCHED.length === 5 &&
+    ['manual-handoff', 'filled', 'published', 'scheduled', 'sent_unconfirmed'].every((s) => ledger.isAlreadyTouched(s)));
+
+  ledger.setEntry(lCfg, { contentKey: 'k5', platform: 'douyin', variant: 'image', status: 'manual-handoff' });
+  ledger.setEntry(lCfg, { contentKey: 'k5', platform: 'weibo', variant: 'image', status: 'filled' });
+  ledger.setEntry(lCfg, { contentKey: 'k5', platform: 'zhihu', variant: 'image', status: 'scheduled' });
+  ledger.setEntry(lCfg, { contentKey: 'k5', platform: 'bilibili', variant: 'video', status: 'published' });
+  ledger.setEntry(lCfg, { contentKey: 'k5', platform: 'shipinhao', variant: 'video', status: 'sent_unconfirmed' });
+  ledger.setEntry(lCfg, { contentKey: 'k5', platform: 'toutiao', variant: 'longform', status: 'failed' });
+
+  let sentBlocked = null;
+  try {
+    ledger.assertNotRepeated(lCfg, { contentKey: 'k5', platform: 'shipinhao', variant: 'video', allowRepeat: true });
+  } catch (e) {
+    sentBlocked = e;
+  }
+  ok('sent_unconfirmed 即使传 allowRepeat: true 也硬拦截', !!sentBlocked && sentBlocked.ledgerBlock && sentBlocked.ledgerBlock.terminal === true);
+
+  const slots = [
+    { platform: 'douyin', variant: 'image' },
+    { platform: 'weibo', variant: 'image' },
+    { platform: 'zhihu', variant: 'image' },
+    { platform: 'bilibili', variant: 'video' },
+    { platform: 'shipinhao', variant: 'video' },
+    { platform: 'toutiao', variant: 'longform' },
+    { platform: 'wechat', variant: 'image' },
+  ];
+  const res = ledger.filterResumableSlots(lCfg, { slots, contentKey: 'k5' });
+  ok('filterResumableSlots 跳过 5 个已触达态并保留 failed/未记录槽位',
+    res.skipped.length === 5 && res.resumable.map((s) => s.platform).join(',') === 'toutiao,wechat');
+}
+
+// ═══ 20. lib/quota-guard.cjs ═════════════════════════════════════════
+section('lib/quota-guard.cjs');
+{
+  const qg = require('./lib/quota-guard.cjs');
+  ok('todayShanghai 返回 YYYY-MM-DD', /^\d{4}-\d{2}-\d{2}$/.test(qg.todayShanghai()));
+  ok('toShanghaiDate 转换 UTC 跨日时间到上海日期', qg.toShanghaiDate('2026-10-27T18:00:00.000Z') === '2026-10-28');
+
+  const noCfg = { ROOT: tmp, load: () => ({ publish: {}, platforms: {} }) };
+  const qOff = qg.checkDailyQuota(noCfg, { plannedSlots: [{ platform: 'douyin' }] });
+  ok('未配置 quota 时零行为变化', qOff.enabled === false && qOff.ok === true);
+  ok('未配置 quota 时 recordQuotaUsage 不建文件', qg.recordQuotaUsage(noCfg, { slots: [{ platform: 'douyin' }] }) === false);
+
+  const qFile = path.join(tmp, 'quota-state.json');
+  const qCfg = {
+    ROOT: tmp,
+    load: () => ({ publish: { quota_file: qFile, quota: { douyin: 2 } }, platforms: {} }),
+  };
+  const d = '2026-10-27';
+  qg.recordQuotaUsage(qCfg, { slots: [{ platform: 'douyin' }, { platform: 'douyin' }], targetDate: d });
+  const qOver = qg.checkDailyQuota(qCfg, { targetDate: d, plannedSlots: [{ platform: 'douyin' }] });
+  ok('日配额超限被拦截', qOver.enabled === true && qOver.ok === false && qOver.violations.length === 1);
+  const qOverride = qg.checkDailyQuota(qCfg, { targetDate: d, plannedSlots: [{ platform: 'douyin' }], overrideQuota: true });
+  ok('overrideQuota: true 放行', qOverride.ok === true && qOverride.violations.length === 1);
+}
+
+// ═══ 21. lib/zhihu-upload-gate.cjs ═══════════════════════════════════
+section('lib/zhihu-upload-gate.cjs');
+{
+  const { decideUploadAction, isStalled } = require('./lib/zhihu-upload-gate.cjs');
+
+  ok('ready: uploaded >= target && counter >= target', decideUploadAction({ uploaded: 4, counter: 4, blobs: 0 }, 4).action === 'ready');
+  ok('abort: blobs > target * 2', decideUploadAction({ uploaded: 1, counter: 1, blobs: 9 }, 4).action === 'abort');
+  ok('wait: uploading=true', decideUploadAction({ uploaded: 2, counter: 2, blobs: 1, uploading: true }, 4).action === 'wait');
+  ok('retry: stalled=true', decideUploadAction({ uploaded: 2, counter: 2, blobs: 1, stalled: true }, 4).action === 'retry');
+  ok('retry: 未完成且无活跃 blob', decideUploadAction({ uploaded: 2, counter: 2, blobs: 0, uploading: false }, 4).action === 'retry');
+  ok('isStalled 连续 6 轮相同判停滞', isStalled(Array.from({ length: 6 }, () => ({ uploaded: 2, counter: 2, blobs: 0 })), 6) === true);
+  ok('isStalled 有进展时不判停滞', isStalled([{ uploaded: 1, counter: 1, blobs: 1 }, { uploaded: 2, counter: 2, blobs: 0 }], 2) === false);
+}
+
+// ═══ 22. lib/longform.cjs + longform-channel + converters ════════════
+section('lib/longform.cjs + longform-channel + converters');
+{
+  const lf = require('./lib/longform.cjs');
+  const lfc = require('./lib/longform-channel.cjs');
+  const { convertMarkdown } = require('./lib/md-to-wechat-html.cjs');
+  const { convertZhihu, stripRefUrls } = require('./lib/md-to-zhihu-html.cjs');
+
+  const norm = lf.normalizeImgSrc('https://example.com/_next/image?url=https%253A%252F%252Fcdn.example.com%252Fa.png&w=640');
+  ok('normalizeImgSrc 解开双重编码代理图床 URL', norm.url === 'https://cdn.example.com/a.png' && norm.note.includes('双重'));
+
+  const htmlSample = '<p>a</p><img src="https://a.com/1.png"><img src="https://a.com/2.png">';
+  ok('extractImgSrcs 按序提取图片', lf.extractImgSrcs(htmlSample).length === 2);
+  const replaced = lf.replaceImgSrcs(htmlSample, new Map([['https://a.com/1.png', 'https://cdn.com/1.png']]));
+  ok('replaceImgSrcs 回填新图床地址', replaced.includes('https://cdn.com/1.png') && replaced.includes('https://a.com/2.png'));
+
+  const sp = lf.splitHtml('<section><p>' + '甲'.repeat(30) + '</p><p>' + '乙'.repeat(30) + '</p></section>', 65);
+  ok('splitHtml 按块边界拆分且每块不超上限', sp.ok && sp.count === 2 && sp.pieces.every((p) => lf.charLen(p) <= 65));
+
+  ok('wechat-article <= 20000 走 api', lfc.decideLongformChannel({ key: 'wechat-article', bodyText: 'a'.repeat(100) }).channel === 'api');
+  ok('wechat-article > 20000 走 browser', lfc.decideLongformChannel({ key: 'wechat-article', bodyText: 'a'.repeat(20005) }).channel === 'browser');
+  ok('zhihu-article 直接走 browser', lfc.decideLongformChannel({ key: 'zhihu-article', bodyText: 'a' }).channel === 'browser');
+  ok('isLengthFailure 识别 errcode 45166', lfc.isLengthFailure('{"errcode":45166,"errmsg":"too long"}').degrade === true);
+
+  const mdDoc = '# 示例标题\n\n## 小节\n\n一段正文含[外链](https://example.org/ref)。\n\n## 参考文献\n\n[1] 某参考资料 https://example.org/bare';
+  const wxRes = convertMarkdown({ md: mdDoc, title: '示例标题' });
+  ok('convertMarkdown 生成内联 HTML 且逐字校验通过', wxRes.ok && wxRes.completeness.ok && wxRes.droppedTitleHeadings.length === 1 && wxRes.footnotes.length === 1);
+  const wxOverFail = convertMarkdown({ md: '字'.repeat(80), maxChars: 60 });
+  const wxOverAllow = convertMarkdown({ md: '字'.repeat(80), maxChars: 60, allowOverflow: true });
+  ok('convertMarkdown 超限默认失败、allowOverflow: true 降为告警', !wxOverFail.ok && wxOverFail.overflow && wxOverAllow.ok && wxOverAllow.warnings.length > 0);
+
+  const stripped = stripRefUrls(mdDoc);
+  ok('stripRefUrls 去掉参考文献节末尾裸 URL', !stripped.md.includes('https://example.org/bare') && stripped.removed.length === 1);
+  const zhRes = convertZhihu({ md: mdDoc, title: '示例标题' });
+  ok('convertZhihu 生成语义 HTML 且逐字校验通过', zhRes.ok && zhRes.html.includes('<h2>小节</h2>') && zhRes.completeness.ok);
+}
+
+// ═══ 23. lib/manifest.cjs 长文 / 封面 / fallback / 部分槽位隔离 ══════
+section('lib/manifest.cjs 长文与部分槽位隔离');
+{
+  const manifest = require('./lib/manifest.cjs');
+  const mfDir = path.join(tmp, 'mf-ext');
+  fs.mkdirSync(path.join(mfDir, 'media'), { recursive: true });
+  fs.copyFileSync(path.join(tmp, 'sample.png'), path.join(mfDir, 'cover1.png'));
+  fs.copyFileSync(path.join(tmp, 'sample.png'), path.join(mfDir, 'cover2.png'));
+  fs.copyFileSync(path.join(tmp, 'sample.png'), path.join(mfDir, 'media', 'img-01.png'));
+  fs.writeFileSync(path.join(mfDir, 'short.html'), '<p>短长文正文</p>');
+  fs.writeFileSync(path.join(mfDir, 'long.html'), '<p>' + '长'.repeat(20500) + '</p>');
+  fs.writeFileSync(path.join(mfDir, 'fallback.txt'), '兜底正文内容');
+
+  const extYaml = path.join(mfDir, 'publish.yaml');
+  fs.writeFileSync(
+    extYaml,
+    [
+      'version: 1',
+      'content:',
+      '  key: "k-ext"',
+      'variants:',
+      '  longform:',
+      '    slots:',
+      '      - platform: wechat',
+      '        kind: longform',
+      '        via: api',
+      '        title: "长文测试"',
+      '        bodyFile: "long.html"',
+      '        cover: "missing-cover.png"',
+      '      - platform: zhihu',
+      '        kind: longform',
+      '        title: "长文测试"',
+      '        bodyFile: "short.html"',
+      '      - platform: weibo',
+      '        kind: longform',
+      '        title: "长文测试"',
+      '        bodyFile: "short.html"',
+      '      - platform: toutiao',
+      '        kind: longform',
+      '        title: "长文测试"',
+      '        bodyFile: "short.html"',
+      '      - platform: bilibili',
+      '        kind: longform',
+      '        title: "长文测试"',
+      '        bodyFile: "short.html"',
+      '      - platform: douyin',
+      '        kind: longform',
+      '        title: "长文测试"',
+      '        bodyFile: "short.html"',
+      '  mixed:',
+      '    slots:',
+      '      - platform: douyin',
+      '        kind: video',
+      '        title: "视频测试"',
+      '        bodyFile: "missing-split.txt"',
+      '        bodyFallback: "fallback.txt"',
+      '        video: "cover1.png"',
+      '        covers: ["cover1.png", "cover2.png"]',
+      '      - platform: bilibili',
+      '        kind: video',
+      '        title: "B站缺标签也会部分隔离"',
+      '        bodyFile: "fallback.txt"',
+      '        video: "cover1.png"',
+      '        covers: ["cover1.png", "cover2.png"]',
+    ].join('\n')
+  );
+
+  const lfPlan = manifest.buildPlan(extYaml, { variants: ['longform'] });
+  ok('longform 覆盖 6 个长文平台（B站长文无需 video tags）', lfPlan.slots.length === 6 && lfPlan.problems.fail.length === 0);
+  const wxLf = lfPlan.slots.find((s) => s.platform === 'wechat');
+  ok('公众号长文超 20000 字自动路由到 wechat-article-browser.cjs', wxLf && wxLf.via === 'browser' && wxLf.commands[0].script === 'wechat-article-browser.cjs');
+  ok('可选 cover 缺失仅 WARN 并清空字段而不阻塞', wxLf && wxLf.cover === '' && lfPlan.problems.warn.some((w) => /cover 指向的封面文件不在/.test(w)));
+
+  const mixPlan = manifest.buildPlan(extYaml, { variants: ['mixed'] });
+  const dyMix = mixPlan.slots.find((s) => s.platform === 'douyin');
+  ok('covers[] 解包为 vertical/horizontal', dyMix && dyMix.vertical.endsWith('cover1.png') && dyMix.horizontal.endsWith('cover2.png'));
+  ok('bodyFallback 在分稿缺失时顶上并告警', dyMix && dyMix.usedBodyFallback && dyMix.bodyFile.endsWith('fallback.txt') && mixPlan.problems.warn.some((w) => /bodyFallback/.test(w)));
+  ok('failedSlots 部分槽位隔离：坏槽位隔离，好槽位保留', mixPlan.failedSlots.length === 1 && mixPlan.failedSlots[0].platform === 'bilibili' && mixPlan.slots.length === 1);
+
+  // 长文分期后缀硬拦
+  const sliceYaml = path.join(mfDir, 'slice.yaml');
+  fs.writeFileSync(
+    sliceYaml,
+    ['version: 1', 'slots:', '  - platform: zhihu', '    kind: longform', '    title: "文章标题 (1/2)"', '    bodyFile: "short.html"'].join('\n')
+  );
+  const slicePlan = manifest.buildPlan(sliceYaml);
+  ok('长文标题含 (1/2) 分期后缀被禁止', slicePlan.problems.fail.some((f) => /分期后缀/.test(f)));
+}
+
+// ═══ 24. lib/platform-urls.cjs 长文链接与 xhs.cn ═════════════════════
+section('lib/platform-urls.cjs 长文与 xhs.cn');
+{
+  const urls = require('./lib/platform-urls.cjs');
+  ok('B站 cv/opus 长文链接识别', urls.urlMatchesPlatform('https://www.bilibili.com/read/cv123456', 'bilibili') && urls.urlMatchesPlatform('https://www.bilibili.com/opus/987654', 'bilibili'));
+  ok('微博头条文章链接识别', urls.urlMatchesPlatform('https://weibo.com/ttarticle/p/show?id=123', 'weibo'));
+  ok('头条文章链接识别', urls.urlMatchesPlatform('https://www.toutiao.com/article/7000000001/', 'toutiao'));
+  ok('抖音文章链接识别', urls.urlMatchesPlatform('https://www.douyin.com/article/7000000002', 'douyin'));
+
+  let calls = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () => { calls++; throw new Error('must not call'); };
+  const vx = await urls.verifyUrl('https://xhs.cn/abc123');
+  globalThis.fetch = realFetch;
+  ok('xhs.cn 零 HTTP 请求拦截', vx.skipped === true && vx.ok === null && calls === 0);
+}
+
+// ═══ 25. lib/publish-all.cjs 3 泳道与槽位隔离 ════════════════════════
+section('lib/publish-all.cjs 3 泳道与槽位隔离');
+{
+  const pa = require('./lib/publish-all.cjs');
+  const cfgMod = require('./lib/config.cjs');
+  const ledger = require('./lib/ledger.cjs');
+  const qg = require('./lib/quota-guard.cjs');
+
+  const { apiLanes, exclusiveLanes, browserLanes } = pa.partitionLanes([
+    { platform: 'wechat', via: 'api', kind: 'image', weight: 5 },
+    { platform: 'douyin', via: 'browser', kind: 'image', exclusive: true, weight: 78 },
+    { platform: 'zhihu', via: 'browser', kind: 'image', weight: 27 },
+    { platform: 'weibo', via: 'browser', kind: 'video', weight: 40 },
+    { platform: 'weibo', via: 'browser', kind: 'image', weight: 14 },
+  ]);
+  ok('partitionLanes 拆分为 3 条泳道且同平台串行',
+    apiLanes.length === 1 && exclusiveLanes.length === 1 && browserLanes.length === 2 &&
+    browserLanes[0][0].platform === 'weibo' && browserLanes[0].length === 2);
+
+  const paCode = fs.readFileSync(path.join(__dirname, 'lib', 'publish-all.cjs'), 'utf8');
+  ok('默认并发上限为 6', /const DEFAULT_CONCURRENCY = 6;/.test(paCode));
+
+  const isoLedger = path.join(tmp, 'iso-ledger.yaml');
+  const isoQuota = path.join(tmp, 'iso-quota.json');
+  const origLoad = cfgMod.load;
+  const origLogDir = cfgMod.logDir;
+  cfgMod.load = () => ({
+    runtime: { driver: 'playwright' },
+    publish: { ledger: isoLedger, quota_file: isoQuota, quota: { weibo: 1 }, log_dir: tmp },
+    platforms: {},
+  });
+  cfgMod.logDir = () => tmp;
+  try {
+    ledger.setEntry(cfgMod, { contentKey: 'iso-k1', platform: 'douyin', variant: 'image', status: 'manual-handoff' });
+    qg.recordQuotaUsage(cfgMod, { slots: [{ platform: 'weibo' }], targetDate: qg.todayShanghai(), quotaFile: isoQuota });
+
+    const slots = [
+      {
+        platform: 'douyin', label: '抖音', variant: 'image', kind: 'image', via: 'browser',
+        commands: [{ script: '../bin/convert.cjs', args: ['--help'], label: 'noop', idempotent: true }],
+      },
+      {
+        platform: 'weibo', label: '微博', variant: 'image', kind: 'image', via: 'browser',
+        commands: [{ script: '../bin/convert.cjs', args: ['--help'], label: 'noop', idempotent: true }],
+      },
+      {
+        platform: 'zhihu', label: '知乎', variant: 'image', kind: 'image', via: 'browser',
+        commands: [{ script: '../bin/convert.cjs', args: ['--help'], label: 'noop', idempotent: true }],
+      },
+    ];
+    const runOut = await pa.publishSlots(slots, {
+      contentKey: 'iso-k1',
+      resume: true,
+      skipProbe: true,
+      resultDir: tmp,
+    });
+    ok('publishSlots 默认并发=6 且正确隔离 resumeSkipped 与 quotaSkipped',
+      runOut.concurrency === 6 &&
+      runOut.resumeSkipped.length === 1 && runOut.resumeSkipped[0].slot.platform === 'douyin' &&
+      runOut.quotaSkipped.length === 1 && runOut.quotaSkipped[0].slot.platform === 'weibo' &&
+      runOut.results.length === 1 && runOut.results[0].platform === 'zhihu' && runOut.results[0].ok === true);
+  } finally {
+    cfgMod.load = origLoad;
+    cfgMod.logDir = origLogDir;
+  }
+}
+
+// ═══ 26. lib/exit-codes.cjs + 子进程 --json 冒烟 ════════════════════
+section('lib/exit-codes.cjs + --json 冒烟');
+{
+  const { EXIT, nextActionFor, exitCodeForResults } = require('./lib/exit-codes.cjs');
+  const { spawnSync } = require('child_process');
+
+  ok('EXIT 码表与 nextActionFor 对齐',
+    EXIT.OK === 0 && nextActionFor(EXIT.OK) === 'REPORT_AND_STOP' &&
+    EXIT.USAGE === 2 && nextActionFor(EXIT.USAGE) === 'FIX_ARGUMENTS' &&
+    EXIT.PREFLIGHT === 10 && nextActionFor(EXIT.PREFLIGHT) === 'FIX_CONTENT_OR_MANIFEST' &&
+    EXIT.LOGIN === 11 && nextActionFor(EXIT.LOGIN) === 'ASK_USER_LOGIN' &&
+    EXIT.BLOCKED === 12 && nextActionFor(EXIT.BLOCKED) === 'SKIP_OR_CONFIRM_REPEAT' &&
+    EXIT.CHANNEL === 20 && nextActionFor(EXIT.CHANNEL) === 'REPAIR_CHANNEL' &&
+    EXIT.RUNTIME === 30 && nextActionFor(EXIT.RUNTIME) === 'INSPECT_LOGS_AND_RETRY');
+  ok('exitCodeForResults 按诊断优先级归约',
+    exitCodeForResults([{ ok: false, diagnosis: { verdict: 'login-required' } }]) === EXIT.LOGIN &&
+    exitCodeForResults([{ ok: false, diagnosis: { verdict: 'channel-dead' } }]) === EXIT.CHANNEL);
+
+  // 预加载虚拟 config.yaml 以便离线测 CLI --json 路由而不污染仓库目录
+  const preload = path.join(tmp, 'cfg-preload.cjs');
+  fs.writeFileSync(
+    preload,
+    [
+      'const fs = require("fs");',
+      'const path = require("path");',
+      'const target = path.resolve(process.env.KIT_TEST_CFG_TARGET);',
+      'const body = process.env.KIT_TEST_CFG_YAML;',
+      'const origExists = fs.existsSync;',
+      'const origRead = fs.readFileSync;',
+      'fs.existsSync = (p, ...r) => path.resolve(String(p)) === target ? true : origExists.call(fs, p, ...r);',
+      'fs.readFileSync = (p, ...r) => path.resolve(String(p)) === target ? body : origRead.call(fs, p, ...r);',
+    ].join('\n'),
+    'utf8'
+  );
+  const cfgTarget = path.join(__dirname, 'config.yaml');
+
+  const docDead = spawnSync(
+    process.execPath,
+    ['-r', preload, path.join(__dirname, 'bin', 'doctor.cjs'), '--no-launch', '--json'],
+    {
+      cwd: __dirname,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        KIT_TEST_CFG_TARGET: cfgTarget,
+        KIT_TEST_CFG_YAML: 'runtime:\n  driver: playwright\n  chrome_path: "__missing_chrome__"\n  cdp_url: "http://127.0.0.1:19998"\n',
+      },
+    }
+  );
+  const docDeadJson = JSON.parse(String(docDead.stdout || '').trim().split(/\r?\n/).pop() || '{}');
+  ok('doctor.cjs --no-launch --json 通道缺失退出 20', docDead.status === 20 && docDeadJson.exitCode === 20 && docDeadJson.nextAction === 'REPAIR_CHANNEL');
+
+  const docEgo = spawnSync(
+    process.execPath,
+    ['-r', preload, path.join(__dirname, 'bin', 'doctor.cjs'), '--no-launch', '--json'],
+    {
+      cwd: __dirname,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        KIT_TEST_CFG_TARGET: cfgTarget,
+        KIT_TEST_CFG_YAML: 'runtime:\n  driver: ego\n',
+        EGO_BROWSER_EXE: process.execPath,
+      },
+    }
+  );
+  const docEgoJson = JSON.parse(String(docEgo.stdout || '').trim().split(/\r?\n/).pop() || '{}');
+  ok('doctor.cjs --no-launch --json ego 就绪退出 0', docEgo.status === 0 && docEgoJson.exitCode === 0 && docEgoJson.nextAction === 'REPORT_AND_STOP');
+
+  const pmYaml = path.join(tmp, 'mf-ext', 'publish.yaml');
+  const pmPartial = spawnSync(
+    process.execPath,
+    ['-r', preload, path.join(__dirname, 'bin', 'publish-manifest.cjs'), pmYaml, '--variants', 'mixed', '--dry-run', '--json'],
+    {
+      cwd: __dirname,
+      encoding: 'utf8',
+      env: { ...process.env, KIT_TEST_CFG_TARGET: cfgTarget, KIT_TEST_CFG_YAML: 'runtime:\n  driver: playwright\n' },
+    }
+  );
+  const pmPartialJson = JSON.parse(String(pmPartial.stdout || '').trim().split(/\r?\n/).pop() || '{}');
+  ok('publish-manifest.cjs --dry-run --json 部分模式退出 0', pmPartial.status === 0 && pmPartialJson.partial === true && pmPartialJson.failedSlots.length === 1);
+
+  const pmStrict = spawnSync(
+    process.execPath,
+    ['-r', preload, path.join(__dirname, 'bin', 'publish-manifest.cjs'), pmYaml, '--variants', 'mixed', '--dry-run', '--strict', '--json'],
+    {
+      cwd: __dirname,
+      encoding: 'utf8',
+      env: { ...process.env, KIT_TEST_CFG_TARGET: cfgTarget, KIT_TEST_CFG_YAML: 'runtime:\n  driver: playwright\n' },
+    }
+  );
+  const pmStrictJson = JSON.parse(String(pmStrict.stdout || '').trim().split(/\r?\n/).pop() || '{}');
+  ok('publish-manifest.cjs --strict --json 严格模式退出 10', pmStrict.status === 10 && pmStrictJson.exitCode === 10 && pmStrictJson.nextAction === 'FIX_CONTENT_OR_MANIFEST');
+
+  const mdIn = path.join(tmp, 'conv-in.md');
+  fs.writeFileSync(mdIn, '# 标题\n\n正文段落。\n', 'utf8');
+  for (const tgt of ['wechat', 'zhihu']) {
+    const outHtml = path.join(tmp, `conv-${tgt}.html`);
+    const cr = spawnSync(
+      process.execPath,
+      [path.join(__dirname, 'bin', 'convert.cjs'), tgt, '--in', mdIn, '--out', outHtml, '--title', '标题', '--json'],
+      { cwd: __dirname, encoding: 'utf8' }
+    );
+    const cj = JSON.parse(String(cr.stdout || '').trim().split(/\r?\n/).pop() || '{}');
+    ok(`convert.cjs ${tgt} --json 退出 0`, cr.status === 0 && cj.ok === true && fs.existsSync(outHtml));
+  }
 }
 
 // ═══ 汇总 ══════════════════════════════════════════════════════════
