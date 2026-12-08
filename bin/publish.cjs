@@ -17,7 +17,12 @@ const { spawnSync } = require('child_process');
 const BIN = path.join(__dirname);
 
 function run(script, args) {
-  const r = spawnSync(process.execPath, [path.join(BIN, script), ...args], { stdio: 'inherit' });
+  const full = path.join(BIN, script);
+  if (!fs.existsSync(full)) {
+    console.error(`\n✗ 命令脚本不存在：${full}\n`);
+    process.exit(1);
+  }
+  const r = spawnSync(process.execPath, [full, ...args], { stdio: 'inherit' });
   process.exit(r.status === null ? 1 : r.status);
 }
 
@@ -43,13 +48,16 @@ function platformsList() {
 }
 
 const HELP = `
-publish-kit —— 多平台图文/视频自动填单，只填到发布按钮前，绝不点击发布
+publish-kit —— 多平台图文/视频/长文自动填单，只填到发布按钮前，绝不点击发布
 
-  publish-kit doctor [--no-launch]   环境体检：浏览器、CDP、各平台登录态
-  publish-kit login [平台...] [--all] 打开平台登录页（只开页面，不碰登录按钮）
-  publish-kit init                   首次配置向导，生成 config.yaml
-  publish-kit platforms              列出各平台脚本与用法
-  publish-kit publish-all [参数]     并行填单多个平台（详见 publish-all.cjs 头部）
+  publish-kit doctor [--no-launch] [--json]      环境体检：浏览器、CDP、通道探针、各平台登录态
+  publish-kit login [平台...] [--all] [--json]   打开平台登录页（只开页面，不碰登录按钮）
+  publish-kit init [--dry-run] [--json]          首次配置向导，生成 config.yaml
+  publish-kit platforms                          列出各平台脚本与用法
+  publish-kit publish-all [参数]                 并行填单多个平台（详见 publish-all.cjs 头部）
+  publish-kit publish-manifest <清单.yaml>       按清单并行填单（支持图文/视频/长文/--resume）
+  publish-kit channel-probe [--json]             双通道实时探针（nav / eval / shot）
+  publish-kit convert [参数]                     Markdown 转各平台 HTML/纯文本物料
 
 各平台脚本需在 publish-kit 目录下直接执行，例如：
   node platforms/zhihu.cjs --video a.mp4 --title "标题" --body-file desc.txt
@@ -64,6 +72,9 @@ switch (CMD) {
   case 'init': run('init.cjs', REST); break;
   case 'platforms': platformsList(); break;
   case 'publish-all': run('publish-all.cjs', REST); break;
+  case 'publish-manifest': run('publish-manifest.cjs', REST); break;
+  case 'channel-probe': run('channel-probe.cjs', REST); break;
+  case 'convert': run('convert.cjs', REST); break;
   case 'help':
   case '-h':
   case '--help':
@@ -73,5 +84,5 @@ switch (CMD) {
   default:
     console.error(`\n未知命令：${CMD}`);
     console.error(HELP);
-    process.exit(1);
+    process.exit(2);
 }

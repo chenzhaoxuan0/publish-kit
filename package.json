@@ -11,6 +11,9 @@
     "doctor": "node bin/doctor.cjs",
     "login": "node bin/login.cjs",
     "publish-all": "node bin/publish-all.cjs",
+    "publish-manifest": "node bin/publish-manifest.cjs",
+    "channel-probe": "node bin/channel-probe.cjs",
+    "convert": "node bin/convert.cjs",
     "selftest": "node selftest.cjs"
   },
   "keywords": [

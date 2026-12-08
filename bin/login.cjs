@@ -1,15 +1,9 @@
 #!/usr/bin/env node
-// bin/login.cjs — 打开平台登录页
-//
-// 只开页面，不做任何点击或填写。扫码/验证码一律交给用户。
-// 登录完成后重跑 node bin/doctor.cjs 复核。
-//
-//   node bin/login.cjs                列出全部平台
-//   node bin/login.cjs bilibili weibo 打开指定平台的登录页（中文名也行）
-//   node bin/login.cjs --all          打开所有已启用的平台
+// bin/login.cjs — 打开平台登录页（只开页，不代点登录；支持 --json）
 const cfg = require('../lib/config.cjs');
 const platforms = require('../lib/platforms.cjs');
 const driver = require('../lib/driver.cjs');
+const { EXIT, nextActionFor } = require('../lib/exit-codes.cjs');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -18,28 +12,55 @@ const C = {
   green: '\x1b[32m', cyan: '\x1b[36m',
 };
 
+const rawArgv = process.argv.slice(2);
+const JSON_MODE = rawArgv.includes('--json');
+const argv = rawArgv.filter((a) => a !== '--json');
+const log = (...a) => { if (!JSON_MODE) console.log(...a); };
+const logErr = (...a) => { if (!JSON_MODE) console.error(...a); };
+
 function usage() {
-  console.log(`\n${C.bold}打开平台登录页${C.reset}\n`);
-  console.log('  用法：node bin/login.cjs [平台...] | --all\n');
-  console.log('  可用平台（中文名或英文 key 都行）：');
+  log(`\n${C.bold}打开平台登录页${C.reset}\n`);
+  log('  用法：node bin/login.cjs [平台...] | --all [--json]\n');
+  log('  可用平台（中文名或英文 key 都行）：');
   for (const k of platforms.keys()) {
     const p = platforms.get(k);
+    if (p.automation === 'manual') continue;
     const tag = p.api ? `${C.dim}（API 通道，不需登录）${C.reset}` : '';
     const on = cfg.exists() && cfg.enabled(k) ? `${C.green}已启用${C.reset}` : `${C.dim}未启用${C.reset}`;
-    console.log(`    ${p.label.padEnd(6, '　')} ${k.padEnd(11)} ${on} ${tag}`);
+    log(`    ${p.label.padEnd(6, '　')} ${k.padEnd(11)} ${on} ${tag}`);
   }
-  console.log('');
+  log('');
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
   if (!argv.length || argv[0] === '-h' || argv[0] === '--help') {
+    if (JSON_MODE) {
+      console.log(
+        JSON.stringify({
+          ok: true,
+          exitCode: EXIT.OK,
+          nextAction: nextActionFor(EXIT.OK),
+          platforms: platforms.keys().filter((k) => platforms.get(k).automation !== 'manual'),
+        })
+      );
+      return;
+    }
     usage();
     return;
   }
   if (!cfg.exists()) {
-    console.error('\n✗ 找不到 config.yaml。先跑：node bin/init.cjs\n');
-    process.exit(1);
+    logErr('\n✗ 找不到 config.yaml。先跑：node bin/init.cjs\n');
+    if (JSON_MODE) {
+      console.log(
+        JSON.stringify({
+          ok: false,
+          exitCode: EXIT.PREFLIGHT,
+          nextAction: nextActionFor(EXIT.PREFLIGHT),
+          error: '找不到 config.yaml',
+        })
+      );
+    }
+    process.exit(EXIT.PREFLIGHT);
   }
 
   let want;
@@ -49,29 +70,73 @@ async function main() {
     want = argv.map(platforms.resolve);
     const bad = argv.filter((a, i) => !want[i]);
     if (bad.length) {
-      console.error(`\n✗ 认不出的平台：${bad.join(', ')}\n`);
+      logErr(`\n✗ 认不出的平台：${bad.join(', ')}\n`);
       usage();
-      process.exit(1);
+      if (JSON_MODE) {
+        console.log(
+          JSON.stringify({
+            ok: false,
+            exitCode: EXIT.USAGE,
+            nextAction: nextActionFor(EXIT.USAGE),
+            error: `认不出的平台：${bad.join(', ')}`,
+          })
+        );
+      }
+      process.exit(EXIT.USAGE);
     }
   }
 
-  const browserTargets = want.filter((k) => !platforms.get(k).api);
+  const manualTargets = want.filter((k) => platforms.get(k).automation === 'manual');
+  const browserTargets = want.filter((k) => !platforms.get(k).api && platforms.get(k).automation !== 'manual');
   const apiTargets = want.filter((k) => platforms.get(k).api);
+
+  for (const k of manualTargets) {
+    log(`${C.dim}· ${platforms.get(k).label}：零自动化平台，跳过浏览器登录。${C.reset}`);
+  }
   for (const k of apiTargets) {
     const p = platforms.get(k);
-    console.log(`${C.dim}· ${p.label}：走官方 API，不需要浏览器登录。请确认 config.yaml 里 app_id / app_secret 已填。${C.reset}`);
+    log(`${C.dim}· ${p.label}：走官方 API，不需要浏览器登录。请确认 config.yaml 里 app_id / app_secret 已填。${C.reset}`);
   }
-  if (!browserTargets.length) return;
 
-  // ── ego 通道：登录发生在 ego lite 窗口里，本命令（普通 node 进程）帮不上忙 ──
-  if (driver.configuredChannel() === 'ego') {
-    console.log(`\n${C.bold}ego 通道的登录方式${C.reset}`);
-    console.log(`  登录态在 ego lite 自己的 profile 里（所有 TaskSpace 共享）。`);
-    console.log(`  请打开 ego lite 窗口，直接访问以下平台完成登录（本命令不代点任何按钮）：`);
-    for (const k of browserTargets) {
-      console.log(`    · ${platforms.get(k).label}  ${C.dim}${platforms.get(k).url}${C.reset}`);
+  const channel = driver.configuredChannel();
+  if (!browserTargets.length) {
+    if (JSON_MODE) {
+      console.log(
+        JSON.stringify({
+          ok: true,
+          exitCode: EXIT.OK,
+          nextAction: nextActionFor(EXIT.OK),
+          channel,
+          apiTargets,
+          manualTargets,
+          browserTargets: [],
+          opened: [],
+        })
+      );
     }
-    console.log(`${C.dim}登录完成后重跑：node bin/doctor.cjs 复核${C.reset}\n`);
+    return;
+  }
+
+  if (channel === 'ego') {
+    log(`\n${C.bold}ego 通道的登录方式${C.reset}`);
+    log('  登录态在 ego lite 自己的 profile 里（所有 TaskSpace 共享）。');
+    log('  请打开 ego lite 窗口，直接访问以下平台完成登录（本命令不代点任何按钮）：');
+    for (const k of browserTargets) {
+      log(`    · ${platforms.get(k).label}  ${C.dim}${platforms.get(k).url}${C.reset}`);
+    }
+    log(`${C.dim}登录完成后重跑：node bin/doctor.cjs 复核${C.reset}\n`);
+    if (JSON_MODE) {
+      console.log(
+        JSON.stringify({
+          ok: true,
+          exitCode: EXIT.OK,
+          nextAction: nextActionFor(EXIT.OK),
+          channel,
+          apiTargets,
+          browserTargets: browserTargets.map((k) => ({ platform: k, label: platforms.get(k).label, url: platforms.get(k).url })),
+        })
+      );
+    }
     return;
   }
 
@@ -79,18 +144,38 @@ async function main() {
   try {
     chromium = require('patchright').chromium;
   } catch {
-    console.error('\n✗ patchright 未安装。跑：npm install\n');
-    process.exit(1);
+    logErr('\n✗ patchright 未安装。跑：npm install\n');
+    if (JSON_MODE) {
+      console.log(
+        JSON.stringify({
+          ok: false,
+          exitCode: EXIT.CHANNEL,
+          nextAction: nextActionFor(EXIT.CHANNEL),
+          error: 'patchright 未安装',
+        })
+      );
+    }
+    process.exit(EXIT.CHANNEL);
   }
 
   const cdp = cfg.cdpUrl();
-  console.log(`\n连接 ${C.cyan}${cdp}${C.reset} …`);
+  log(`\n连接 ${C.cyan}${cdp}${C.reset} …`);
   let browser;
   try {
     browser = await chromium.connectOverCDP(cdp, { timeout: 15000 });
   } catch {
-    console.error(`\n✗ 连不上 CDP（${cdp}）。先跑 node bin/doctor.cjs 让它把浏览器拉起来。\n`);
-    process.exit(1);
+    logErr(`\n✗ 连不上 CDP（${cdp}）。先跑 node bin/doctor.cjs 让它把浏览器拉起来。\n`);
+    if (JSON_MODE) {
+      console.log(
+        JSON.stringify({
+          ok: false,
+          exitCode: EXIT.CHANNEL,
+          nextAction: nextActionFor(EXIT.CHANNEL),
+          error: `连不上 CDP（${cdp}）`,
+        })
+      );
+    }
+    process.exit(EXIT.CHANNEL);
   }
 
   const ctx = browser.contexts()[0];
@@ -101,32 +186,60 @@ async function main() {
       const tab = await ctx.newPage();
       await tab.goto(p.url, { timeout: 30000, waitUntil: 'domcontentloaded' }).catch(() => {});
       await sleep(1200);
-      const logged = await p.detect(tab);
-      opened.push({ label: p.label, logged, tab });
-      console.log(
+      const logged = typeof p.detect === 'function' ? await p.detect(tab) : false;
+      opened.push({ platform: k, label: p.label, logged, ok: true });
+      log(
         logged
           ? `  ✓ ${p.label}  已登录（可以直接发布）`
           : `  → ${p.label}  页面已打开，请在该窗口完成扫码/登录`
       );
     } catch (e) {
-      console.log(`  ✗ ${p.label}  打不开：${e.message}`);
+      opened.push({ platform: k, label: p.label, logged: false, ok: false, error: e.message });
+      log(`  ✗ ${p.label}  打不开：${e.message}`);
     }
   }
 
-  if (opened.some((o) => !o.logged)) {
-    console.log(`\n${C.bold}请在弹出的浏览器窗口里完成登录。${C.reset}`);
-    console.log(`${C.dim}本命令不会点击任何登录按钮，也读不到你的密码——只开页面。${C.reset}`);
-    console.log(`${C.dim}登录完成后重跑：node bin/doctor.cjs 复核${C.reset}\n`);
-  } else {
-    console.log(`\n${C.green}${C.bold}全部已登录，无需操作。${C.reset}\n`);
+  const needLogin = opened.filter((o) => o.ok && !o.logged).map((o) => o.platform);
+  const openFailed = opened.filter((o) => !o.ok);
+  const exitCode = openFailed.length ? EXIT.CHANNEL : EXIT.OK;
+
+  if (JSON_MODE) {
+    console.log(
+      JSON.stringify({
+        ok: exitCode === EXIT.OK,
+        exitCode,
+        nextAction: nextActionFor(exitCode),
+        channel,
+        apiTargets,
+        opened,
+        needLogin,
+      })
+    );
+    process.exit(exitCode);
   }
 
-  // 刻意不调 browser.close()——本命令开完登录页就退出，用户还要在那几个标签页里扫码，
-  // 万一 close() 的语义是「关掉浏览器」而不是「断开连接」，等于把刚开的登录页关了。
-  // 进程退出即自动断开。
+  if (needLogin.length) {
+    log(`\n${C.bold}请在弹出的浏览器窗口里完成登录。${C.reset}`);
+    log(`${C.dim}本命令不会点击任何登录按钮，也读不到你的密码——只开页面。${C.reset}`);
+    log(`${C.dim}登录完成后重跑：node bin/doctor.cjs 复核${C.reset}\n`);
+  } else if (!openFailed.length) {
+    log(`\n${C.green}${C.bold}全部已登录，无需操作。${C.reset}\n`);
+  }
+  process.exit(exitCode);
 }
 
 main().catch((e) => {
-  console.error('\n失败：', e.message);
-  process.exit(1);
+  if (JSON_MODE) {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        exitCode: EXIT.RUNTIME,
+        nextAction: nextActionFor(EXIT.RUNTIME),
+        error: e.message,
+      })
+    );
+  } else {
+    console.error('\n失败：', e.message);
+  }
+  process.exit(EXIT.RUNTIME);
 });

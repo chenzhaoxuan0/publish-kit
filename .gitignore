@@ -24,3 +24,8 @@ node_modules/
 # 逐平台调试截图（脚本每步自动落盘，正常使用会产生）
 dbg-*.png
 *.log
+
+# 运行时缓存、结果文件与配额状态
+.cache/
+result-*.json
+publish-quota.json

@@ -1,34 +1,9 @@
 #!/usr/bin/env node
-// bin/publish-manifest.cjs — 清单驱动的发布入口
-//
-// 一条命令，按**清单**填多个平台。清单说什么就发什么 —— 每个平台可以用**自己的**
-// 标题、正文、封面、标签，而不是「一份物料打所有平台」。
-//
-//   node bin/publish-manifest.cjs publish.yaml
-//   node bin/publish-manifest.cjs publish.yaml --variants image
-//   node bin/publish-manifest.cjs publish.yaml --only douyin,zhihu
-//   node bin/publish-manifest.cjs publish.yaml --dry-run     # 只打印将要跑什么
-//   node bin/publish-manifest.cjs publish.yaml --check-only  # 只体检，不填单
-//
-// 参数：
-//   --variants    只要这几个变体（逗号分隔，如 image,video）
-//   --only        只要这几个平台（逗号分隔）
-//   --dry-run     只打印命令，不执行
-//   --check-only  只做体检（清单校验 + 物料存在性），不执行任何命令
-//   --concurrency 并发上限（默认 5 —— 见 lib/publish-all.cjs 的「为什么是 5」）
-//   --content-key 内容标识（防重复闸门用；清单里写了 content.key 就用它）
-//   --allow-repeat 显式允许重复发布（绕过台账闸门）
-//   --no-retry    关闭失败自动重试
-//
-// ⚠️ 无论并行还是串行，**发布都由你本人点击**。脚本只填到发布按钮前。
-//
-// ⚠️ 清单里 `via: manual` 的槽位**不会执行任何自动化** —— 只在结果里标出来，
-//    提醒你人工去发（零自动化是账号级决策，工具不该替你破例）。
-
-const path = require('path');
+// bin/publish-manifest.cjs — 清单驱动的发布入口（支持 --resume / --override-quota / --json）
 const cfg = require('../lib/config.cjs');
 const manifest = require('../lib/manifest.cjs');
 const { publishSlots, formatResults } = require('../lib/publish-all.cjs');
+const { EXIT, nextActionFor, exitCodeForResults } = require('../lib/exit-codes.cjs');
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -36,6 +11,11 @@ function parseArgs(argv) {
     const a = argv[i];
     if (!a.startsWith('--')) {
       out._.push(a);
+      continue;
+    }
+    const eq = a.indexOf('=');
+    if (eq > 2) {
+      out[a.slice(2, eq)] = a.slice(eq + 1);
       continue;
     }
     const key = a.slice(2);
@@ -52,21 +32,38 @@ function parseArgs(argv) {
 
 (async () => {
   const args = parseArgs(process.argv.slice(2));
+  const jsonMode = Boolean(args.json);
   const file = args._[0];
+  const log = (...a) => { if (!jsonMode) console.log(...a); };
+  const logErr = (...a) => { if (!jsonMode) console.error(...a); };
+
+  const emitJsonAndExit = (exitCode, payload) => {
+    if (jsonMode) {
+      console.log(
+        JSON.stringify({
+          ok: exitCode === EXIT.OK,
+          exitCode,
+          nextAction: nextActionFor(exitCode),
+          ...payload,
+        })
+      );
+    }
+    process.exit(exitCode);
+  };
 
   if (!file) {
-    console.error(
+    logErr(
       `\n用法：node bin/publish-manifest.cjs <清单.yaml> [选项]\n` +
         `  例：node bin/publish-manifest.cjs publish.yaml --variants image\n` +
         `  清单长什么样，见 docs/manifest.example.yaml\n`
     );
-    process.exit(1);
+    emitJsonAndExit(EXIT.USAGE, { error: '缺少清单文件路径' });
   }
   if (!cfg.exists()) {
-    console.error(
+    logErr(
       `找不到 config.yaml（${cfg.CONFIG_PATH}）。\n  先跑一次初始化：  node bin/init.cjs\n`
     );
-    process.exit(1);
+    emitJsonAndExit(EXIT.PREFLIGHT, { error: '找不到 config.yaml' });
   }
 
   const variants = args.variants && args.variants !== true ? String(args.variants).split(',').map((s) => s.trim()).filter(Boolean) : null;
@@ -76,67 +73,95 @@ function parseArgs(argv) {
   try {
     plan = manifest.buildPlan(file, { variants, only });
   } catch (e) {
-    console.error(`\n✗ ${e.message}\n`);
-    process.exit(1);
+    logErr(`\n✗ ${e.message}\n`);
+    emitJsonAndExit(EXIT.PREFLIGHT, { error: e.message });
   }
 
-  // ── 体检结果先说清楚 ──────────────────────────────────────────
-  console.log(`\n清单：${plan.file}`);
-  console.log(`内容标识：${plan.content.key || '（未填 → 不启用防重复闸门）'}`);
-  console.log(`变体：${Object.keys(plan.variants || {}).join(', ') || '（无）'}`);
-  console.log(`槽位：${plan.slots.length} 个`);
+  log(`\n清单：${plan.file}`);
+  log(`内容标识：${plan.content.key || '（未填 → 不启用防重复闸门）'}`);
+  log(`变体：${Object.keys(plan.variants || {}).join(', ') || '（无）'}`);
+  log(`槽位：${plan.slots.length} 个`);
   for (const s of plan.slots) {
     const via = s.via === 'manual' ? '人工（不自动化）' : s.via === 'api' ? 'API' : '浏览器';
-    console.log(`  · ${s.label || s.platform} [${s.variant}/${s.kind}] ${via} —— ${s.commands.length} 步`);
+    log(`  · ${s.label || s.platform} [${s.variant}/${s.kind}] ${via} —— ${s.commands.length} 步`);
   }
 
   if (plan.problems.warn.length) {
-    console.log(`\n⚠ ${plan.problems.warn.length} 条提醒：`);
-    for (const w of plan.problems.warn) console.log(`  ⚠ ${w}`);
+    log(`\n⚠ ${plan.problems.warn.length} 条提醒：`);
+    for (const w of plan.problems.warn) log(`  ⚠ ${w}`);
   }
   if (plan.problems.fail.length) {
-    console.error(`\n✗ 体检未通过（${plan.problems.fail.length} 条）—— 已中止，不起浏览器：`);
-    for (const f of plan.problems.fail) console.error(`  ✗ ${f}`);
-    console.error(
-      `\n  体检不碰浏览器、秒级；不过就不执行 —— 宁可不发，也不发错。\n`
-    );
-    process.exit(1);
+    logErr(`\n✗ 体检未通过（${plan.problems.fail.length} 条）—— 已中止，不起浏览器：`);
+    for (const f of plan.problems.fail) logErr(`  ✗ ${f}`);
+    logErr(`\n  体检不碰浏览器、秒级；不过就不执行 —— 宁可不发，也不发错。\n`);
+    emitJsonAndExit(EXIT.PREFLIGHT, {
+      file: plan.file,
+      contentKey: plan.content.key || '',
+      problems: plan.problems,
+      error: '体检未通过',
+    });
   }
 
   const manual = plan.slots.filter((s) => s.via === 'manual');
   const runnable = plan.slots.filter((s) => s.via !== 'manual');
 
   if (manual.length) {
-    console.log(
+    log(
       `\n⚠ ${manual.length} 个槽位是「人工」通道 —— **不会执行任何自动化**：\n` +
         manual.map((s) => `  · ${s.label || s.platform}：${s.note || '（清单里没写要做什么）'}`).join('\n')
     );
   }
   if (!runnable.length) {
-    console.log('\n没有可执行的槽位。\n');
-    process.exit(0);
+    log('\n没有可执行的槽位。\n');
+    emitJsonAndExit(EXIT.OK, {
+      file: plan.file,
+      contentKey: plan.content.key || '',
+      problems: plan.problems,
+      manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
+      runnableCount: 0,
+      results: [],
+    });
   }
 
-  // ── dry-run：只打印 ──────────────────────────────────────────
   if (args['dry-run']) {
-    console.log(`\n—— dry-run：将依次执行以下命令 ——`);
+    log(`\n—— dry-run：将依次执行以下命令 ——`);
     for (const s of runnable) {
-      console.log(`\n[${s.label || s.platform}] ${s.variant}/${s.kind}`);
+      log(`\n[${s.label || s.platform}] ${s.variant}/${s.kind}`);
       for (const c of s.commands) {
-        console.log(`   $ node platforms/${c.script} ${c.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
+        log(`   $ node platforms/${c.script} ${c.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
       }
     }
-    console.log('');
-    process.exit(0);
+    log('');
+    emitJsonAndExit(EXIT.OK, {
+      file: plan.file,
+      contentKey: plan.content.key || '',
+      dryRun: true,
+      problems: plan.problems,
+      manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
+      plan: runnable.map((s) => ({
+        platform: s.platform,
+        label: s.label,
+        variant: s.variant,
+        kind: s.kind,
+        via: s.via,
+        commands: s.commands,
+      })),
+    });
   }
 
-  // ── check-only：只体检 ───────────────────────────────────────
   if (args['check-only']) {
-    console.log(`\n✓ 体检通过（${runnable.length} 个可执行槽位）—— check-only，未执行任何命令。\n`);
-    process.exit(0);
+    log(`\n✓ 体检通过（${runnable.length} 个可执行槽位）—— check-only，未执行任何命令。\n`);
+    emitJsonAndExit(EXIT.OK, {
+      file: plan.file,
+      contentKey: plan.content.key || '',
+      checkOnly: true,
+      problems: plan.problems,
+      manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
+      runnableCount: runnable.length,
+    });
   }
 
-  console.log(
+  log(
     `\n清单填单：${runnable.length} 个槽位 · 并发上限 ${args.concurrency ?? 5}\n` +
       `  ⚠ 只填单不发布，**发布由你本人点击**。\n`
   );
@@ -147,13 +172,19 @@ function parseArgs(argv) {
     concurrency: args.concurrency ? Number(args.concurrency) : 5,
     contentKey,
     allowRepeat: Boolean(args['allow-repeat']),
+    resume: Boolean(args.resume),
+    overrideQuota: Boolean(args['override-quota']),
+    skipProbe: Boolean(args['skip-probe']),
     retry: args['no-retry'] ? false : true,
     onEvent: (e) => {
+      if (jsonMode) return;
       if (e.type === 'plan') {
         console.log(`  调度顺序（长任务优先）: ${e.order.join(' → ')}`);
         if (e.exclusive && e.exclusive.length) {
           console.log(`  独占槽位（不与别人并发）: ${e.exclusive.join(', ')}`);
         }
+      } else if (e.type === 'skipped') {
+        console.log(`  ⏭ ${e.platform} 跳过（${e.reason}）`);
       } else if (e.type === 'start') {
         console.log(`  ▶ ${e.label || e.platform} 开始`);
       } else if (e.type === 'step') {
@@ -166,16 +197,60 @@ function parseArgs(argv) {
     },
   });
 
-  console.log(formatResults(result));
+  if (!jsonMode) console.log(formatResults(result));
   const failed = result.results.filter((r) => !r.ok);
   if (failed.length) {
-    console.log(`⚠ ${failed.length} 个平台失败：${failed.map((f) => f.platform).join(', ')}\n`);
+    log(`⚠ ${failed.length} 个平台失败：${failed.map((f) => f.platform).join(', ')}\n`);
   }
   if (manual.length) {
-    console.log(`⚠ ${manual.length} 个槽位待人工发布：${manual.map((m) => m.label || m.platform).join(', ')}\n`);
+    log(`⚠ ${manual.length} 个槽位待人工发布：${manual.map((m) => m.label || m.platform).join(', ')}\n`);
   }
-  process.exit(failed.length ? 1 : 0);
+
+  const exitCode = exitCodeForResults(result.results, result.probe);
+  if (jsonMode) {
+    emitJsonAndExit(exitCode, {
+      file: plan.file,
+      contentKey,
+      problems: plan.problems,
+      manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
+      results: result.results.map((r) => ({
+        platform: r.platform,
+        label: r.label,
+        variant: r.variant,
+        kind: r.kind,
+        via: r.via,
+        ok: r.ok,
+        sentUnconfirmed: Boolean(r.sentUnconfirmed),
+        degraded: Boolean(r.degraded),
+        ms: r.ms,
+        code: r.code,
+        failedStep: r.failedStep,
+        spaceId: r.spaceId || '',
+        verdict: r.diagnosis ? r.diagnosis.verdict : r.ok ? 'ok' : 'unknown',
+      })),
+      resumeSkipped: (result.resumeSkipped || []).map((s) => ({
+        platform: s.slot.platform,
+        reason: s.reason,
+      })),
+      quota: result.quota,
+      probe: result.probe,
+    });
+  }
+  process.exit(exitCode);
 })().catch((e) => {
-  console.error(`\n✗ ${e.message}\n`);
-  process.exit(1);
+  const jsonMode = process.argv.includes('--json');
+  const exitCode = e.ledgerBlock || e.quotaExceeded ? EXIT.BLOCKED : EXIT.RUNTIME;
+  if (jsonMode) {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        exitCode,
+        nextAction: nextActionFor(exitCode),
+        error: e.message,
+      })
+    );
+  } else {
+    console.error(`\n✗ ${e.message}\n`);
+  }
+  process.exit(exitCode);
 });

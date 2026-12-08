@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   ego lite 脚本运行器（Windows / PowerShell）。
 
@@ -91,6 +91,11 @@ function Resolve-EgoBrowser {
       $hit = Join-Path $entry.Trim() 'ego-browser.exe'
       if (Test-Path -LiteralPath $hit) { return (Resolve-Path -LiteralPath $hit).Path }
     }
+  }
+
+  $activeDirHit = Join-Path (Join-Path $env:USERPROFILE '.local\share\ego\active_version_dir') 'ego-browser.exe'
+  if ($env:USERPROFILE -and (Test-Path -LiteralPath $activeDirHit)) {
+    return (Resolve-Path -LiteralPath $activeDirHit).Path
   }
 
   # 2d. 已知安装目录（取版本号最大的一个）—— 兜底
