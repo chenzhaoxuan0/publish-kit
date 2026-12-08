@@ -15,7 +15,7 @@ const {
 } = require('../lib/md-to-wechat-html.cjs');
 const { convertZhihu, ZHIHU_CONTENT_MAX } = require('../lib/md-to-zhihu-html.cjs');
 
-const BOOL_FLAGS = new Set(['no-verify', 'keep-title-h1', 'json', 'help', 'h']);
+const BOOL_FLAGS = new Set(['no-verify', 'keep-title-h1', 'allow-overflow', 'json', 'help', 'h']);
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -49,7 +49,7 @@ function usage() {
       '  node bin/convert.cjs wechat|zhihu --in <md> --out <html>\n' +
       '    [--title "..."] [--accent "#B71C1C"] [--base <dir>]\n' +
       '    [--media-out <dir>] [--media-prefix media-longform]\n' +
-      '    [--max-chars N] [--keep-title-h1] [--no-verify] [--json]'
+      '    [--max-chars N] [--keep-title-h1] [--allow-overflow] [--no-verify] [--json]'
   );
 }
 
@@ -97,6 +97,7 @@ function main() {
         imgPrefix,
         keepTitleH1,
         maxChars,
+        allowOverflow: Boolean(args['allow-overflow']),
         verify,
       });
       if (result.ok && mediaOut && result.images.length) {

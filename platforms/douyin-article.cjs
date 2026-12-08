@@ -110,20 +110,25 @@ async function uploadCover(page, file, o = {}) {
 
   const trig = await findLeafByText(page, ['点击上传封面图', '上传封面图', '上传封面']);
   if (!trig) return { ok: false, why: '找不到「点击上传封面图」入口' };
+  // 抖音封面入口可能直接唤起原生文件选择器（不走弹层）：点击前先挂监听，避免选择器被自动取消
+  const chooserP = page.waitForEvent('filechooser', { timeout: 4000 }).catch(() => null);
   await page.mouse.click(trig.x, trig.y);
-  await humanDelay(1200, 2500, STEP);
-
-  const locate = async () => findLeafByText(page, COVER_LOCAL_TEXTS);
-  let chooser = null;
-  try {
-    chooser = await pickFileWithRetry(page, locate, { attempts: 3, timeout: 15000, step: STEP });
-  } catch (e) {
-    return { ok: false, why: '唤不起文件选择器：' + (e && e.message ? e.message : e) };
+  let chooser = await chooserP;
+  let via = '点击上传封面图 → 原生文件选择器（直连）';
+  if (!chooser) {
+    await humanDelay(1200, 2500, STEP);
+    const locate = async () => findLeafByText(page, COVER_LOCAL_TEXTS);
+    try {
+      chooser = await pickFileWithRetry(page, locate, { attempts: 3, timeout: 15000, step: STEP });
+      via = '点击上传封面图 → 弹层 → ' + COVER_LOCAL_TEXTS[0];
+    } catch (e) {
+      return { ok: false, why: '唤不起文件选择器：' + (e && e.message ? e.message : e) };
+    }
   }
   await chooser.setFiles([slash(file)]);
   await humanDelay(2000, 3500, STEP);
   warn('封面已选图；若页面弹出裁剪框，请在浏览器窗口里人工确认裁剪（脚本不点确定）');
-  return { ok: true, via: '点击上传封面图 → ' + COVER_LOCAL_TEXTS[0] };
+  return { ok: true, via };
 }
 
 async function afterBody({ page, args, STEP, log, warn }) {

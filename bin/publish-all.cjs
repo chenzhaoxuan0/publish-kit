@@ -115,19 +115,25 @@ function parseArgs(argv) {
     }
   }
 
+  const concurrency = Math.max(
+    1,
+    Number(args.concurrency) || Number(process.env.KIT_BROWSER_CONCURRENCY) || 6
+  );
+
   log(
-    `\n并行填单：${platforms.length} 个平台 · ${kind} 线 · 并发上限 ${args.concurrency ?? 5}\n` +
+    `\n并行填单：${platforms.length} 个平台 · ${kind} 线 · 并发上限 ${concurrency}\n` +
       `  ⚠ 只填单不发布，**发布由你本人点击**。\n`
   );
 
   const result = await publishAll({
     platforms,
     kind,
-    concurrency: args.concurrency ? Number(args.concurrency) : 5,
+    concurrency,
     material,
     contentKey: args['content-key'] || '',
     allowRepeat: Boolean(args['allow-repeat']),
     resume: Boolean(args.resume),
+    strict: Boolean(args.strict),
     overrideQuota: Boolean(args['override-quota']),
     skipProbe: Boolean(args['skip-probe']),
     retry: args['no-retry'] ? false : true,
@@ -171,6 +177,10 @@ function parseArgs(argv) {
         verdict: r.diagnosis ? r.diagnosis.verdict : r.ok ? 'ok' : 'unknown',
       })),
       resumeSkipped: (result.resumeSkipped || []).map((s) => ({
+        platform: s.slot.platform,
+        reason: s.reason,
+      })),
+      quotaSkipped: (result.quotaSkipped || []).map((s) => ({
         platform: s.slot.platform,
         reason: s.reason,
       })),

@@ -86,24 +86,35 @@ function parseArgs(argv) {
     log(`  · ${s.label || s.platform} [${s.variant}/${s.kind}] ${via} —— ${s.commands.length} 步`);
   }
 
+  const manual = plan.slots.filter((s) => s.via === 'manual');
+  const runnable = plan.slots.filter((s) => s.via !== 'manual');
+  const failedSlots = plan.failedSlots || [];
+  const strict = Boolean(args.strict);
+  const partial = failedSlots.length > 0 && runnable.length > 0 && !strict;
+
   if (plan.problems.warn.length) {
     log(`\n⚠ ${plan.problems.warn.length} 条提醒：`);
     for (const w of plan.problems.warn) log(`  ⚠ ${w}`);
   }
   if (plan.problems.fail.length) {
-    logErr(`\n✗ 体检未通过（${plan.problems.fail.length} 条）—— 已中止，不起浏览器：`);
-    for (const f of plan.problems.fail) logErr(`  ✗ ${f}`);
-    logErr(`\n  体检不碰浏览器、秒级；不过就不执行 —— 宁可不发，也不发错。\n`);
-    emitJsonAndExit(EXIT.PREFLIGHT, {
-      file: plan.file,
-      contentKey: plan.content.key || '',
-      problems: plan.problems,
-      error: '体检未通过',
-    });
+    if (strict || !plan.slots.length) {
+      logErr(`\n✗ 体检未通过（${plan.problems.fail.length} 条）—— 已中止，不起浏览器：`);
+      for (const f of plan.problems.fail) logErr(`  ✗ ${f}`);
+      logErr(`\n  体检不碰浏览器、秒级；不过就不执行 —— 宁可不发，也不发错。\n`);
+      emitJsonAndExit(EXIT.PREFLIGHT, {
+        file: plan.file,
+        contentKey: plan.content.key || '',
+        problems: plan.problems,
+        failedSlots,
+        error: '体检未通过',
+      });
+    } else {
+      log(
+        `\n⚠ ${failedSlots.length} 个槽位体检未通过已跳过，其余 ${runnable.length} 个可执行槽位继续（缺失物料可人工在后台补）：`
+      );
+      for (const f of plan.problems.fail) log(`  ⚠ ${f}`);
+    }
   }
-
-  const manual = plan.slots.filter((s) => s.via === 'manual');
-  const runnable = plan.slots.filter((s) => s.via !== 'manual');
 
   if (manual.length) {
     log(
@@ -112,10 +123,24 @@ function parseArgs(argv) {
     );
   }
   if (!runnable.length) {
+    if (plan.problems.fail.length) {
+      logErr(`\n✗ 没有可执行的槽位（${plan.problems.fail.length} 个槽位体检失败）：`);
+      for (const f of plan.problems.fail) logErr(`  ✗ ${f}`);
+      emitJsonAndExit(EXIT.PREFLIGHT, {
+        file: plan.file,
+        contentKey: plan.content.key || '',
+        problems: plan.problems,
+        failedSlots,
+        manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
+        error: '没有可执行的槽位（体检失败）',
+      });
+    }
     log('\n没有可执行的槽位。\n');
     emitJsonAndExit(EXIT.OK, {
       file: plan.file,
       contentKey: plan.content.key || '',
+      partial,
+      failedSlots,
       problems: plan.problems,
       manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
       runnableCount: 0,
@@ -136,6 +161,8 @@ function parseArgs(argv) {
       file: plan.file,
       contentKey: plan.content.key || '',
       dryRun: true,
+      partial,
+      failedSlots,
       problems: plan.problems,
       manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
       plan: runnable.map((s) => ({
@@ -155,24 +182,32 @@ function parseArgs(argv) {
       file: plan.file,
       contentKey: plan.content.key || '',
       checkOnly: true,
+      partial,
+      failedSlots,
       problems: plan.problems,
       manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
       runnableCount: runnable.length,
     });
   }
 
+  const concurrency = Math.max(
+    1,
+    Number(args.concurrency) || Number(process.env.KIT_BROWSER_CONCURRENCY) || 6
+  );
+
   log(
-    `\n清单填单：${runnable.length} 个槽位 · 并发上限 ${args.concurrency ?? 5}\n` +
+    `\n清单填单：${runnable.length} 个槽位 · 并发上限 ${concurrency}\n` +
       `  ⚠ 只填单不发布，**发布由你本人点击**。\n`
   );
 
   const contentKey = args['content-key'] && args['content-key'] !== true ? String(args['content-key']) : plan.content.key;
 
   const result = await publishSlots(runnable, {
-    concurrency: args.concurrency ? Number(args.concurrency) : 5,
+    concurrency,
     contentKey,
     allowRepeat: Boolean(args['allow-repeat']),
     resume: Boolean(args.resume),
+    strict,
     overrideQuota: Boolean(args['override-quota']),
     skipProbe: Boolean(args['skip-probe']),
     retry: args['no-retry'] ? false : true,
@@ -211,6 +246,8 @@ function parseArgs(argv) {
     emitJsonAndExit(exitCode, {
       file: plan.file,
       contentKey,
+      partial: partial || (result.resumeSkipped || []).length > 0 || (result.quotaSkipped || []).length > 0,
+      failedSlots,
       problems: plan.problems,
       manual: manual.map((m) => ({ platform: m.platform, label: m.label, note: m.note })),
       results: result.results.map((r) => ({
@@ -229,6 +266,10 @@ function parseArgs(argv) {
         verdict: r.diagnosis ? r.diagnosis.verdict : r.ok ? 'ok' : 'unknown',
       })),
       resumeSkipped: (result.resumeSkipped || []).map((s) => ({
+        platform: s.slot.platform,
+        reason: s.reason,
+      })),
+      quotaSkipped: (result.quotaSkipped || []).map((s) => ({
         platform: s.slot.platform,
         reason: s.reason,
       })),
