@@ -1,177 +1,94 @@
 # publish-kit 排障详表
 
-> 原则：**先读该平台脚本文件头的坑位注释**（带实测日期），再跑探针，**不要靠反复实跑试探**。
+> 原则：**先读该平台脚本文件头的坑位注释**，再跑 `bin/channel-probe.cjs --json` 或 `bin/doctor.cjs --no-launch --json`，**不要靠反复实跑试探**。
 
 ---
 
-## 环境层
+## 环境与双通道层
 
 | 现象 | 根因 | 处置 |
 |---|---|---|
-| `FATAL 找不到 config.yaml` | 没跑 init | `node bin/init.cjs`（**不要手工造 config.yaml**） |
-| `连不上 CDP` | Chrome 没起 | `node bin/doctor.cjs`（不加 `--no-launch` 会自动拉起） |
-| `端口被占用/拒绝访问` | 端口落在 Windows 保留段 | `netsh interface ipv4 show excludedportrange protocol=tcp` 查了，换 `runtime.cdp_url` |
-| `patchright 未安装` | 依赖没装 | 在 publish-kit 目录下 `npm install` |
-| 切平台后登录态丢失 | profile 被换 | `runtime.profile_dir` **定下就别移动**；换浏览器要重新扫码 |
+| `找不到 config.yaml`（exit 10） | 没跑 init | `node bin/init.cjs`（不要手工硬拼字段） |
+| `连不上 CDP`（exit 20） | Chrome 没起 | `node bin/doctor.cjs`（不加 `--no-launch` 会自动拉起） |
+| `端口被占用/拒绝访问` | 端口落在 Windows 保留段 | `netsh interface ipv4 show excludedportrange protocol=tcp` 查后换 `runtime.cdp_url` |
+| `ego lite 最小化后填单假死` | 窗口最小化导致截图与输入事件挂起 | 编排器在有浏览器槽位时自动调 `bin/ego-window-restore.ps1`；单跑可先手动执行该脚本 |
+| `Failed to connect to ego_cli` | ego lite 自动升级后守护进程未重连 | 重启 ego lite 客户端后再跑 `node bin/channel-probe.cjs --json` |
+| `空间归用户 / hard stop` | 对已 `handOff()` 的 TaskSpace 再次操作 | 编排器自动换 `-r2/-r3` 新空间名；切勿调 `claimTaskSpace` |
 
 ---
 
-## 登录层
+## 部分模式与门禁（Unbound-Gate）
 
 | 现象 | 根因 | 处置 |
 |---|---|---|
-| `XX未登录` / `未登录或未加载完成` | 登录态失效 | `node bin/login.cjs <平台>` → **让用户自己扫码** → `node bin/doctor.cjs` 复核 |
-| 登录页一直跳回 | 扫码没完成 | 别自动重试，让用户重扫 |
-| 视频号壳首页在但表单不出现 | wujie 微前端没启动 | 脚本会点「发表视频」启动微应用；人工操作时先点它 |
+| 缺单个槽位物料但其余平台仍运行 | 默认 `--strict` 为关闭，开启槽位级隔离 | 属预期行为：检查 JSON 中的 `partial: true`、`failedSlots`、`resumeSkipped`、`quotaSkipped`；要全有或全无请加 `--strict` |
+| 缺封面或长文 `mediaDir` 没报错 | 可选封面与长文 `mediaDir` 已降级为 WARN 并清空字段 | 在平台后台人工补图；核心 `bodyFile` / `video` / `media` 缺失仍会隔离该槽位 |
+| 分稿文件缺失但继续填单 | 触发了 `bodyFallback` 兜底 | 属于告警级别，发布前请人工复核兜底文案 |
+| 短图文含外链或联系方式没被拦 | 默认仅 WARN，只有长文默认 `allowUrls: true` | 需硬拦截时传 `forbidUrls: true` / `forbidContacts: true` 或 `--strict` |
+| `sent_unconfirmed` 传 `--allow-repeat` 仍报错（exit 12） | 已触达提交但未确认结果的终态保护 | **严禁自动重试**！人工去平台后台确认是否已发出后再手动改台账 |
 
 ---
 
-## 填单层
+## 登录与诊断层
 
-| 现象 | 根因 | 处置 |
+| 级别 / `exitCode` | 含义 | 处置 |
 |---|---|---|
-| `[交割护栏] 表单已填写，拒绝重复填单` | 页面上已有内容（疑似已交割给你） | **不要**直接加 `--force`。先看页面：是你之前填的吗？平台恢复草稿了吗？ |
-| 选中的元素点不动 | 需要**真实 mouse.click**，合成 click 无效 | 读该平台坑位注释（微博 `a` 标签是典型） |
-| 同一文案页面上有 5 个 | 命中了外层容器 | 按 `getBoundingClientRect()` 面积取最小 / 取叶子节点 |
-| 图集只进去 1 张 | ① 批量多选不可靠 ② 上传区没初始化完就点 | 抖音改逐张传；微博等 composer 就绪 |
-| 「已添加 N 张」与实际不符 | 那个文字统计的是**上传队列** | 数**实际渲染的缩略图**（限定在图集区/composer 内） |
-| 话题变成乱码碎片 | 联想面板的**前缀替换** + 假候选 | 见下节 |
-| 正文被顶替/截断 | 联想面板把词顶了 | 脚本有**回读校验**，不一致就抛错（宁可炸掉也不带脏稿交割） |
-| 视频传不进去（>50MB） | Playwright 的 50MB 传输上限 | 走 `setVideoFile()`（CDP 原生直传），**不要自己写 `setInputFiles`** |
-| 上传文件选择器不弹 | 入口偶发吞点击 | 脚本已统一重试 3 次（每次重新取坐标）；仍有则人工核对 |
-| 封面上去了但预览没变 | 平台后台检测，文本不必然出现 | 看截图目检；脚本的 src 比对只告警不 FATAL |
+| `channel-dead` (`20`) | 通道整体不可用（CDP / ego / 导航 / 上下文销毁） | 停下修通道：`node bin/doctor.cjs` + `node bin/channel-probe.cjs --json` |
+| `login-required` (`11`) | 登录态失效 / 公众号凭证或出口 IP 白名单 | `node bin/login.cjs <平台>` 让用户扫码（ego 在窗口内登录）；**禁止自动重试** |
+| `content-rejected` (`10`) | 素材或文案违禁/超限 | 修改清单或物料；重试无意义 |
+| `cosmetic` (`0`) | 仅截图超时/失败 | 填单其实已成，DOM 判据已过，无需重跑 |
+| `retryable` (`30`) | 偶发失败（filechooser 吞点击 / 瞬时超时） | 编排器对幂等步骤自动重试 1 次；仍失败则人工核对 |
 
 ---
 
-## 抖音话题（最复杂的一块）
+## 各平台实测 DOM 坑位与修法
 
-### 现象与根因
+### 抖音（`douyin.cjs` / `douyin-article.cjs` / `lib/douyin-*.cjs`）
 
-| 现象 | 根因 |
-|---|---|
-| 话题尾部变成 `#v#AA大人AI日报人人工智能大模型AAILLLM` | ① 联想面板**永远把你输入的词回显成一个「浏览量 0」的假候选** → 只按精确名匹配会把假候选当真，点下去不落 chip；② 用 `selectAllChildren`+`collapseToEnd` 挪光标会**破坏编辑器 selection 状态** → 面板不弹、文本插错位置；③ 面板**两段式渲染**（先回显、后远程列表，边打字边过滤）→「面板出现了」≠「列表到了」 |
-| 所有词都判「话题库里没有」 | 只等面板出现就读候选，每次都只读到 count=0 的回显 → **要等连续两轮读到相同列表**（稳定）才判定 |
-| 面板开了但点选没反应 | 按钮**零尺寸**（未 hover 时不占位）→ 用「尺寸为 0 就过滤」会把目标全滤掉；先 hover 曲名（鼠标**不要移开**），它才展开 |
+- **图文逐张上传 + 缩略图计数**：批量多选在 6/6 与 1/6 间随机掉图；「已添加 N 张」文字统计的是队列而非已渲染节点，必须逐张传并数缩略图。
+- **合集回读校验（`lib/douyin-album.cjs`）**：选择合集后通过 `readAlbumValue(page)` 读取 `.semi-select-selection-text` 校验是否真正落位，避免下拉假点击；翻页滚动后用 `elementFromPoint` 确认可点击。
+- **配乐抽屉与搜索兜底（`lib/douyin-music.cjs`）**：先扫收藏 tab（`scanFavorites`），找不到且在时间预算内走 `searchMusicInPanel` 面板搜索兜底；hover 展开零尺寸「使用」按钮后通过 `verifyUseLanding`（`elementFromPoint`）确认命中，并在 `try/finally` 中关闭抽屉防止遮挡后续合集下拉。
+- **话题单轮法（`lib/douyin-topics.cjs`）**：联想面板会回显浏览量为 0 的假候选，且需等连续两轮稳定后再匹配「精确名且浏览量 > 0」，配合 `Control+End` 移动光标。
+- **抖音长文封面（`douyin-article.cjs`）**：点击「点击上传封面图」可能**直接唤起原生 filechooser** 而不弹中间层，因此点击前先挂 `waitForEvent('filechooser', { timeout: 4000 })`，没唤起再退回弹层 `pickFileWithRetry` + `COVER_LOCAL_TEXTS`。
 
-### 正确的判据
+### 知乎（`zhihu-pin.cjs` / `zhihu.cjs` / `zhihu-article.cjs` / `lib/zhihu-upload-gate.cjs`）
 
-1. 候选必须是 **精确名 且 浏览量 > 0**（浏览量文本要自己解析：`37.8亿` / `7901.7万` / `0`）
-2. 定位用**同行**判定：`|按钮中心 y − 曲名中心 y| < 30px` 且文本含「使用」
-3. 光标用 **`Control+End`**（`End` 只到当前折行行尾）
-4. 点完 chip 是 `contenteditable=false` 的块，**不能逐字符回删**
+- **知乎想法上传计数门禁（`lib/zhihu-upload-gate.cjs`）**：`decideUploadAction` 要求 **真图渲染数与页面计数器同时达标**（`uploaded >= count && counter >= count`）才判 `ready`；`blobs > count * 2` 判 `abort`；连续 `isStalled` 判 `retry`。
+- **弹层遮挡清理（`zhihu-pin.cjs`）**：输入/传图前通过 `dismissPopovers`（Escape + 聚焦/失焦清理）收掉遗留联想或话题浮层，防止 Draft.js 编辑器失去焦点。
+- **视频另开新页**：与想法共用页面会互相冲掉表单，视频脚本一律开新页。
+- **知乎专栏粘贴（`zhihu-article.cjs`）**：优先 `execCommand` 再退回 `clipboard`，避免 Draft.js 忽略直接写入的 `innerHTML`。
 
-> ⚠️ **同一段判定逻辑只保留一个实现。** 曾把「找曲名 + 找同行按钮」拆成两个函数，
-> 逻辑看着一样，真机上一个能返回、另一个恒返回 null，排查绕了 8 轮。
+### 微博（`weibo-image.cjs` / `weibo.cjs` / `weibo-article.cjs`）
 
----
+- **防误点发送按钮安全护栏（`weibo-image.cjs`）**：`applySafeAiDeclaration` 勾选「内容声明」前，先取页面「发送/发布」按钮坐标，用 `elementFromPoint` 校验目标 `!isSend` 且中心距离 **> 40px**（`minDist <= 40` 立即中止，绝不误触发送）。
+- **严格 +1 补图**：`topUpImages` 仅在 `.wbpro-form` 等 composer 容器内统计缩略图，不足时点 `+` 严格逐张补齐。
+- **双 `#tag#` 格式**：微博话题必须两端加 `#`（`#AI#`），单 `#` 服务端不识别。
+- **视频分类与原生入口**：必须真实 `mouse.click` 配合 `resolveOpenFileChooser`（合成 click 会重置页）。
 
-## 抖音配乐
+### B站（`bilibili.cjs` / `bilibili-opus.cjs`）
 
-| 现象 | 根因 | 处置 |
-|---|---|---|
-| 点了「选择音乐」没反应 | 页面上这文案出现**两次**（行标题 + 动作按钮） | 点**动作按钮**（`class*="action"`），行标题点了不生效 |
-| 找不到收藏里的曲子 | 面板是**右侧抽屉**不是 modal；「收藏」tab 在横向滚动区 | 用 `[class*="music-side-sheet"]` 判面板；tab 先 `scrollIntoView` |
-| 找不到「使用」按钮 | 未 hover 时**零尺寸** | hover 曲名（不移开）让它展开；用同行判定找 |
-| 点完配乐没生效 | 还要读扩展信息区确认 | 扩展信息区应变成「曲名 + 时长 + 修改音乐」；底部「确定」是**禁用态，不要点** |
-| 配乐失败后合集点不到 | **抽屉没关**，挡住了下面的合集下拉 | 配乐流程 try/finally 无论如何都关抽屉 |
+- **双比例封面预览与像素指纹（`bilibili.cjs`）**：先切「不同步，手动编辑」，分别切 `16:9` 与 `4:3` tab 上传；通过 `readCoverCanvasFingerprint` 采样预览画布中心 RGB 指纹，确认上传前后像素指纹变化后再点「完成/确定」。
+- **通知权限弹窗**：上传前通过 `grantPermissions(['notifications'])` 预授权，防止浏览器级弹窗卡死。
+- **B站专栏两段式粘贴（`bilibili-opus.cjs`）**：TipTap 不响应 `execCommand` 清场，先真键盘 `Ctrl+A + Backspace`；阶段①把 `<img>` 替换为 `@@KITIMGnn@@` 占位段一次粘入；阶段②优先经 `lib/picgo-upload.cjs` 上传 PicGo 取 `https` 直链（不可用时退回本地 `File` 剪贴板粘贴）逐张定点替换占位符，最后清理占位文本。
 
----
+### 视频号（`shipinhao.cjs`）
 
-## 公众号（API 通道）
+- **shadowRoot 对话框关闭校验（`shipinhao.cjs`）**：wujie 微前端 DOM 在 `shadowRoot` 内；确认封面后用 `hasShadowDialogOpen` 递归遍历 `shadowRoot` 轮询确认弹窗已关闭（超时则补按 `Escape`），避免后续操作被遮罩拦截。
+- **合规优先顺序（`runComplianceFirst`）**：上传视频后，**先**执行合集 → 位置（`hide_location`）→ AI 声明，**再**填短标题（硬闸 ≤16 字）与描述、传封面，避免表单区域重排或遮挡导致声明漏勾。
+- **大文件 shadowRoot 注入**：>48MB 视频或封面直塞走 `lib/bigfile-upload.cjs` 穿透 `shadowRoot` 获取 `objectId`。
 
-| 现象 | errcode | 根因 | 处置 |
-|---|---|---|---|
-| `invalid ip` | 40164 | 本机公网 IP 不在白名单 | `node platforms/wechat.cjs ip` 看当前 IP → 后台「设置与开发-基本配置-IP白名单」加入 → **5–10 分钟生效** |
-| 凭证无效 | 40125 / 40013 | AppID/AppSecret 错 | 核对 `config.yaml` 或环境变量 |
-| 无权限 | 48001 | 账号无 draft/add 权限 | 后台「设置与开发-接口权限」核对 |
-| token 过期 | 40001 | token 过期 | 重试 |
-| 内容超限 | — | newspic 限制比看起来小 | 标题 ≤32 / 正文 ≤1265 / 20 张 |
+### 公众号（`wechat.cjs` / `wechat-article.cjs` / `wechat-article-browser.cjs`）
 
----
-
-## 编排层（publish-all）
-
-| 现象 | 根因 | 处置 |
-|---|---|---|
-| 缺物料参数 | `--media`/`--count`/`--body-file` 等必填项没给 | 脚本会**秒级报错且不启动任何平台脚本**（不会白开标签页） |
-| 某个平台图集少图 | 并发触发**平台侧限流** | 并发上限设 5（默认）；9 全并发时知乎图集会卡在 7 张 |
-| 墙钟比预期长 | 调度顺序 | 编排器**长任务优先**；若发现不是，看是不是某平台比预期慢（查 `logs/` 里的耗时表） |
-| 想知道谁慢 | — | 每个平台的日志在 `publish.log_dir`（默认 `./logs`），收尾有**步骤耗时倒序表** |
-
----
-
-## 清单层（publish-manifest）
-
-| 现象 | 根因 | 处置 |
-|---|---|---|
-| `不认识平台 X` | 该平台不在注册表里 | 若走**零自动化** → 显式写 `via: manual`（只备料）；否则本工具确实不支持它 |
-| `不认识开关 options.X` | 该平台没这个开关 | 查 `lib/manifest.cjs` 的 `OPTION_FLAGS`/`STEP_OPTIONS`/`VALUE_LESS_OPTIONS`。**不要**为了绕过它改平台脚本 |
-| `平台 X 没有 image 形态的脚本` | B站与视频号只有视频线；公众号只有图文线 | 换形态，或拆成两个变体 |
-| `图集不足` / `图集序号断了` | 目录里的图少于声称张数，或序号不连续（01,02,04） | 序号断了 = **顺序会错位**。确认是「漏生成」还是「命名跳号」，补齐再发 |
-| `标题 N 字 > 上限 16`（视频号） | 视频号短标题是硬约束 | 用 `titleFile` 给一版**独立**的 ≤16 字短标题。**不要截取主标题**（截出来是半句话） |
-| `视频号标题 20 字` 但没报 | 清单里没给 `titleFile`，标题回退到全局标题 | 补 `titleFile` |
-| `B站缺 tags` | B站脚本不传标签直接报错 | 给 `tags` 或 `tagsFile`（B站不默认标签） |
-| 槽位「0 步」 | 该槽位是 `via: manual` | 正常 —— 人工通道不执行任何自动化 |
-
----
-
-## 失败诊断（`lib/diagnose.cjs`）
-
-编排层失败时会自动分级。**照建议走，不要盲目重跑**：
-
-| 级别 | 含义 | 允许自动重试？ | 处置 |
-|---|---|---|---|
-| `channel-dead` | 通道整体不可用（导航 / 执行上下文 / CDP） | ❌ | **别再填单**。`node bin/doctor.cjs`；平台可能改版 → 读坑位注释 |
-| `login-required` | 登录态失效 / 公众号凭证与 IP 白名单 | ❌ | `node bin/login.cjs <平台>` 让用户扫码 |
-| `content-rejected` | 素材或文案被平台拒 | ❌ | 改物料。**重试无意义** |
-| `cosmetic` | **只是截图失败** | ✅ | 填单其实已经成了，通常不用管 |
-| `retryable` | 偶发失败（超时 / 点击没生效） | ✅ | 编排层已自动重试一次；仍失败 → 按 `channel-dead` 处理 |
-| `unknown` | 认不出来 | ❌ | 给人看，查 `publish.log_dir` 下该平台日志的最后几行 |
-
-⚠️ **自动重试的边界**（别绕过它）：只重跑**失败的那一步**且该步必须幂等
-（重新上传素材那一步不幂等 → 不重跑）；**API 通道（公众号永久素材）永不自动重跑**。
-
----
-
-## 截图
-
-| 现象 | 含义 |
-|---|---|
-| `⚠ 截图失败（已忽略，不影响填单结果）` | **不是发布失败**。判据全在 DOM，截图只是留档。不要因此重跑 |
-| 截图超时 | 自带 6s 短路超时；旧截图文件**不会被删**（可能还是上一次的留档） |
-
----
-
-## 判据的通用陷阱
-
-### 「判据的前提是 count 本身对」
-
-任何「上传后确认成功」的判据都只能证明**页面上的东西**，证明不了**喂进去的东西**。
-
-真实事故：投递单里某平台的图集列表只列了 1 张 → count=1 → 三个平台各只传了 1 张图，
-而每个平台的判据都「通过」了（`渲染张数 ≥ count`，**1 ≥ 1 恒成立**）——
-脚本报成功、语气笃定，结果三个平台全是残缺图集。
-
-→ 脚本已加**起浏览器前的体检**：核对「声明要传几张」vs「目录里真有几张」，不过就不执行。
-
-### 硬闸必须有实测依据
-
-| 情况 | 该用 |
-|---|---|
-| 平台上限有实测回显（B站 2000/80、视频号 1000/16、公众号 1265/32） | **硬闸**（超了阻塞） |
-| 只有公开口径、没有实测（微博/知乎正文 2000） | **软线**（超了只告警） |
-
-猜一个上限会**误拦合法稿件** —— 宁可漏拦，不误拦。
+- **贴图 `45166` 与 2200 UTF-8 字节硬线**：newspic 正文不仅受限于 1265 字符，中英/emoji 混排超过 **2200 UTF-8 字节**同样触发 `errcode 45166`；`lib/preflight.cjs` 用 `bodyMaxBytes: 2200` 在本地提前拦截。
+- **长文 API → 网页自动降级**：`wechat-article.cjs` 在 API 正文 >20,000 字符或运行时出现 `errcode 45166`（由 `lib/longform-channel.cjs` `isLengthFailure` 判定）时，编排器自动降级到 `wechat-article-browser.cjs`。
+- **网页编辑器仅允许 clipboard-only 粘贴**：`wechat-article-browser.cjs` 显式限定 `strategies: ['clipboard']`（`execCommand` 会导致 mp 编辑器存下双份正文），正文图片先经 `uploadContentImage` 转存 `mmbiz.qpic.cn` 再粘贴，最后只点「保存为草稿」。
+- **`invalid ip`（40164）**：运行 `node platforms/wechat.cjs ip` 查当前出口 IP 并加入公众号基本配置 IP 白名单。
 
 ---
 
 ## 调试纪律
 
-自动化里出现「**逻辑看着对，但结果恒为空 / 恒失败**」时：
-
-1. **写探针脚本在真机上 dump 地面真相** —— 逐值打印中间量，不要只打印最终结果
-2. **探针里 import 真实模块、调真实函数**，与 DOM 快照**同刻对照**（读代码 ≠ 代码在跑）
-3. **每轮改动只改一处**，否则无法归因
-
-**别在同一个假设上调参数。** 抖音话题第一版假设「面板前缀替换」，照这个假设改了两次都失败；
-真机探针一打，真因是「面板回显假候选」——与原假设无关。
+出现「逻辑看着对但结果恒为空/失败」时，**禁止在同一个假设上反复调参**：
+1. 写探针脚本在真机上打印中间 DOM 状态与候选坐标；
+2. 探针里直接 `import` 真实模块函数与页面状态同刻对照；
+3. 每轮只改一处。

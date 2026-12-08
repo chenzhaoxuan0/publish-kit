@@ -1,313 +1,178 @@
 # publish-kit 完整命令面
 
-> 每个平台脚本的**文件头**有最权威的用法与坑位注释（含实测日期）。
-> 本文是**速查**：参数、必填性、硬限制、坑位提示。
+> 每个平台脚本的文件头有最权威的用法与坑位注释。
+> 本文是**速查**：统一 CLI 入口、参数、`--json` 控制面、退出码、15 条通道与硬限制。
 >
 > ⚠️ **所有脚本必须在 publish-kit 目录下执行**（相对路径 + `config.yaml` 都在那）。
 
 ---
 
-## 全局
+## 统一入口（`bin/publish.cjs`）
 
-### 环境准备
+`npx publish-kit <命令>` 与 `node bin/publish.cjs <命令>` 路由到以下 8 个子命令：
+
+| 命令 | 脚本 | 用途 |
+|---|---|---|
+| `doctor` | `bin/doctor.cjs` | 环境体检（Node / 依赖 / Chrome or ego-browser / 通道探针 / 登录态） |
+| `login` | `bin/login.cjs` | 打开平台登录页（只开页不代点；`ego` 通道提示在 ego lite 窗口登录） |
+| `init` | `bin/init.cjs` | 交互式首次配置向导，生成 `config.yaml`（支持 `--dry-run` `--json`） |
+| `platforms` | 内置 | 列出 `platforms/*.cjs` 与基础用法 |
+| `publish-all` | `bin/publish-all.cjs` | 同物料多平台并行填单（支持 `image` / `video` / `longform`） |
+| `publish-manifest` | `bin/publish-manifest.cjs` | 清单驱动 3 泳道编排（支持图文/视频/长文/断点续跑/部分隔离） |
+| `channel-probe` | `bin/channel-probe.cjs` | 双通道实时探针（`nav` / `eval` / `shot` 三项分级） |
+| `convert` | `bin/convert.cjs` | Markdown → 公众号内联 HTML 或 知乎/通用长文语义 HTML |
+
+---
+
+## `--json` 控制面与语义退出码
+
+`doctor`、`login`、`init`、`channel-probe`、`publish-all`、`publish-manifest`、`convert` 均支持 `--json`。
+控制面命令固定返回 `exitCode` 与 `nextAction`（见 `lib/exit-codes.cjs`）：
+
+| `exitCode` | 常量 | `nextAction` | 含义与处置 |
+|---|---|---|---|
+| `0` | `EXIT.OK` | `REPORT_AND_STOP` | 成功（或部分隔离后其余槽位成功），汇报结果后停止 |
+| `2` | `EXIT.USAGE` | `FIX_ARGUMENTS` | 参数或子命令错误，修正 CLI 参数 |
+| `10` | `EXIT.PREFLIGHT` | `FIX_CONTENT_OR_MANIFEST` | 体检不通过（缺 `config.yaml`、`--strict` 模式、或无可执行槽位） |
+| `11` | `EXIT.LOGIN` | `ASK_USER_LOGIN` | 平台未登录或公众号凭证/白名单失效，请人工扫码/补白名单 |
+| `12` | `EXIT.BLOCKED` | `SKIP_OR_CONFIRM_REPEAT` | 台账防重复闸门或日配额拦截（`sent_unconfirmed` 严禁重试） |
+| `20` | `EXIT.CHANNEL` | `REPAIR_CHANNEL` | CDP / Chrome / ego-browser / 通道探针不可用 |
+| `30` | `EXIT.RUNTIME` | `INSPECT_LOGS_AND_RETRY` | 运行期异常或部分槽位失败，查看日志并定位 |
+
+---
+
+## 环境、探针与转换
+
+### 环境与登录
 
 ```bash
-npm install                    # 装 patchright（唯一的运行时依赖）
-node bin/init.cjs              # 交互式向导 → 生成 config.yaml（**必须先跑**）
-node bin/doctor.cjs            # 体检：Node/依赖/Chrome/profile/CDP/各平台登录态
-node bin/doctor.cjs --no-launch  # 同上但不碰浏览器（CI / 正在用同一个 Chrome 时）
-node bin/login.cjs 抖音 B站      # 打开登录页，**让用户自己扫码**
-node bin/login.cjs --all       # 所有平台
+npm install
+node bin/init.cjs [--dry-run] [--json]
+node bin/doctor.cjs [--no-launch] [--json]
+node bin/channel-probe.cjs [--channel playwright|ego] [--space <key>] [--url <url>] [--json]
+node bin/login.cjs [抖音 B站 ...] [--all] [--json]
 ```
 
-### 并行编排
+### Markdown 转换（`bin/convert.cjs`）
+
+```bash
+node bin/convert.cjs wechat --in <md> --out <html> [--title "..."] [--accent "#B71C1C"] \
+  [--base <dir>] [--media-out <dir>] [--media-prefix media-longform] \
+  [--max-chars 20000] [--keep-title-h1] [--allow-overflow] [--no-verify] [--json]
+
+node bin/convert.cjs zhihu --in <md> --out <html> [--title "..."] [--limit-label "知乎专栏编辑器"] \
+  [--max-chars 100000] [--keep-title-h1] [--no-verify] [--json]
+```
+
+- `--allow-overflow`：允许公众号转换后超过 20,000 字符（降为告警），交由 `wechat-article-browser.cjs` 走网页粘贴。
+- 默认开启逐字完整性校验（`verifyCompleteness`），`--no-verify` 可跳过。
+
+---
+
+## 编排入口
+
+### 清单驱动（推荐：`bin/publish-manifest.cjs`）
+
+```bash
+node bin/publish-manifest.cjs <清单.yaml> --dry-run [--json]
+node bin/publish-manifest.cjs <清单.yaml> --check-only [--json]
+node bin/publish-manifest.cjs <清单.yaml> [--variants image,video] [--only douyin,zhihu] [--resume] [--json]
+```
+
+| 参数 | 说明 |
+|---|---|
+| `--variants` | 只跑指定分发变体（逗号分隔） |
+| `--only` | 只跑指定平台（逗号分隔） |
+| `--dry-run` | 只打印展开后的命令计划，不执行 |
+| `--check-only` | 只做本地体检，不起浏览器 |
+| `--concurrency` | 浏览器泳道并发上限，**默认 6**（亦可读环境变量 `KIT_BROWSER_CONCURRENCY`） |
+| `--content-key` | 覆盖清单 `content.key`（用于台账防重与断点续跑） |
+| `--resume` | 断点续跑：跳过台账 `ALREADY_TOUCHED` 5 态（`manual-handoff`/`filled`/`published`/`scheduled`/`sent_unconfirmed`） |
+| `--strict` | 开启严格模式：任一槽位校验/台账/配额异常即整轮中止（默认关闭，仅隔离失败槽位并设 `partial: true`） |
+| `--override-quota` | 忽略日配额拦截继续执行（默认拦截超限槽位） |
+| `--skip-probe` | 浏览器槽位失败后跳过自动 `channel-probe` |
+| `--allow-repeat` | 显式允许重复（对 `sent_unconfirmed` 无效，永不重试） |
+| `--no-retry` | 关闭失败单步自动重试 |
+| `--json` | 输出单行机器可读 JSON 并按 `exitCode` 退出 |
+
+### 扁平并行（`bin/publish-all.cjs`）
 
 ```bash
 node bin/publish-all.cjs --platforms douyin,weibo,zhihu --kind image \
-     --media ./cards --count 8 --title "标题" --body-file body.txt
+  --media ./cards --count 8 --title "标题" --body-file body.txt --json
 
 node bin/publish-all.cjs --platforms douyin,weibo,zhihu,bilibili,shipinhao --kind video \
-     --video a.mp4 --title "标题" --body-file desc.txt --cover c.png --tags "AI,大模型" \
-     --concurrency 5
+  --video a.mp4 --title "标题" --body-file desc.txt --cover c.png --tags "AI,大模型" --json
 ```
 
-| 参数 | 说明 |
-|---|---|
-| `--platforms` | 逗号分隔的平台 key（省略 = config.yaml 里所有 enabled 的） |
-| `--kind` | `image` / `video` |
-| `--concurrency` | 并发上限，**默认 5**（9 全并发会触发平台侧限流；降到 5 反而更快） |
-| `--content-key` | 内容标识。配了 `publish.ledger` 时用于**防重复发布闸门** |
-| `--allow-repeat` | 显式允许重复（绕过台账闸门） |
-| 物料参数 | `--media/--count/--title/--body-file/--video/--cover/--tags`，透传给各平台脚本 |
+支持 `--kind image|video|longform`，除上述编排参数外还支持 `--media-dir`、`--cover`、`--tags`。
 
-⚠️ **物料不全会秒级报错且不启动任何平台脚本**（编排器会并发起 N 个进程连你的浏览器，
-物料不全就别启动）。
+### 双驱动与 ego 直连参数
 
-### 发布清单（各平台物料不同 → 用这个）
+- `playwright`（默认）：由 `patchright` 连接 `runtime.cdp_url`。
+- `ego`：通过 `lib/ego-direct.cjs` 直接启动 `ego-browser.exe`，以临时 `.mjs` wrapper 注入 `globalThis.__KIT_ARGS__`（无 PowerShell 冷启动）；Windows 下存在浏览器槽位时先调 `bin/ego-window-restore.ps1`。
+- 平台脚本在 ego 模式下接收：
+  - `--space-key <key>`：决定 TaskSpace 名称 `<prefix>-<platform>-<kind>-<key>`
+  - `--space-id <id>`：显式接管指定空间
+  - `--handoff 1`：**仅最后一条命令注入**，执行 `session.handOff()` 交还用户点发布
 
-```bash
-node bin/publish-manifest.cjs <清单.yaml>              # 真填单
-node bin/publish-manifest.cjs <清单.yaml> --dry-run    # 只打印将要跑什么
-node bin/publish-manifest.cjs <清单.yaml> --check-only # 只体检，不起浏览器
-node bin/publish-manifest.cjs <清单.yaml> --variants image --only douyin,zhihu
-node bin/publish-manifest.cjs <清单.yaml> --concurrency 5 --content-key "2026-10-26_x"
-```
-
-| 参数 | 说明 |
-|---|---|
-| `--variants` | 只要这几个分发变体（逗号分隔） |
-| `--only` | 只要这几个平台（逗号分隔） |
-| `--dry-run` | 只打印命令，不执行 |
-| `--check-only` | 只做体检（清单校验 + 物料存在性） |
-| `--concurrency` | 并发上限，默认 5 |
-| `--content-key` | 防重复闸门用的内容标识（清单里写了 `content.key` 就用它） |
-| `--allow-repeat` | 显式允许重复（绕过台账闸门） |
-| `--no-retry` | 关闭失败自动重试 |
-
-清单字段全表见 `<publish-kit>/docs/manifest.example.yaml`。要点：
-
-- 槽位字段：`platform` `via` `kind` `title` `titleFile` `bodyFile` `media` `count`
-  `video` `cover` `covers[]` `tags`/`tagsFile` `options` `limits` `weight`
-  `exclusive` `releaseFile` `note`
-- **`via`**：`browser`（默认）/ `api`（公众号）/ `manual`（**零自动化，只备料**）
-- **`options`** 是平台专属开关，写表外的**直接报错**（不静默丢）：
-  抖音 `album`/`music`、微博 `channel`/`sub`/`no_declare`、
-  知乎 `field`/`title_in_body`、视频号 `album`/`location`
-- **路径相对清单文件所在目录**
-
-### 自检
+### 离线自检
 
 ```bash
-node selftest.cjs              # 104 项：等待/日志/体检/台账/编排/清单/诊断/截图/链接闸，不连浏览器
+node selftest.cjs              # 226 项：等待/日志/体检/台账/配额/3泳道编排/清单/长文转换/ego-direct/exit-codes
 ```
 
 ---
 
-## 图文线
+## 15 条自动通道全览
 
-### 抖音 —— `platforms/douyin.cjs --kind image`
+### 图文线（4 条）
 
-```bash
-node platforms/douyin.cjs --kind image --media <dir> --count 8 --title "标题" --body-file <f>
-```
-
-| 参数 | 必填 | 说明 |
+| 平台 | 脚本 | 关键参数与说明 |
 |---|---|---|
-| `--media` | ✅ | 图集目录，按 `img-01.png` 起连续命名 |
-| `--count` | ✅ | 实际张数（1–12） |
-| `--title` | ✅ | 独立标题框（≤20 字，平台建议 10–30） |
-| `--body-file` | ✅ | 纯文本正文（≤900 字） |
+| 抖音图文 | `platforms/douyin.cjs --kind image` | 多命令模型：`open` → `upload` → `fill` → `music` → `collect` → `shot`；逐张上传 + 渲染缩略图计数 |
+| 微博九宫格 | `platforms/weibo-image.cjs` | `--media <dir> --count N --body-file <f> [--title "..."] [--no-declare]`；标题并入首行，双 `#tag#` |
+| 知乎想法 | `platforms/zhihu-pin.cjs` | `--media <dir> --body-file <f> [--count N] [--title "..."] [--title-in-body] [--manual-images]` |
+| 公众号贴图 | `platforms/wechat.cjs` | 子命令 `ip` / `check` / `list` / `verify` / `push`（API 推草稿箱；`--material-ids` 可复用素材） |
 
-分步模式（**抖音图文**是唯一分步的平台，因为图集会被重置）：
+### 视频线（5 条）
 
-```bash
-node platforms/douyin.cjs open   --kind image
-node platforms/douyin.cjs upload --kind image --media <dir> --count 8
-node platforms/douyin.cjs fill   --kind image --title "标题" --body-file <f>
-node platforms/douyin.cjs music  --kind image [--music "示例配乐"]   # 配乐（仅图文线）
-node platforms/douyin.cjs collect --kind image --album "示例合集"     # 合集 + 自主声明
-node platforms/douyin.cjs shot   --kind image
-```
-
-坑位：
-- **批量多选不可靠**（实测 8 次在 6/6、1/6、0/6 间跳）→ 脚本已改**逐张传**
-- **「已添加 N 张」文字计数不可信**（统计的是上传队列）→ 脚本数**实际渲染的缩略图**
-- 话题必须走联想面板；候选里**浏览量 0 的是回显假候选**，脚本只认浏览量 > 0 的
-- **配乐只对图文线有**（视频线是视频自带音轨）
-
-### 微博九宫格 —— `platforms/weibo-image.cjs`
-
-```bash
-node platforms/weibo-image.cjs --media <dir> --count 8 --title "标题" --body-file <简介.txt>
-```
-
-| 参数 | 必填 | 说明 |
+| 平台 | 脚本 | 关键参数与说明 |
 |---|---|---|
-| `--media` | ✅ | 图集目录 |
-| `--count` | ✅ | 实际张数 |
-| `--title` | — | **并入正文首行**（微博九宫格没有独立标题框） |
-| `--body-file` | ✅ | 纯文本正文 |
-| `--no-declare` | — | 本次不代填「内容由AI生成」声明 |
+| 抖音视频 | `platforms/douyin.cjs --kind video` | `open` → `upload --file` → `fill` → `cover --vertical --horizontal` → `collect` → `shot` |
+| B站视频 | `platforms/bilibili.cjs` | `--video <mp4> --title "..." --body-file <f> --tags "a,b" [--tags-file <f>] [--cover <4x3>] [--cover-16x9 <16x9>]`；支持 `cover` 子命令 |
+| 知乎视频 | `platforms/zhihu.cjs` | `--video <mp4> --title "..." --body-file <f> [--cover <png>] [--field "..."]`；支持 `cover` 子命令 |
+| 微博视频 | `platforms/weibo.cjs` | `--video <mp4> --title "..." --body-file <f> [--cover <3x4>]`；支持 `cover` / `fill` / `channel` / `statement` |
+| 视频号 | `platforms/shipinhao.cjs` | `--video <mp4> --title "≤16字" --body-file <f> [--cover <png>] [--album "..."] [--location off]`；支持 `open` / `cover` / `fix` |
 
-坑位：
-- **微博的标签必须是 `#tag#`（双 # 包裹）** —— 单 # 服务端**不认**，发布出来是死文本。
-  稿件层写对即可，发布端不做二次处理
-- 计数判据已限定在 composer（`.wbpro-form`）内 —— 「6 张只进 1 张」也会判成功的老坑已修
-- 点「图片」前会先等 composer 就绪（不然只进去 1 张）
+### 长文线（6 条，整篇直出，绝不切片）
 
-### 知乎想法 —— `platforms/zhihu-pin.cjs`
+公共长文参数（浏览器通道由 `lib/longform-browser.cjs` 统一解析）：
+`--title "..." --body-file <html|md> [--cover <png>] [--media-dir <dir>] [--digest "..."] [--author "..."] [--source-url "..."] [--force] [--allow-repeat] [--handoff]`
 
-```bash
-node platforms/zhihu-pin.cjs --media <dir> --body-file <简介.txt> [--count 6]
-```
-
-| 参数 | 必填 | 说明 |
+| 平台 | 脚本 | 通道与特殊参数 |
 |---|---|---|
-| `--media` | ✅ | 图集目录 |
-| `--body-file` | ✅ | 纯文本正文（**不含话题**，话题单独传） |
-| `--count` | — | 默认 6 |
-| `--title` | — | 并入正文首行（无独立标题框） |
-| `--title-in-body` | — | 标题**也**保留在正文里 |
-| `--manual-images` | — | 降级开关：跳过未跑通的自动配图块（自己贴图） |
+| 公众号长文 | `platforms/wechat-article.cjs`（API） / `platforms/wechat-article-browser.cjs`（网页） | API ≤20,000 字推草稿箱；超限或 `errcode 45166` 自动路由到网页通道 clipboard-only 粘贴（支持 `--collection` / `--do-settings`） |
+| 知乎专栏 | `platforms/zhihu-article.cjs` | `--field` / `--column`；`execCommand` 优先退回 `clipboard` |
+| 微博长文 | `platforms/weibo-article.cjs` | `--digest`（导语 ≤44 字）；停在「下一步」前 |
+| 今日头条 | `platforms/toutiao-article.cjs` | 停在「预览并发布」前；原生 filechooser 上传封面 |
+| B站专栏 | `platforms/bilibili-opus.cjs` | TipTap 两段式粘贴（`@@KITIMGnn@@` + PicGo 图床或 File 剪贴板替换）；无需 video `--tags` |
+| 抖音文章 | `platforms/douyin-article.cjs` | `--digest`（摘要 ≤100 字）；停在「发布」前 |
 
-坑位：
-- 编辑器是 **Draft.js**，必须键盘输入 / insertText，直接设 `innerHTML` 不落 React state
-- 补传走 Modal 内的「本地上传」，**每张必须看到计数真的 +1**
-- 图文与视频会互相毁掉 → 视频脚本一律**另开新页**跑
+### 人工通道（1 条）
 
-### 公众号贴图 —— `platforms/wechat.cjs`（**走 API，不经浏览器**）
-
-```bash
-node platforms/wechat.cjs ip                        # 查当前公网出口 IP（家宽动态 IP 会变）
-node platforms/wechat.cjs check                     # 连通性检查（取 token，无写入）
-node platforms/wechat.cjs push --media <dir> --title "标题" [--body-file <f>] [--count N]
-node platforms/wechat.cjs verify --media-id <id>    # 只读核查草稿在不在（不新增素材）
-```
-
-| 参数 | 说明 |
-|---|---|
-| `--media` | 图片目录；**排除 `*_blank*`**；顺序 = cover 最先 → 编号其次 → end 最后；**首张即封面** |
-| `--title` | ≤32 字（newspic 硬上限） |
-| `--body-file` | 纯文本配文（≤1265 字符硬上限） |
-| `--count` | 取前 N 张 |
-| `--app-id` | 临时换一个 AppID（secret 仍取自配置） |
-| `--material-ids` | **复用已上传素材重建草稿**（不重新上传、不占新配额）。数量必须与要贴的图数一致，不一致直接报错 |
-| `--content-key` | 启用防重复闸门（**在上传任何素材之前**就拦） |
-| `--variant` | 台账变体（与编排层写回台账用的变体保持一致） |
-| `--allow-repeat` | 显式允许重复 |
-
-**push 成功后固定输出两行**（给编排层解析）：
-
-```
-MATERIAL_IDS: <逗号分隔>     # 本次用到的素材 media_id（上传完成即打）
-DRAFT_MEDIA_ID: <草稿 id>   # 草稿进箱后打
-```
-
-**verify 的退出码语义**（编排层要区分）：
-
-| 退出码 | 含义 | 该怎么办 |
-|---|---|---|
-| 0 | `DRAFT_VERIFY: ok media_id=… title=…` | 草稿在，一切正常 |
-| 1 | `DRAFT_VERIFY: not_found media_id=…` | 草稿**真的不在** → 用上面的 `MATERIAL_IDS` 重建 |
-| 2 | `DRAFT_VERIFY: error media_id=… reason=…` | **查不动**（凭证/接口问题）—— 当成 1 会误判成「草稿不在」→ 白重传素材、 白占配额 |
-
-**终点是草稿箱。** 个人主体账号的发布类 API 权限已被官方回收，脚本不碰那些接口。
-
-坑位：
-- `invalid ip`（errcode 40164）→ 本机 IP 不在白名单，**不是 bug**
-- 内容上限比看起来小：标题 32 / 正文 1265 / 20 张
-- 凭证三选一（优先级从高到低）：环境变量 `WECHAT_APP_ID`/`WECHAT_APP_SECRET` → `--app-id` → `config.yaml`
-- **公众号素材是永久素材** → 重跑 = 白占素材库配额（清理要去 mp 后台人工删）→ **API 通道永不自动重跑**
+- `xiaohongshu`：清单里声明 `via: manual`，不执行任何浏览器自动化，且 `lib/platform-urls.cjs` 对 `xiaohongshu.com` / `xhslink.com` / `xhs.cn` 零 HTTP 请求。
 
 ---
 
-## 视频线
+## 平台硬限制与软线速查（以 `lib/platforms.cjs` 为准）
 
-### 抖音视频 —— `platforms/douyin.cjs --kind video`
-
-```bash
-node platforms/douyin.cjs open   --kind video
-node platforms/douyin.cjs upload --kind video --file <mp4>
-node platforms/douyin.cjs fill   --kind video --title "标题" --body-file <f>
-node platforms/douyin.cjs cover  --kind video --vertical <3x4.png> [--horizontal <4x3.png>]
-node platforms/douyin.cjs collect --kind video --album "示例合集"
-node platforms/douyin.cjs shot   --kind video
-```
-
-坑位：
-- **双封面**：竖 3:4 + 横 4:3，两张都给最稳
-- 封面模式判据 = 步骤条里 class 含 `step-active` 的那项；**「没步骤条」≠ 错**
-  （那是单模式直传面板，模式由所点槽位决定 —— 早期版本在这里 FATAL，会中止整条线）
-- 封面 src 基线必须在**上传之前**取（否则拿「已落上的封面」和「已落上的封面」比）
-- 视频页标题框 placeholder 与图文页**不同** → 用 `input[placeholder*="作品标题"]` 通配
-- 页面有段帮助文案「如作品还在上传中…」含「上传中」但**不是进度** → 判据要排除
-
-### 微博视频 —— `platforms/weibo.cjs`
-
-```bash
-node platforms/weibo.cjs --video <mp4> --title "标题" --body-file <描述.txt> [--cover <3x4.png>]
-node platforms/weibo.cjs cover  --cover <png>        # 封面补投
-node platforms/weibo.cjs fill   --title "标题" --body-file <描述.txt>   # 正文补投
-node platforms/weibo.cjs channel --channel "科技数码" [--sub "科技"]     # 分类频道补投
-```
-
-坑位：
-- **分类频道是级联双栏**：一级在左、二级在右，选一级后才能选二级
-- 内容声明触发器文案与面板容器 class 都会改版 → 以脚本当前的判据为准
-- 封面走**原生 filechooser**（`resolveOpenFileChooser`），不能直塞 input
-- `a` 标签入口必须**真实 mouse.click**，合成 click 会重置整页表单
-
-### 知乎视频 —— `platforms/zhihu.cjs`
-
-```bash
-node platforms/zhihu.cjs --video <mp4> --title "标题" --body-file <描述.txt>
-node platforms/zhihu.cjs cover --cover <png>
-```
-
-| 参数 | 说明 |
-|---|---|
-| `--field` | 所属领域（如「科技互联网」），未配置 = 跳过 + 告警 |
-| `--cover` | 3:4 封面（平台建议比例） |
-
-坑位：
-- **视频必须另开新页**（否则把想法页冲掉）
-- 封面生效判据 = 出现 zhimg CDN/blob 预览；没有就**存失败截图**并报错
-
-### B站 —— `platforms/bilibili.cjs`
-
-```bash
-node platforms/bilibili.cjs --video <mp4> --title "标题" --body-file <简介.txt> \
-     --tags "AI,大模型" [--tags-file <f>] --cover <4x3.png> [--cover-16x9 <16x9.png>]
-node platforms/bilibili.cjs cover --cover <png> [--cover-16x9 <png>]
-```
-
-| 参数 | 必填 | 说明 |
-|---|---|---|
-| `--tags` / `--tags-file` | ✅ | **不传直接报错**（不设默认标签，避免静默落错） |
-| `--cover` | — | 4:3 主封面 |
-| `--cover-16x9` | — | 16:9 封面（双比例都传最稳） |
-
-坑位：
-- **浏览器级通知权限弹窗会硬停整个脚本** → 脚本已在上传前 `grantPermissions` 预授权
-- 封面弹窗的「完成」是 **div 不是 button** → 任意元素文本匹配
-- 简介空行问题：CRLF → LF + 压多余换行
-
-### 视频号 —— `platforms/shipinhao.cjs`
-
-```bash
-node platforms/shipinhao.cjs open                              # 只开壳首页（人工登录用）
-node platforms/shipinhao.cjs --video <mp4> --title "短标题" --body-file <描述.txt> [--cover <png>]
-node platforms/shipinhao.cjs cover --cover <png>                # 封面补投
-node platforms/shipinhao.cjs fix [--title "新短标题"] [--album "合集名"] [--cover <png>]
-```
-
-| 参数 | 必填 | 说明 |
-|---|---|---|
-| `--title` | ✅ | **≤16 字是硬约束**（平台短标题） |
-| `--album` | — | 合集名，未配置 = 跳过 + 告警 |
-| `--location` | — | `off` = 位置设为「不显示位置」 |
-| `--cover` | — | 3:4 封面（平台建议比例） |
-
-坑位：
-- **上传区是 Ant Design 拖拽区**，`<input type=file>` 是隐藏的 →
-  **直塞 input 文件不落表单**（老代码就这么错的，「视频已提交」其实没提交）
-  → 脚本改成找 input 的**可见祖先**并点击，且递归进 `shadowRoot`（wujie 微前端）
-- 封面弹窗的「确认」按钮要**等它渲染出来**（约 10s），固定短等待会误判
-- 描述是 `pre-wrap` 文本节点，**每个 Enter 产生字面换行** → CRLF 会渲出 3 个空行
-
----
-
-## 平台硬限制速查
-
-| 平台 | 标题 | 正文 | 图 | 视频 | 话题/标签 |
-|---|---|---|---|---|---|
-| 抖音 | 10–30（20 最佳，框内上限 20） | ≤900（视频 ≤1000 顶格截断） | 1–12 张 3:4 | — | ≤5 |
-| 微博 | ≤30（`maxlength=30`） | 软线 900 | — | — | 标签 `#tag#` |
-| 知乎 | ≤80 | 软线 2000 | — | — | ≤10 |
-| B站 | ≤80 | ≤2000 | — | — | 标签必填 |
-| 视频号 | **≤16（硬约束）** | ≤1000 | — | — | — |
-| 公众号 | ≤32 | ≤1265 字符 | ≤20 张（首张即封面） | — | — |
-
-> 口径来源：B站 2000/80、视频号 1000/16、公众号 1265/32 是**实测回显**；
-> 微博/知乎的正文 2000 是**软线**（无实测平台硬上限，超了由平台自己拦）——
-> 脚本里硬闸只用于**有实测依据**的口径。
+| 平台 | `image` | `video` | `longform` |
+|---|---|---|---|
+| **公众号** | 标题 ≤20，正文 ≤1265 字且 **≤2200 UTF-8 字节**，≤20 图 | — | 标题 ≤64，API 正文 ≤20000 字（超限走网页编辑器） |
+| **抖音** | 标题 ≤30，正文 ≤900，≤35 图 | 标题 ≤30，正文 ≤900 | 标题 ≤30，正文 ≤20000（允许外链） |
+| **视频号** | — | **短标题 ≤16（硬闸）**，正文 ≤1000 | — |
+| **B站** | — | 标题 ≤80，**`--tags` 必填** | 标题 ≤50，正文 ≤100000（允许外链，不要求 tags） |
+| **知乎** | 想法正文软线，标题并入首行 | 标题 ≤100 | 标题 ≤100（允许外链） |
+| **微博** | 正文软线 900，话题 `#tag#` 双井号 | 无额外标题硬闸 | 标题 ≤32，正文 ≤90000（允许外链） |
+| **今日头条** | — | — | 标题 ≤30（允许外链） |
