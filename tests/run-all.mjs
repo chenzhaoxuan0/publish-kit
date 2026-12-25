@@ -35,8 +35,10 @@ for (let i = 0; i < SUITES.length; i++) {
   if (!ok) failed++;
   console.log(`  [${i + 1}/${SUITES.length}] ${ok ? 'PASS' : 'FAIL'}  ${rel} (${ms}ms)`);
   if (!ok) {
-    const tail = `${r.stdout || ''}\n${r.stderr || ''}`.trim().split(/\r?\n/).slice(-25);
-    for (const line of tail) console.log(`         | ${line}`);
+    const lines = `${r.stdout || ''}\n${r.stderr || ''}`.trim().split(/\r?\n/);
+    const maxLines = 200;
+    const shown = lines.length > maxLines ? [...lines.slice(0, maxLines), `... (${lines.length - maxLines} more lines truncated)`] : lines;
+    for (const line of shown) console.log(`         | ${line}`);
   }
 }
 

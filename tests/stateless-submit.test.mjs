@@ -36,7 +36,7 @@ test('stateless: config.mjs falls back cleanly without config.yaml and disables 
     if (prevOpCfg === undefined) delete process.env.OP_CONFIG_PATH; else process.env.OP_CONFIG_PATH = prevOpCfg;
     if (prevSt === undefined) delete process.env.OP_STATELESS; else process.env.OP_STATELESS = prevSt;
     globalThis.__OP_ARGS__ = prevArgs;
-    cfg.reload();
+    if (fs.existsSync(cfg.paths.CONFIG_PATH)) cfg.reload();
   }
 });
 
