@@ -1,0 +1,130 @@
+{
+  "target": "xiaohongshu.card_pack",
+  "platform": "xiaohongshu",
+  "format": "card_pack",
+  "line": "longform",
+  "content_type": "card-pack",
+  "legacy_slot": "xiaohongshu-card",
+  "label": "小红书卡片",
+  "automation": "manual",
+  "enabled": true,
+  "transports": [
+    "none"
+  ],
+  "default_transport": "none",
+  "endpoints": [
+    "manual_handoff"
+  ],
+  "script": null,
+  "url": "https://creator.xiaohongshu.com",
+  "measured": null,
+  "limits": {
+    "title_max": 20,
+    "body_max": 1000,
+    "body_min": 100,
+    "body_min_bytes": 100,
+    "images_max": 18,
+    "tags_max": 10,
+    "forbid_url": false,
+    "forbid_contact": true
+  },
+  "assets": {
+    "cards": {
+      "status": "optional",
+      "type": "string[]",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp"
+      ]
+    },
+    "cards_manifest": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "json"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 20,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": false
+    },
+    "body_file": {
+      "status": "optional",
+      "type": "path",
+      "max_len": 1000,
+      "unit": "code_points",
+      "readback": false
+    },
+    "tags": {
+      "status": "optional",
+      "type": "string[]",
+      "max_items": 10,
+      "readback": false
+    }
+  },
+  "page_controls": [
+    {
+      "id": "cards",
+      "label": "9:16 卡片组（cards/ + cards-xhs.json）",
+      "type": "仅备料打包",
+      "location": "本地备料目录",
+      "field": "assets.cards / cards_manifest",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5 永久禁自动化；仅备料交人工"
+    },
+    {
+      "id": "title",
+      "label": "标题",
+      "type": "仅备料",
+      "location": "本地备料",
+      "field": "fields.title",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "body",
+      "label": "正文",
+      "type": "仅备料",
+      "location": "本地备料",
+      "field": "fields.body_file",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "tags",
+      "label": "话题",
+      "type": "仅备料",
+      "location": "本地备料",
+      "field": "fields.tags",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布入口",
+      "type": "action button",
+      "location": "创作者中心",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#1 & #5"
+    }
+  ]
+}

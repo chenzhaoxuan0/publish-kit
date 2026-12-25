@@ -1,0 +1,222 @@
+{
+  "target": "wechat.newspic",
+  "platform": "wechat",
+  "format": "newspic",
+  "line": "image",
+  "content_type": "image-text",
+  "legacy_slot": "wechat",
+  "label": "公众号",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "api"
+  ],
+  "default_transport": "api",
+  "endpoints": [
+    "draft"
+  ],
+  "script": "platforms/wechat.mjs",
+  "url": "https://mp.weixin.qq.com",
+  "measured": 21,
+  "limits": {
+    "title_max": 20,
+    "title_unit": "code_points",
+    "body_max": 1265,
+    "body_unit": "code_points",
+    "body_max_bytes_advisory": 2678,
+    "images_min": 1,
+    "images_max": 20,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "images": {
+      "status": "required",
+      "type": "string[]",
+      "min": 1,
+      "max": 20,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 20,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "max_len": 1265,
+      "unit": "code_points",
+      "readback": true
+    },
+    "open_comment": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "only_fans_comment": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: API defaults to 0"
+    },
+    "collection": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "claim_source": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "location": {
+      "status": "unsupported",
+      "reason": "api_only"
+    },
+    "reward_enabled": {
+      "status": "unsupported",
+      "reason": "api_only"
+    },
+    "extended_link": {
+      "status": "unsupported",
+      "reason": "api_only"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "title",
+      "label": "标题",
+      "type": "API title (≤20字)",
+      "location": "草稿箱 API",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R9",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "body",
+      "label": "正文（纯文本 ≤1265字）",
+      "type": "API content",
+      "location": "草稿箱 API",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R9",
+      "notes": "已 live 验收（硬限防 45166）"
+    },
+    {
+      "id": "images",
+      "label": "图片列表（≤20张，首图即封面）",
+      "type": "API add_material (PNG/JPG)",
+      "location": "草稿箱 API",
+      "field": "assets.images",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R9",
+      "notes": "已 live 验收（7–9 图混格）"
+    },
+    {
+      "id": "open_comment",
+      "label": "留言开关（所有人档）",
+      "type": "API need_open_comment + 网页确认",
+      "location": "API / 网页补项",
+      "field": "fields.open_comment",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "已 live 验收（R6/R9）"
+    },
+    {
+      "id": "collection",
+      "label": "合集",
+      "type": "网页下拉补填",
+      "location": "网页编辑器补项（需 mp 登录）",
+      "field": "fields.collection",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "已 live 验收（依赖 mp 登录）"
+    },
+    {
+      "id": "claim_source",
+      "label": "创作来源（含 AI 生成内容）",
+      "type": "网页补项 wechat-draft-settings",
+      "location": "网页编辑器补项（需 mp 登录）",
+      "field": "fields.claim_source / ai_generated",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "R6/R9 已通；当前受 mp 浏览器登录过期影响"
+    },
+    {
+      "id": "only_fans_comment",
+      "label": "仅粉丝/7天+留言档",
+      "type": "API only_fans_can_comment",
+      "location": "留言设置",
+      "field": "fields.only_fans_comment",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R9",
+      "notes": "固定写 0（所有人），未开放切换"
+    },
+    {
+      "id": "location",
+      "label": "添加位置",
+      "type": "编辑器位置选择",
+      "location": "网页贴图编辑器",
+      "field": "fields.location",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "未实现"
+    },
+    {
+      "id": "reward_enabled",
+      "label": "赞赏开关",
+      "type": "switch",
+      "location": "网页贴图编辑器",
+      "field": "fields.reward_enabled",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "未实现"
+    },
+    {
+      "id": "extended_link",
+      "label": "扩展链接",
+      "type": "link picker",
+      "location": "网页贴图编辑器",
+      "field": "fields.extended_link",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "未实现"
+    },
+    {
+      "id": "publish_btn",
+      "label": "群发 / 发表按钮",
+      "type": "action button",
+      "location": "网页后台",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R9",
+      "notes": "红线#1 仅推草稿箱，永不群发"
+    }
+  ]
+}

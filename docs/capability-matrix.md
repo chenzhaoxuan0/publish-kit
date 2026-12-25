@@ -1,74 +1,549 @@
-# publish-kit 能力矩阵与迭代路线
+# 全平台上传页能力矩阵（SSOT 自动生成）
 
-> 这份文档记录**每一项能力从哪来、现在什么状态、关键架构演进**。
-> 目的：让后续迭代有据可依，而不是每次都从头摸索。
+> **自动生成文件，请勿手工编辑。**
+> 单一事实源（SSOT）：`schemas/targets/*.json`（20 份活跃 Target）+ `schemas/planned-targets.json`（已探待建与候选拓展平台）。
+> 重新生成：`node core/gen-capability-matrix.mjs`｜漂移与脱敏门禁：`node core/gen-capability-matrix.mjs --check`。
+> 实证基线：融合 2026-12-25 全量盘点、R17（知乎视频上传通道与 7 项表单）及 R17-B（知乎想法/专栏、微博长文 O-1/图文、头条文章 7 项声明与合集）。
 
----
+**状态图例**：
+- `✅` `supported`：已支持（契约与驱动已实现，具体见备注验收轮次）
+- `❌` `unsupported`：未支持（页面存在该控件，当前未实现）
+- `⚠️` `partial`：部分/受限（部分枚举、仅只读、平台改版/回弹或受登录/账号门控）
+- `🚫` `forbidden_write`：策略禁用/红线（发布/提交/群发、广告/付费/激励开关及小红书零自动化）
+- `❓` `unprobed`：未全量探查（如空稿态条件渲染未展开区域，明确暴露缺口）
 
-## 一、核心能力矩阵（15 条自动通道 + 人工小红书）
-
-| 能力域 | 状态 | 实现模块 / 入口 | 说明 |
-|---|---|---|---|
-| **统一 CLI 与 `--json` 控制面** | ✅ | `bin/publish.cjs` · `lib/exit-codes.cjs` | 8 子命令路由；`0/2/10/11/12/20/30` 语义退出码与 `nextAction` 停机建议 |
-| **双驱动（Playwright CDP + ego lite）** | ✅ | `lib/driver.cjs` · `lib/drivers/ego.cjs` · `lib/ego-direct.cjs` | Node 直调 `ego-browser.exe`，`globalThis.__KIT_ARGS__` 注入，无 PowerShell 冷启动；Windows 自动恢复最小化窗口 `bin/ego-window-restore.ps1` |
-| **3 泳道并行编排** | ✅ | `lib/publish-all.cjs` · `bin/publish-all.cjs` · `bin/publish-manifest.cjs` | `apiLanes` + `browserLanes`（默认并发 **6**）+ `exclusiveLanes`；长任务优先 |
-| **非阻塞部分发布（Unbound-Gate）** | ✅ | `lib/manifest.cjs` · `lib/publish-all.cjs` · `lib/preflight.cjs` | 默认 `--strict` 关闭：槽位级隔离（`failedSlots` / `resumeSkipped` / `quotaSkipped`）、可选封面/长文 `mediaDir` 降 WARN、`bodyFallback`、长文允许外链 |
-| **5 态防重与断点续跑** | ✅ | `lib/ledger.cjs` | `ALREADY_TOUCHED` 5 态拦截；`sent_unconfirmed` 永不自动或 `--allow-repeat` 重试；`--resume` 过滤 |
-| **单账号日配额守卫** | ✅ | `lib/quota-guard.cjs` | 可选按 `Asia/Shanghai` 日统计拦截，`--override-quota` 放行 |
-| **双通道实时探针与原子结果** | ✅ | `lib/channel-probe.cjs` · `bin/channel-probe.cjs` · `lib/result-file.cjs` | `nav`/`eval`/`shot` 三项分级（`OK`/`DEGRADED`/`FAIL`）；`--result-file` 原子 JSON + `KIT_RESULT:` |
-| **起浏览器前体检与页面护栏** | ✅ | `lib/preflight.cjs` · `lib/guard.cjs` · `lib/text.cjs` | 图集张数/断号/PNG-JPEG-WebP 文件头/UTF-8 2200 字节上限；`fillGuard` / `materialGuard` / `closeStalePages` |
-| **等待、截图降级、日志、诊断** | ✅ | `lib/wait.cjs` · `lib/shot.cjs` · `lib/log.cjs` · `lib/diagnose.cjs` | 页面关闭快退 `waitFor`、`chunk` 可配 `fillLongText`、6s 降级截图、增量耗时日志与 `attempt` 分轮文件、6 级诊断 |
-| **长文线 6 平台 + Markdown 转换** | ✅ | `lib/longform*.cjs` · `lib/md-to-*.cjs` · `lib/paste-html.cjs` · `bin/convert.cjs` | 公众号（API ≤2万字，超限/`45166` 自动降级网页）、知乎、微博、今日头条、B站专栏（两段式 `@@KITIMGnn@@`）、抖音文章；整篇直出不切片 |
-| **PicGo 图床上传** | ✅ | `lib/picgo-upload.cjs` | 配置驱动 + SHA-1 内容寻址磁盘缓存 + 并发 1 稳态上传 |
-| **平台注册表与链接域名闸** | ✅ | `lib/platforms.cjs` · `lib/platform-urls.cjs` | 15 通道唯一事实源；全形态 URL 校验 + 小红书（`xiaohongshu.com`/`xhslink.com`/`xhs.cn`）零 HTTP 核验 |
-| **大文件直传与平台专项工具** | ✅ | `lib/bigfile-upload.cjs` · `lib/zhihu-upload-gate.cjs` · `lib/douyin-*.cjs` | >48MB CDP 原生直传（含 shadowRoot 穿透）、知乎上传双计数门禁、抖音合集/配乐/话题复用库 |
-| **离线自检套件** | ✅ | `selftest.cjs` | **228 项**离线自检（不连浏览器、不污染 `./logs/`） |
+**覆盖率口径**：`可自动化覆盖率 = ✅ / (总 - 🚫)`；并列原始比 `✅ / 总`。
 
 ---
 
-## 二、15 条自动通道与形态映射
+## 第 1 部分：平台总览表（Summary Table）
 
-| 平台 key | `image` | `video` | `longform` | 运行通道 |
-|---|---|---|---|---|
-| `douyin` | `douyin.cjs --kind image` | `douyin.cjs --kind video` | `douyin-article.cjs` | 浏览器 |
-| `weibo` | `weibo-image.cjs` | `weibo.cjs` | `weibo-article.cjs` | 浏览器 |
-| `zhihu` | `zhihu-pin.cjs` | `zhihu.cjs` | `zhihu-article.cjs` | 浏览器 |
-| `bilibili` | — | `bilibili.cjs` | `bilibili-opus.cjs` | 浏览器 |
-| `shipinhao` | — | `shipinhao.cjs` | — | 浏览器 |
-| `toutiao` | — | — | `toutiao-article.cjs` | 浏览器 |
-| `wechat` | `wechat.cjs`（newspic API） | — | `wechat-article.cjs`（API） / `wechat-article-browser.cjs`（网页降级） | API / 浏览器降级 |
-| `xiaohongshu` | `via: manual` | `via: manual` | `via: manual` | 零自动化 & 零 HTTP |
-
----
-
-## 三、关键实测修复与工程演进
-
-### 1. 双驱动与 `ego-direct` 直连
-- **环境事实优先**：`globalThis.__KIT_ARGS__` 存在即判定为 `ego` 运行时；`patchright` 仅在 `playwright` 分支惰性加载。
-- **消除 PowerShell 冷启动**：`lib/ego-direct.cjs` 直接定位并启动 `ego-browser.exe`，生成唯一临时 `.mjs` wrapper 注入 `__KIT_ARGS__`，在 `finally` 中删除并 GC 超时 wrapper，同时带硬超时与 `killTree`。
-- **结果信道隔离**：`ego` 空间交还或断流时 stdout 可能被截断，所有主入口支持 `--result-file` 原子写 JSON 与 `KIT_RESULT:` 兜底。
-
-### 2. 长文 6 平台与公众号自动降级
-- **长文不分期硬约束**：`lib/manifest.cjs` 拦截 `slice`/`split`/`parts`/`chunks` 标记及 `(1/2)` 分期后缀。
-- **公众号 20,000 字无缝承接**：`lib/longform-channel.cjs` 在计划期或运行期（捕获 `errcode 45166` / 超限文案）将超长文章自动路由至 `wechat-article-browser.cjs`，且网页端严格使用 `clipboard` 单一策略，避免 `execCommand` 造成双份正文。
-- **B站专栏两段式粘贴**：Stage 1 将正文图片替换为 `@@KITIMGnn@@` 占位段落整体贴入 TipTap；Stage 2 经 `lib/picgo-upload.cjs` 取公开 `https` 直链（不可用时退回 `File` 剪贴板粘贴）逐张定点替换。
-
-### 3. 非阻塞快速部分发布（Unbound-Gate）
-- **从全阻断到槽位级隔离**：`manifest.buildPlan()` 将损坏槽位归入 `failedSlots`，`publishSlots()` 依次隔离 `resumeSkipped` 与 `quotaSkipped`，让其余健康槽位在单轮内完成填单；并发上限提升至 **6**，并分拆 `apiLanes` / `browserLanes` / `exclusiveLanes`。
-- **平台真机判据加固**：
-  - `douyin-article`：封面入口先监听原生 `filechooser` 再退回弹层。
-  - `zhihu-pin`：`lib/zhihu-upload-gate.cjs` 要求渲染图数与计数器双达标，配合 `dismissPopovers` 清理浮层。
-  - `douyin`：`readAlbumValue` 回读合集控件、音乐搜索兜底 + `elementFromPoint` 落点校验。
-  - `weibo-image`：AI 声明点击前校验 `!isSend` 且距离发送按钮 `> 40px`。
-  - `bilibili`：双比例封面切 tab 后校验预览画布中心 RGB 指纹变化。
-  - `shipinhao`：`hasShadowDialogOpen` 递归 `shadowRoot` 检查弹窗关闭，且合规声明（合集/位置/AI 声明）优先于正文/标题/封面执行。
-  - `wechat` newspic：增加 `bodyMaxBytes: 2200` UTF-8 字节上限，避免中英混排触发 `errcode 45166`。
+| Target ID | 通道类型 | 总控件 | `✅` 已支持 | `❌` 未支持 | `⚠️` 部分/受限 | `🚫` 策略红线 | `❓` 未全探 | 可自动化覆盖率 (`✅/(总-🚫)`)｜原始比 |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| `bilibili.article`（B站专栏文章） | EgoLite 浏览器 | 14 | 9 | 2 | 2 | 1 | 0 | **69.2%** (9/13)｜9/14 |
+| `bilibili.video`（B站） | EgoLite 浏览器 | 26 | 12 | 7 | 4 | 3 | 0 | **52.2%** (12/23)｜12/26 |
+| `douyin.article`（抖音长文） | EgoLite 浏览器 | 12 | 7 | 3 | 1 | 1 | 0 | **63.6%** (7/11)｜7/12 |
+| `douyin.image`（抖音） | EgoLite 浏览器 | 18 | 10 | 2 | 2 | 4 | 0 | **71.4%** (10/14)｜10/18 |
+| `douyin.video`（抖音） | EgoLite 浏览器 | 19 | 12 | 1 | 2 | 4 | 0 | **80.0%** (12/15)｜12/19 |
+| `shipinhao.video`（视频号） | EgoLite（wujie shadowDOM） | 15 | 7 | 5 | 1 | 2 | 0 | **53.8%** (7/13)｜7/15 |
+| `toutiao.article`（今日头条长文） | EgoLite 浏览器 | 12 | 7 | 1 | 1 | 3 | 0 | **77.8%** (7/9)｜7/12 |
+| `toutiao.post`（头条微头条） | EgoLite 浏览器 | 10 | 4 | 3 | 1 | 2 | 0 | **50.0%** (4/8)｜4/10 |
+| `toutiao.video`（头条视频） | EgoLite 浏览器 | 12 | 6 | 4 | 0 | 2 | 0 | **60.0%** (6/10)｜6/12 |
+| `wechat.article`（公众号长文） | 官方 API / 网页降级 | 23 | 11 | 5 | 3 | 4 | 0 | **57.9%** (11/19)｜11/23 |
+| `wechat.newspic`（公众号） | 官方 API + 网页补项 | 11 | 5 | 4 | 1 | 1 | 0 | **50.0%** (5/10)｜5/11 |
+| `weibo.article`（微博长文） | EgoLite 浏览器 | 11 | 5 | 5 | 0 | 1 | 0 | **50.0%** (5/10)｜5/11 |
+| `weibo.post`（微博） | EgoLite 浏览器 | 8 | 4 | 3 | 0 | 1 | 0 | **57.1%** (4/7)｜4/8 |
+| `weibo.video`（微博） | EgoLite 浏览器 | 15 | 8 | 4 | 2 | 1 | 0 | **57.1%** (8/14)｜8/15 |
+| `zhihu.article`（知乎专栏文章） | EgoLite 浏览器 | 14 | 5 | 7 | 0 | 1 | 1 | **38.5%** (5/13)｜5/14 |
+| `zhihu.pin`（知乎） | EgoLite 浏览器 | 11 | 3 | 7 | 0 | 1 | 0 | **30.0%** (3/10)｜3/11 |
+| `zhihu.video`（知乎） | EgoLite 浏览器 | 12 | 8 | 2 | 1 | 1 | 0 | **72.7%** (8/11)｜8/12 |
+| **小计 A：17 个自动化 Target** | **`automation=auto`** | **243** | **123** | **65** | **21** | **33** | **1** | **58.6%** (123/210)｜123/243 |
+| `xiaohongshu.card_pack`（小红书卡片） | 人工备料（零自动化/零HTTP） | 5 | 0 | 0 | 0 | 5 | 0 | **N/A**（策略全禁）｜0/5 |
+| `xiaohongshu.note`（小红书） | 人工备料（零自动化/零HTTP） | 11 | 0 | 0 | 0 | 11 | 0 | **N/A**（策略全禁）｜0/11 |
+| `xiaohongshu.video`（小红书） | 人工备料（零自动化/零HTTP） | 11 | 0 | 0 | 0 | 11 | 0 | **N/A**（策略全禁）｜0/11 |
+| **总计（20 个已纳管/已探查入口）** | **17 自动 + 0 已探 + 3 人工** | **270** | **123** | **65** | **21** | **60** | **1** | **58.6%** (123/210)｜123/270 |
 
 ---
 
-## 四、调试纪律与边界
+## 第 2 部分：分平台 `✅/❌/⚠️/🚫/❓` 全量明细表
 
-- **只沉淀通用机制，不混入上游业务目录结构或私有文案**。
-- **硬闸必须有实测依据**（如视频号短标题 ≤16 字、公众号 newspic ≤2200 字节）；未实测上限用软线 WARN。
-- **遇「逻辑看着对但结果恒空」时**：写真机探针 `import` 真实模块对照 DOM 快照，每轮只改一处，不在错误假设上调超时参数。
-- **自检入口**：`node selftest.cjs`（**228 项**离线全绿）。
+### 2.1 `bilibili.article`（B站专栏文章）
+
+> 驱动：`platforms/bilibili-opus.mjs`｜入口：`https://member.bilibili.com/platform/upload/text/new-article`｜统计：总 14｜✅ 9｜❌ 2｜⚠️ 2｜🚫 1｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `title` | 标题 | textarea (≤50字) | 编辑器顶部 | `fields.title` | ✅ | —（必填） | R11 | 已 live 验收（R7/R9/R11） |
+| `body` | 正文（TipTap 两段式） | TipTap ProseMirror (≤100k) | 编辑器主区 | `fields.body_file` | ✅ | —（必填） | R11 | 已 live 验收；无 iframe |
+| `inline_images` | 正文插图（本地文件两段式） | 剪贴板 File 粘贴 + 图床回读 | 编辑器主区 | `assets.inline_images` | ⚠️ | ✅ 零触碰 | R11 | PNG/JPG 已 live（R7）；GIF 存在 30s 滞留/读属性失败（RT-D15） |
+| `cover` | 自定义封面（开关+上传+裁剪） | switch + dialog 上传 | 底部「发布设置」面板 | `assets.cover` | ✅ | ✅ 零触碰 | R7 | 已 live 验收（.cover-image img 回读） |
+| `original` | 原创声明 | checkbox (vui_checkbox) | 「发布设置」面板 | `fields.original` | ✅ | ✅ 零触碰 | R7 | 已 live 验收 |
+| `ai_generated` | AI 辅助创作声明 | checkbox (vui_checkbox) | 「发布设置」面板 | `fields.ai_generated` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（R7/R9） |
+| `visibility` | 可见范围（所有人/仅自己） | radio (vui_radio) | 「发布设置」面板 | `fields.visibility` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（round1/R9） |
+| `comment_enabled` | 评论开关 | switch (vui_switch) | 「发布设置」面板 | `fields.comment_enabled` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（round1/R9） |
+| `featured_comment` | 精选评论 | switch (vui_switch) | 「发布设置」面板 | `fields.featured_comment` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（round1/R9；按固定序避开互斥） |
+| `schedule_at` | 定时发布（开关+时间面板） | switch + date-time-picker | 「发布设置」（+2h~7d） | `fields.schedule_at` | ⚠️ | ✅ 零触碰 | R9 | 仅支持只读校验面板展开，不设未来时间 |
+| `doc_import` | 文档导入（.docx/.md） | shadowRoot file input | 工具条 <eva3-toolbar-import> | — | ✅ | ✅ 零触碰 | synthetic-fill | 已 live 验收（form-controls 独立支持）；未映射至 publish.json |
+| `topics` | 添加话题 | button + picker | 「发布设置」面板 | `fields.topics` | ❌ | — | R10 | R9/R10 已探明入口，业务字段未实现 |
+| `anthology` | 选择文集 | button + picker | 「发布设置」面板 | `fields.anthology` | ❌ | — | R10 | R9/R10 已探明入口，业务字段未实现 |
+| `publish_btn` | 发布 / 保存为草稿按钮 | action button | 底部栏 | — | 🚫 | — | R11 | 红线#1 永不点击发布 |
+
+### 2.2 `bilibili.video`（B站）
+
+> 驱动：`platforms/bilibili.mjs`｜入口：`https://member.bilibili.com/platform/upload/video/frame`｜统计：总 26｜✅ 12｜❌ 7｜⚠️ 4｜🚫 3｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `video_upload` | 视频文件上传 | file input (chooser) | 入口页（上传后渲染表单） | `assets.video` | ✅ | —（必填） | R15 | 已 live 验收（R7/R12/R14/R15）；mp4/mov/mkv |
+| `title` | 稿件标题 | input (≤80字) | 基本设置（媒体门控） | `fields.title` | ✅ | ✅ 零触碰 | R15 | 已 live 验收；逐字输入+回读 |
+| `body` | 简介 | contenteditable (≤2000字) | 基本设置（媒体门控） | `fields.body_file` | ✅ | —（必填） | R15 | 已 live 验收 |
+| `cover` | 双比例封面（4:3 + 16:9） | 弹窗双槽上传+裁剪 | 基本设置（媒体门控） | `assets.cover_4x3 / cover_16x9 / cover` | ✅ | —（驱动必填 requiresCover） | R15 | 已 live 验收；P0 已加免重开终验优化（双槽 bgChanged 时跳过重开） |
+| `category` | 分区（二级级联） | cascade picker | 基本设置（系统默认推荐） | `fields.category` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（R7）；R11 后不猜不走 config 兜底 |
+| `tags` | 标签（≤10 个） | chip input + 热词预检 | 基本设置（媒体门控） | `fields.tags` | ✅ | ✅ 零触碰 | R15 | 已 live 验收；放填单最后防重绘冲 chip |
+| `collection` | 加入合集 | select picker | 基本设置（需账号 Lv2 权益） | `fields.collection` | ⚠️ | ✅ 零触碰 | R11 | 驱动已实现 setBilibiliCollectionExact；账号未达 Lv2 未 live 验收 |
+| `source_type` | 类型（自制/转载）与转载来源 | radio + url input | 基本设置（R9/R15 实测平台无该行） | `fields.source_type / source_url` | ⚠️ | ✅ 零触碰 | R15 | D-13a：R9×2 + R15 三次实证页面无入口，如实报 type_option_missing |
+| `ai_generated` | 创作声明（6 枚举） | select dropdown | 基本设置（或折叠区内） | `fields.ai_generated` | ⚠️ | ❌ 常规模式 cfg.declareAi() 默认勾 AI（OP_STATELESS=1 已禁用） | R15 | 仅支持「含AI生成内容」1/6 枚举；其余 5 枚举+授权声明未支持 |
+| `schedule_at` | 定时发布 | switch + 时间选择 | 基本设置（≥5min~≤15天） | `fields.schedule_at` | ❌ | — | R10 | R10 已探明规则；驱动零实现 |
+| `commercial_promotion` | 商业推广（增加商业推广信息） | checkbox | 基本设置 | `fields.commercial_promotion` | 🚫 | —（只读告警） | R10 | 红线 forbidden_write；驱动只读检测意外勾选 |
+| `watermark` | 更多设置·添加水印 | checkbox（默认开） | 折叠区「更多设置」 | `fields.watermark` | ✅ | ✅ 全未填时零展开短路（P0） | R15 | 已 live 验收（R12b/R14-A/R15）；先读后点，true 免点 |
+| `video_visibility` | 更多设置·可见范围（公开/仅自己） | radio (check-radio-v2) | 折叠区「更多设置」 | `fields.video_visibility` | ✅ | ✅ 全未填时零展开短路（P0） | R15 | 已 live 验收（R15 box-checked 稳定可读 + self 真点） |
+| `recreate_allowed` | 更多设置·允许二创 | checkbox（默认开） | 折叠区「更多设置」 | `fields.recreate_allowed` | ✅ | ✅ 全未填时零展开短路（P0） | R15 | 已 live 验收（R12b/R14-A/R15）；先读后点 |
+| `close_danmaku` | 更多设置·关闭弹幕 | checkbox（默认关） | 折叠区「更多设置」 | `fields.close_danmaku` | ✅ | ✅ 全未填时零展开短路（P0） | R15 | 已 live 验收（R12b/R14-A/R15） |
+| `comment_enabled` | 更多设置·关闭评论 | checkbox（默认关） | 折叠区「更多设置」 | `fields.comment_enabled` | ✅ | ✅ 全未填时零展开短路（P0） | R15 | 已 live 验收（R12b/R14-A/R15） |
+| `featured_comment` | 更多设置·开启精选评论 | checkbox（与关评论互斥） | 折叠区「更多设置」 | `fields.featured_comment` | ⚠️ | ✅ 全未填时零展开短路（P0） | P0 | 单独可勾；P0 已落地 R12B-2 关评论时自动 skip+warn 避免点置灰控件 |
+| `hide_in_space` | 更多设置·在个人空间投稿中隐藏 | switch（默认关） | 折叠区「更多设置」 | `fields.hide_in_space` | ✅ | ✅ 全未填时零展开短路（P0） | R15 | 已 live 验收（R14-A/R15 switch-container-active 闭环） |
+| `fan_dynamic` | 更多设置·粉丝动态 | input (≤233字) | 折叠区「更多设置」 | `fields.fan_dynamic` | ❌ | —（只读告警） | R12 | R10/R12 探明存在脏默认值，只读不写 |
+| `subtitles` | 更多设置·上传字幕 | button + 文件上传 (.srt) | 折叠区「更多设置·视频元素」 | `fields.subtitles` | ❌ | — | R12 | 仅 R10/R12 探明入口，二级弹窗未探 |
+| `card_config` | 更多设置·卡片配置（个性化卡片） | button + 二级弹窗 | 折叠区「更多设置·视频元素」 | — | ❌ | — | R12 | R10/R12 探明按钮，二级弹窗未探 |
+| `chapters` | 更多设置·章节管理（编辑章节） | button（≥1min 视频可用） | 折叠区「更多设置·视频元素」 | — | ❌ | — | R12 | 4s 探针被平台 disabled（需 ≥60s 合成视频） |
+| `dolby` | 更多设置·杜比音效 | checkbox | 折叠区「更多设置·高级设置」 | — | ❌ | — | R12 | R12 实测仅只读扫描 |
+| `hires` | 更多设置·Hi-Res 无损音质 | checkbox | 折叠区「更多设置·高级设置」 | — | ❌ | — | R12 | R12 实测仅只读扫描 |
+| `boost_promotion` | 更多设置·必火推广 | button（去推广） | 折叠区「更多设置」 | `fields.boost_promotion` | 🚫 | — | R10 | 红线 forbidden_write（商业推广） |
+| `publish_btn` | 立即投稿 / 存草稿按钮 | action button | 页面底部 | — | 🚫 | — | R15 | 红线#1 永不点击投稿 |
+
+### 2.3 `douyin.article`（抖音长文）
+
+> 驱动：`platforms/douyin-article.mjs`｜入口：`https://creator.douyin.com/creator-micro/content/post/article?enter_from=publish_page&media_type=article&type=new`｜统计：总 12｜✅ 7｜❌ 3｜⚠️ 1｜🚫 1｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `title` | 文章标题 | input (0/30) | 顶部 | `fields.title` | ✅ | —（必填） | R11 | 已 live 验收（R7/R9/R11） |
+| `digest` | 文章摘要 | input (0/30) | 标题下方 | `fields.digest` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（超 30 不填） |
+| `body` | 正文（TipTap ≤20000字） | TipTap ProseMirror | 主区 | `fields.body_file` | ✅ | —（必填） | R11 | 已 live 验收（超限不切片） |
+| `inline_images` | 正文插图（data-URI 内联） | 剪贴板粘贴 | 主区 | `assets.inline_images` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（GIF 被平台转静帧 JPEG） |
+| `cover` | 封面设置（竖版 3:4 + 裁剪完成） | upload + 裁剪弹窗 | 表单区 | `assets.cover` | ✅ | ✅ 零触碰 | R7 | 已 live 验收 |
+| `music` | 选择配乐（含垃圾桶撤销） | side-sheet 抽屉 | 表单区 | `fields.music` | ✅ | ⚠️ 未填仍 detectBusinessField 告警 | R9 | 已 live 验收（round1/R9/synthetic-fill） |
+| `visibility` | 谁可以看（公开/好友/仅自己） | radio (label.radio-d4zkru) | 发布设置区 | `fields.visibility` | ✅ | ✅ 零触碰 | R9 | 已 live 验收 |
+| `schedule_at` | 发布时间（立即/定时） | radio + 日期时间 input | 发布设置区（+2h~14d） | `fields.schedule_at` | ⚠️ | ✅ 零触碰 | R9 | 驱动已实装 selectSchedule 真设值+只读校验，但 schema 仍标 unsupported 待定案 |
+| `ai_generated` | 自主声明（AI 声明） | 弹窗/内联复选 | 发布设置区 | `fields.ai_generated` | ❌ | ❌ 驱动仍调 cfg.declareAi() 探测 | R7 | R7 实测抖音长文页无 AI 声明入口，驱动探测后跳过交人工 |
+| `header_image` | 文章头图（有头图/无头图+上传） | radio + upload | 顶部头图区 | `fields.has_header_image / header_image` | ❌ | — | R10 | 驱动固定关「无头图」，不支持显式配置上传头图 |
+| `topics` | 添加话题（0/5） | chip picker | 表单区 | `fields.topics` | ❌ | — | R10 | R10 探明入口；未实现 |
+| `publish_btn` | 发布 / 暂存离开按钮 | action button | 底部栏 | — | 🚫 | — | R11 | 红线#1 永不点击发布 |
+
+### 2.4 `douyin.image`（抖音）
+
+> 驱动：`platforms/douyin.mjs`｜入口：`https://creator.douyin.com/creator-micro/content/upload`｜统计：总 18｜✅ 10｜❌ 2｜⚠️ 2｜🚫 4｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `images` | 图片上传（≤35张，禁 GIF） | file input（逐张+双轮防重置） | 入口页（后进表单） | `assets.images` | ✅ | —（必填） | R11 | 已 live 验收（R4/R9/R11）；明确拒 GIF |
+| `title` | 作品标题/描述（≤20字） | input (0/20) | 表单顶部 | `fields.title` | ✅ | ✅ 零触碰 | R11 | 已 live 验收 |
+| `body` | 作品简介（≤900/1000字） | contenteditable | 表单主区 | `fields.body_file` | ✅ | —（必填） | R11 | 已 live 验收 |
+| `tags` | 话题（≤5 个） | chip 联想选择 | 简介区 | `fields.tags` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（精确匹配+浏览量>0） |
+| `collection` | 合集 | Semi Select | 扩展区 | `fields.collection` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（R9 三规则兜底；R11 关 config 兜底） |
+| `music` | 选择配乐 | side-sheet 抽屉（收藏+搜索） | 扩展信息 | `fields.music` | ✅ | ✅ 零触碰 | R11 | 已 live 验收；R11 关 config 兜底 |
+| `ai_generated` | 自主声明（AI 生成） | modal radio + 确定 | 声明区 | `fields.ai_generated` | ✅ | ❌ 常规模式 config 兜底（OP_STATELESS=1 已禁用） | R11 | 已 live 验收 |
+| `visibility` | 谁可以看（公开/好友/仅自己） | radio (label.radio-d4zkru) | 发布设置区 | `fields.visibility` | ✅ | ✅ needRadioScan 门控（P0） | R17 | 已 live 验收（r17-02 21/21，visibility=friends applied） |
+| `allow_download` | 保存权限（允许/不允许） | radio (label.radio-d4zkru) | 发布设置区 | `fields.allow_download` | ✅ | ✅ needRadioScan 门控（P0） | R17 | 已 live 验收（r17-02 21/21，allow_download=false applied） |
+| `location` | 添加位置（POI 搜索） | Semi Select (semi-input) | 扩展信息 | `fields.location` | ✅ | ✅ 零触碰 | R17 | 已 live 验收（r17-02 21/21，复用 setDouyinLocationSelect，filled_one_of unverified 分支通过） |
+| `same_publish` | 同时发布（关闭误开） | radio / switch | 发布设置区 | `fields.same_publish` | ⚠️ | ⚠️ 无条件防误开兜底（安全协议） | P0 | RT-D14：回弹时 P0 已升 blocker 风险（cleanForAuto=false） |
+| `sync_platforms` | 同步目标平台选择 | sub-picker | 发布设置区 | `fields.sync_platforms` | ⚠️ | — | R10 | 未实现写值 |
+| `cover` | 封面设置（编辑图文封面） | button + 封面选择弹窗 | 表单区 | `fields.cover` | ❌ | — | R10 | R10 探明入口；驱动未实现 |
+| `schedule_at` | 发布时间（定时发布） | radio + 时间选择 | 发布设置区 | `fields.schedule_at` | ❌ | — | R10 | WP0 封口禁直点；未做只读/写值 |
+| `official_activity` | 官方活动 / 活动报名 | tag list | 活动区 | `fields.official_activity / activity` | 🚫 | — | R10 | 红线 forbidden_write（活动报名） |
+| `hotspot` | 关联热点 | search picker | 扩展信息 | `fields.hotspot` | 🚫 | — | R10 | 红线 forbidden_write |
+| `paid_switch` | 付费开关 | checkbox | 发布设置区 | `fields.paid_switch` | 🚫 | — | R10 | 红线 forbidden_write |
+| `publish_btn` | 发布 / 暂存离开按钮 | action button | 底部栏 | — | 🚫 | — | R11 | 红线#1 永不点击发布 |
+
+### 2.5 `douyin.video`（抖音）
+
+> 驱动：`platforms/douyin-video.mjs`｜入口：`https://creator.douyin.com/creator-micro/content/upload`｜统计：总 19｜✅ 12｜❌ 1｜⚠️ 2｜🚫 4｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `video_upload` | 视频文件上传 | file input (chooser) | 上传入口（后进表单） | `assets.video` | ✅ | —（必填） | R16 | 已 live 验收（R6/R7/R11/R14/R16）；≤1h ≤16G |
+| `title` | 作品标题 | input (≤30字) | 表单顶部 | `fields.title` | ✅ | ✅ 零触碰 | R16 | 已 live 验收 |
+| `body` | 作品简介 | contenteditable (≤1000字) | 表单主区 | `fields.body_file` | ✅ | —（必填） | R16 | 已 live 验收 |
+| `tags` | 话题（#添加话题 ≤5） | chip 联想选择 | 简介区 | `fields.tags` | ✅ | ✅ 零触碰 | R14-A | 已 live 验收（3/3 chip 落位） |
+| `cover` | 双封面（竖 3:4 + 横 4:3） | 双模式裁剪+质检读回 | 封面区 | `assets.cover_3x4 / cover_4x3 / cover` | ✅ | ✅ 零触碰 | R8 | 已 live 验收（R7/R8 质检读回 warn） |
+| `collection` | 添加合集 | Semi Select | 扩展/基础区 | `fields.collection` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（R8 三规则兜底+回读；R11 关 config 兜底） |
+| `ai_generated` | 自主声明（内容由AI生成） | modal radio + 确定 | 声明区 | `fields.ai_generated` | ✅ | ❌ 常规模式 config 兜底（OP_STATELESS=1 已禁用） | R14 | 已 live 验收（R6/R7/R14）；仅 AI 一项 |
+| `auto_chapters` | 智能章节（AI 生成章节） | button + 弹窗「知道了」 | 扩展信息（≥30-60s 长视频显现） | `fields.auto_chapters` | ✅ | ✅ 零触碰 | R7 | 已 live 验收（长视频通过；短视频安全跳过） |
+| `location` | 位置（POI 搜索） | Semi Select (filterable) | 扩展信息 | `fields.location` | ✅ | ✅ 零触碰 | R16 | 已 live 验收（R15 D2 + R16 D6 row_anchor + D7 filterable） |
+| `allow_download` | 保存权限（允许/不允许） | radio (label.radio-d4zkru) | 发布设置区 | `fields.allow_download` | ✅ | ✅ needSettingsScan 门控（P0） | R14-A | 已 live 验收（false 真点翻关） |
+| `visibility` | 谁可以看（公开/好友/仅自己） | radio (label.radio-d4zkru) | 发布设置区 | `fields.visibility` | ✅ | ✅ needSettingsScan 门控（P0） | R17 | 已 live 验收（r17-01 18/18，visibility=friends clicked_and_verified） |
+| `same_publish` | 同时发布（不同时发布兜底） | radio (不同时发布/同时发布到) | 发布设置区 | `fields.same_publish` | ✅ | ⚠️ 无条件防误开兜底（安全协议） | R15 | 已 live 验收（false 保持/关掉误开；sync_platforms 目标未支持） |
+| `trial` | 试看（无试看/有试看） | radio（未开通付费时 display:none） | 发布设置区（门控隐藏） | `fields.trial` | ⚠️ | ✅ needSettingsScan 门控（P0） | P0 | R16-A 实锤未开通账号整块 display:none；P0 已加 hidden_gated_block 只读探测 |
+| `sync_platforms` | 同步目标平台选择 | sub-picker（展开「同时发布到」） | 发布设置区 | `fields.sync_platforms` | ⚠️ | — | R10 | 与 same_publish=true 联动，未支持写值 |
+| `schedule_at` | 定时发布（立即/定时） | radio + 日期时间选择 | 发布设置区 | `fields.schedule_at` | ❌ | — | R10 | R10 探明默认态；驱动未实现 |
+| `paid_switch` | 付费开关 | checkbox (semi-switch) | 发布设置区（门控隐藏） | `fields.paid_switch` | 🚫 | —（只读告警） | R16-A | 红线 forbidden_write（付费开关绝不开启） |
+| `hotspot` | 关联热点 | search picker | 扩展信息 | `fields.hotspot` | 🚫 | — | R10 | 红线 forbidden_write（业务/营销关联） |
+| `official_activity` | 官方活动报名 | tag list | 活动区 | `fields.official_activity` | 🚫 | — | R10 | 红线 forbidden_write（活动报名） |
+| `publish_btn` | 发布 / 暂存离开按钮 | action button | 底部栏 | — | 🚫 | — | R16 | 红线#1 永不点击发布 |
+
+### 2.6 `shipinhao.video`（视频号）
+
+> 驱动：`platforms/shipinhao.mjs`｜入口：`https://channels.weixin.qq.com/platform/home`｜统计：总 15｜✅ 7｜❌ 5｜⚠️ 1｜🚫 2｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `video_upload` | 视频文件上传 | shadowDOM .ant-upload chooser | 发表动态页（wujie 微前端） | `assets.video` | ✅ | —（必填） | R11 | 已 live 验收（≤8h ≤20GB） |
+| `body` | 视频描述 | shadowDOM contenteditable (≤1000字) | 主区 | `fields.body_file` | ✅ | —（必填） | R11 | 已 live 验收（R7/R11） |
+| `short_title` | 短标题（≤16字 + 符号白名单） | input | 主区 | `fields.short_title / title` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（超限硬拦防发表被拒） |
+| `cover` | 封面（3:4 个人主页 / 4:3 分享） | 弹窗上传+确认 | 封面预览区 | `assets.cover_3x4 / cover` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（R7/R11） |
+| `collection` | 添加到合集（选择已有合集） | picker | 设置区 | `fields.collection` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（R11 关 config 兜底；新建合集未覆盖） |
+| `original` | 声明原创（含协议确认弹窗） | checkbox + dialog | 设置区（需视频 ≥5s） | `fields.original` | ✅ | ✅ 零触碰 | R7 | 已 live 验收（4s 探针被平台 disabled，需 ≥5s 视频） |
+| `ai_generated` | 视频标注（含 AI 生成内容） | .mark-tag-select | 设置区 | `fields.ai_generated` | ✅ | ❌ 常规模式 cfg.declareAi() 兜底（OP_STATELESS=1 已禁用） | R15 | Wave 2E-4 live 验收通过：r15-05-shipinhao-ai-generated PASS 16/16 (52.1s, 登录已恢复)；short_title 为显式 source=target，derived_from_title 回退路径由单测覆盖 |
+| `hide_location` | 位置（不显示位置 vs 真实位置） | location picker | 设置区 | `fields.hide_location` | ⚠️ | ✅ 零触碰 | R11 | 仅支持 hide_location=true 去默认位置；真实位置选点未支持 |
+| `link` | 链接（选择链接） | span.link-placeholder | 设置区 | `fields.link` | ❌ | ✅ 未填不探测 | R11 | R11 仅做只读采样探测，写值待 W-REC |
+| `activity` | 活动（参与平台活动） | search input | 设置区 | `fields.activity` | ❌ | — | R12 | R10/R12 探明；未实现 |
+| `schedule_at` | 定时发表（不定时/定时） | radio（与「保存草稿」互斥） | 设置区 | `fields.schedule_at` | ❌ | — | R12 | R10/R12 探明；未实现 |
+| `topics_mentions` | #话题 / @视频号 | button + chip | 描述区下方 | — | ❌ | — | R12 | R10/R12 探明；未实现 |
+| `reprint_auth` | 转载设置（授权可转载/不可转载） | 隐藏 dialog radio (auth-settings-dialog) | 设置区 | — | ❌ | — | R10 | R1/R10 探明；未实现 |
+| `commerce_ext` | 关联扩展（带货/小游戏/小程序等 7 项） | search ×7 | 扩展区 | — | 🚫 | — | R10 | 商业/带货类，策略排除 |
+| `publish_btn` | 发表 / 保存草稿按钮 | action button | 底部栏 | — | 🚫 | — | R11 | 红线#1 永不点击发表 |
+
+### 2.7 `toutiao.article`（今日头条长文）
+
+> 驱动：`platforms/toutiao-article.mjs`｜入口：`https://mp.toutiao.com/profile_v4/graphic/publish`｜统计：总 12｜✅ 7｜❌ 1｜⚠️ 1｜🚫 3｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `title` | 标题 | textarea (2~30字) | 顶部 | `fields.title` | ✅ | —（必填） | R15 | 已 live 验收（R7/R11/R15） |
+| `body` | 正文 | ProseMirror | 主区 | `fields.body_file` | ✅ | —（必填） | R15 | 已 live 验收（自动落草稿） |
+| `inline_images` | 正文插图（data-URI 内联） | 剪贴板粘贴 + CDN 回读 | 主区 | `assets.inline_images` | ✅ | ✅ 零触碰 | R15 | 已 live 验收（GIF 保留动画 + R15 异图 2/2 闭环） |
+| `cover_mode` | 展示封面（单图/三图/无封面）+ 上传 | radio + 封面抽屉 | 封面区 | `fields.cover_mode / assets.cover` | ✅ | ✅ 零触碰 | R15 | 已 live 验收（single R15 20/20、none R11 绿；triple 三图未实测） |
+| `location` | 添加位置（城市下拉） | byte-select | 发文设置区 | `fields.location` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（round1/R9） |
+| `crosspost_weitoutiao` | 同步发微头条（联动） | checkbox | 发文设置区 | `fields.crosspost_weitoutiao` | ✅ | ✅ 零触碰（默认保关） | R9 | 已 live 验收（默认关闭防越权联发） |
+| `declarations` | 作品声明（7 项全枚举） | span.byte-checkbox-group.group ×7 | 发文设置区 | `fields.declarations / ai_generated` | ✅ | ✅ 显式值优先（OP_STATELESS=1 禁用隐式 AI 兜底） | R17 | 已 live 验收（r17-06 20/20）；7/7 全枚举（含 引用AI(3)，共享 setToutiaoDeclarations，精确 input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked 回读） |
+| `schedule_at` | 定时发布（面板只读校验） | button + .common-timing-picker | 底部按钮旁 | `fields.schedule_at` | ⚠️ | ✅ 零触碰 | R9 | 仅支持只读校验，不设未来时间 |
+| `collection` | 添加至合集 | button + modal (.byte-modal-wrapper) | 发文设置区 (.collection-form-item) | `fields.collection` | ❌ | — | R17-B | R17-B 实探按钮 section.collection-wrapper button.collection-btn 及弹窗 div.byte-modal-wrapper（标题「添加合集」、空态「暂无合集可选择」、取消/确定）；当前账号无合集条目待补采 |
+| `original_first` | 声明首发（头条首发） | checkbox (.exclusive-checkbox-wraper) | 发文设置区 | `fields.original_first` | 🚫 | —（只读不改） | R17-B | 红线 forbidden_write（72h 激励承诺声明） |
+| `ad_enabled` | 投放广告（投放/不投放） | radio | 发文设置区 | `fields.ad_enabled` | 🚫 | —（只读不改） | R17-B | 红线 forbidden_write（商业广告开关） |
+| `publish_btn` | 预览并发布按钮 | action button | 底部栏 | — | 🚫 | — | R15 | 红线#1 永不点击发布 |
+
+### 2.8 `toutiao.post`（头条微头条）
+
+> 驱动：`platforms/toutiao-post.mjs`｜入口：`https://mp.toutiao.com/profile_v4/weitoutiao/publish`｜统计：总 10｜✅ 4｜❌ 3｜⚠️ 1｜🚫 2｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `body` | 正文 | ProseMirror (.syl-editor .ProseMirror) | 写作主区（含旧草稿恢复提示） | `fields.body_file` | ✅ | —（必填） | R17 | 已 live 验收（r17-04 20/20，R17-D2 SPA 水合等待闭环；insertText + 回读排除占位文本） |
+| `images` | 图片上传（两步式面板） | 工具条「图片」→ upload-image-panel 内 file input | 两步挂载 | `assets.images` | ✅ | ✅ 零触碰 | R17 | 已 live 验收（r17-04 20/20，两步打开 upload-image-panel 后 setInputFiles） |
+| `location` | 添加位置（先关引导 popover） | byte-popover-open + byte-select | 设置区 | `fields.location` | ✅ | ✅ 零触碰 | R17 | 已 live 验收（r17-04 20/20，先关引导弹层再复用 setToutiaoLocation，filled_one_of unverified 分支通过） |
+| `declarations` | 作品声明（7 项全枚举） | span.byte-checkbox-group.group ×7（input[value] 4/1/5/3/6/7/8） | 设置区 | `fields.declarations / ai_generated` | ✅ | ✅ 零触碰 | R17 | 已 live 验收（r17-04 20/20，精确 input[value] 与 byte-checkbox-checked 回读） |
+| `topics` | 话题 | 工具条「话题」picker | 工具条 | `fields.topics` | ⚠️ | ✅ 零触碰 | Wave 2B | Wave 2B 接线基础点击与记录；复杂联想选落待 live 复验 |
+| `doc_import` | 文档导入 | 工具条「文档导入」 | 工具条 | — | ❌ | — | R12 | R10/R12 探明；未实现 |
+| `emoji` | 表情 | 工具条「表情」picker | 工具条 | — | ❌ | — | R12 | R10/R12 探明；低优先级 |
+| `save_draft_btn` | 存草稿按钮 | byte-btn-default | 底部栏 | — | ❌ | — | R12 | R12 探明；handoff 模式下不点击 |
+| `original_first` | 声明首发（头条首发） | checkbox | 设置区 | `fields.original_first` | 🚫 | — | R12 | 激励类承诺性声明，策略禁止写入 |
+| `publish_btn` | 发布 / 发布微头条按钮 | byte-btn-primary | 底部栏 | — | 🚫 | — | R12 | 红线#1 永不点击发布 |
+
+### 2.9 `toutiao.video`（头条视频）
+
+> 驱动：`platforms/toutiao-video.mjs`｜入口：`https://mp.toutiao.com/profile_v4/xigua/upload-video`｜统计：总 12｜✅ 6｜❌ 4｜⚠️ 0｜🚫 2｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `video_upload` | 视频文件上传 | 隐藏 file input (setInputFiles) | 入口页（≤32G ≤3h） | `assets.video` | ✅ | —（必填） | R14-B | 已 live 验收（R12c/R14-B，4s 就绪） |
+| `title` | 标题（覆盖文件名预填） | input (1~30字) | 基本信息 | `fields.title` | ✅ | —（必填） | R14-B | 已 live 验收（覆盖并回读全等） |
+| `body` | 视频简介 | textarea (≤400字) | 基本信息 | `fields.body_file` | ✅ | ✅ 零触碰 | R14-B | 已 live 验收 |
+| `cover` | 封面上传（16:9 弹层四点击） | m-poster-upgrade + 二级确认 | 基本信息（页面带 *） | `assets.cover / fields.cover` | ✅ | ✅ 零触碰 | R14-B | 已 live 验收（r14-05 24/24 PASS，bg_applied 回读） |
+| `declarations` | 作品声明（7 项全枚举） | byte-checkbox-group ×7 | 作品声明区 | `fields.declarations` | ✅ | ✅ 零触碰 | R12d | 已 live 验收（r12-03 38/38 包裹层多声明闭环） |
+| `visibility` | 谁可以看（公开/粉丝/仅我） | byte-radio-group ×3 | 底部发布设置 | `fields.visibility` | ✅ | ✅ 零触碰 | R12d | 已 live 验收（public 免点 + followers/self 闭环） |
+| `tags` | 话题（上限 11） | arco-input-tag (hash-tag-editor) | 基本信息 | `fields.tags` | ❌ | — | R12 | R12 探明组件；联想选落未实现 |
+| `collection` | 合集 | button（选择合集） | 高级设置 | `fields.collection` | ❌ | — | R12 | R12 探明入口；业务字段未实现 |
+| `expand_link` | 扩展链接 | link picker | 扩展链接区 | `fields.expand_link` | ❌ | — | R12 | R12 探明入口；未实现 |
+| `schedule_at` | 定时发布 | button + 时间面板 | 底部栏 | — | ❌ | — | R12 | R12 探明按钮；未实现只读校验 |
+| `generate_article` | 视频生成图文 | checkbox (label.byte-checkbox) | 视频生成图文区 | `fields.generate_article` | 🚫 | —（只读告警） | R12 | 红线 forbidden_write（激励类，只读防意外勾选） |
+| `publish_btn` | 存草稿 / 发布按钮 | action button | 底部栏 | — | 🚫 | — | R14-B | 红线#1 永不点击发布 |
+
+### 2.10 `wechat.article`（公众号长文）
+
+> 驱动：`platforms/wechat-article.mjs`｜入口：`https://mp.weixin.qq.com`｜统计：总 23｜✅ 11｜❌ 5｜⚠️ 3｜🚫 4｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `title` | 标题 | API title / #title (≤64字) | 编辑器顶部 | `fields.title` | ✅ | —（必填） | R11 | 已 live 验收（API + 网页双通道） |
+| `author` | 作者 | API author / input#author (≤8字) | 标题下方 | `fields.author` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（r11-02 转正闭环） |
+| `body` | 正文（≤20k API / >20k 网页粘贴） | API content / clipboard | 主区 | `fields.body_file` | ✅ | —（必填） | R7 | 已 live 验收（R7 36,878 字网页直传） |
+| `inline_images` | 正文插图（mmbiz 转存） | API uploadimg / 网页转存 | 主区 | `assets.inline_images` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（API ≤1MB 硬限，网页 GIF 替换末帧） |
+| `cover` | 封面（3.35:1 双区裁剪） | API add_material / 网页 Jcrop | 封面区 | `assets.cover` | ✅ | ✅ 零触碰 | R7 | 已 live 验收（双区 2.35:1+1:1 裁剪落地） |
+| `digest` | 摘要 | API digest / #js_description (≤120字) | 文章设置面板 | `fields.digest` | ✅ | ✅ 零触碰 | R11 | 已 live 验收 |
+| `source_url` | 原文链接 | API content_source_url / 网页表单 | 文章设置面板 | `fields.source_url` | ✅ | ✅ 零触碰 | R7 | 已 live 验收（S04/R7） |
+| `open_comment` | 留言开关（所有人档） | API need_open_comment / 网页弹窗 | 文章设置面板 | `fields.open_comment` | ✅ | ✅ 零触碰 | R7 | 已 live 验收（强制「所有人」+置灰取消闭环） |
+| `collection` | 合集 | 网页下拉选择器 | 文章设置面板（触发网页通道） | `fields.collection` | ✅ | ✅ 零触碰 | R7 | 已 live 验收（投递单显式传值时） |
+| `save_draft` | 保存为草稿（API 写入 / 网页保存） | API draft/add / 网页保存按钮 | 底部栏 | — | ✅ | — | R11 | 已 live 验收（安全终点，不群发） |
+| `claim_source` | 创作来源（含 AI 生成内容） | .claim_source_label_wrapper + payload | 文章设置面板（需 mp 登录） | `fields.claim_source / ai_generated` | ✅ | ✅ 零触碰 | R15 | Wave 2E-4 live 验收通过：r15-06-wechat-claim-source PASS 17/17 (32.4s, mp 登录已恢复, risks=[]) |
+| `original` | 原创声明（入口触发） | #js_original + 协议弹窗 | 文章设置面板 | `fields.original` | ⚠️ | ✅ 零触碰 | R7 | 仅触发入口交人工核对类型/白名单/协议；未穷举子类型 |
+| `recommend_enabled` | 平台推荐（默认已开启） | radio #not_recomment_1/0 | 更多设置面板 | `fields.recommend_enabled` | ⚠️ | ✅ 未展开不点开 | R11 | R11 仅只读观察，写值待 W-REC 决策 |
+| `reward_enabled` | 赞赏开关 | switch（需声明原创+赞赏账户） | 更多设置面板 | `fields.reward_enabled` | ⚠️ | — | R10 | 账号未授权赞赏不可开启，只读 |
+| `only_fans_comment` | 留言 3 档（仅关注/关注7天+） | radio (only_fans_can_comment) | 留言弹层 | `fields.only_fans_comment` | ❌ | — | R9 | 策略仅做「所有人」，其余两档未开放 |
+| `hot_highlight` | 展示热门划线 | checkbox #js_open_underline | 更多设置面板 | `fields.hot_highlight` | ❌ | — | R10 | R10 探明，未实现 |
+| `love_icon` | 「推荐」图标样式（常规/严肃） | radio #love_icon_0/1 | 更多设置面板 | — | ❌ | — | R10 | R10 探明，未实现 |
+| `topics_w13` | # 话题标签 | 编辑器 # picker | 编辑器/设置区 | — | ❌ | — | R1 | R1 登记，受 mp 登录失效未探 |
+| `schedule_at` | 定时发表 | button + 时间选择 | 底部发表旁 | — | ❌ | — | R10 | 仅识别不点 |
+| `forward_shipinhao` | 发表后转为视频号视频 | radio #import_finder_1/0 | 更多设置面板 | `fields.forward_shipinhao` | 🚫 | —（只读告警） | R10 | 红线 forbidden_write（自动发视频号） |
+| `video_dot_patch` | 视频贴片 | checkbox #video_dot_checkbox | 更多设置面板 | `fields.video_dot_patch` | 🚫 | —（只读） | R10 | 红线 forbidden_write（商业/贴片类） |
+| `ad_back_transition` | 视频后贴广告过渡 | checkbox #js_ad_back | 更多设置面板 | `fields.ad_back_transition` | 🚫 | —（只读） | R10 | 红线 forbidden_write（广告类） |
+| `publish_btn` | 群发 / 发表按钮 | action button | 底部栏 | — | 🚫 | — | R11 | 红线#1 永不点击群发/发表 |
+
+### 2.11 `wechat.newspic`（公众号）
+
+> 驱动：`platforms/wechat.mjs`｜入口：`https://mp.weixin.qq.com`｜统计：总 11｜✅ 5｜❌ 4｜⚠️ 1｜🚫 1｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `title` | 标题 | API title (≤20字) | 草稿箱 API | `fields.title` | ✅ | —（必填） | R9 | 已 live 验收 |
+| `body` | 正文（纯文本 ≤1265字） | API content | 草稿箱 API | `fields.body_file` | ✅ | —（必填） | R9 | 已 live 验收（硬限防 45166） |
+| `images` | 图片列表（≤20张，首图即封面） | API add_material (PNG/JPG) | 草稿箱 API | `assets.images` | ✅ | —（必填） | R9 | 已 live 验收（7–9 图混格） |
+| `open_comment` | 留言开关（所有人档） | API need_open_comment + 网页确认 | API / 网页补项 | `fields.open_comment` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（R6/R9） |
+| `collection` | 合集 | 网页下拉补填 | 网页编辑器补项（需 mp 登录） | `fields.collection` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（依赖 mp 登录） |
+| `claim_source` | 创作来源（含 AI 生成内容） | 网页补项 wechat-draft-settings | 网页编辑器补项（需 mp 登录） | `fields.claim_source / ai_generated` | ⚠️ | ✅ 零触碰 | R9 | R6/R9 已通；当前受 mp 浏览器登录过期影响 |
+| `only_fans_comment` | 仅粉丝/7天+留言档 | API only_fans_can_comment | 留言设置 | `fields.only_fans_comment` | ❌ | — | R9 | 固定写 0（所有人），未开放切换 |
+| `location` | 添加位置 | 编辑器位置选择 | 网页贴图编辑器 | `fields.location` | ❌ | — | R10 | 未实现 |
+| `reward_enabled` | 赞赏开关 | switch | 网页贴图编辑器 | `fields.reward_enabled` | ❌ | — | R10 | 未实现 |
+| `extended_link` | 扩展链接 | link picker | 网页贴图编辑器 | `fields.extended_link` | ❌ | — | R10 | 未实现 |
+| `publish_btn` | 群发 / 发表按钮 | action button | 网页后台 | — | 🚫 | — | R9 | 红线#1 仅推草稿箱，永不群发 |
+
+### 2.12 `weibo.article`（微博长文）
+
+> 驱动：`platforms/weibo-article.mjs`｜入口：`https://card.weibo.com/article/v5/editor#/draft`｜统计：总 11｜✅ 5｜❌ 5｜⚠️ 0｜🚫 1｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `title` | 标题 | input (0/32) | 顶部 | `fields.title` | ✅ | —（必填） | R15 | 已 live 验收（R7/R15） |
+| `lead` | 导语 | input (0/44) | 标题下方 | `fields.lead / digest` | ✅ | ✅ 零触碰 | R15 | 已 live 验收（超 44 字硬拒不截断） |
+| `body` | 正文 | 富文本编辑器 | 主区 | `fields.body_file` | ✅ | —（必填） | R15 | 已 live 验收（R15 10,681 字） |
+| `inline_images` | 正文插图（data-URI → sinaimg CDN） | 剪贴板粘贴 + CDN 回读 | 主区 | `assets.inline_images` | ✅ | ✅ 零触碰 | R15 | 已 live 验收（R15 2/2 转 sinaimg 直链闭环） |
+| `cover` | 设置封面（16:9 双弹窗裁剪） | div.cover-preview + 双弹窗（无 file input） | 发布设置区 | `assets.cover` | ✅ | ✅ 零触碰 | R17-B | 已 live 验收（R7/R15）；R17-B 确认全页无 input[type=file]，须 waitForFileChooser |
+| `ai_generated` | AI 声明（编辑器阶段已下线） | 无入口（平台改版） | 发布设置区（O-1 核实无此项） | `fields.ai_generated` | ❌ | ❌ 驱动仍探测 cfg.declareAi()（待去兜底告警跳过） | R17-B | O-1 定论：R17-B 全量关键词扫描确认编辑器与发布设置区已无任何声明入口（下一步页因红线#1 未探）；平台下线 |
+| `column` | 加入专栏 | div.column-add + div.n-dialog（div.n-checkbox[aria-checked]） | 发布设置区 | `fields.column` | ❌ | — | R17-B | R17-B 补精确选择器与弹窗结构；业务字段未实现 |
+| `fans_only_read` | 仅粉丝阅读全文 | div.n-checkbox[role="checkbox"][aria-checked] | 发布设置区·其他设置 | — | ❌ | — | R17-B | R17-B 补选择器（非认证限 1 篇/日；既有草稿 aria-checked=true）；未实现 |
+| `recommend_article` | 设置推荐文章 | div.cursor-pointer.mb-5 + div.n-dialog | 发布设置区·其他设置 | `fields.recommend_article` | ❌ | — | R17-B | R17-B 补弹窗结构（开启按钮 + em.icon_rederrorB 空态）；未实现 |
+| `linked_weibo_text` | 同步微博导流文案 | 下一步页输入框 | 点「下一步」后 | `fields.linked_weibo_text` | ❌ | — | R10 | 未实现 |
+| `publish_btn` | 下一步 / 发布按钮 | button.n-button--primary-type | 底部栏 | — | 🚫 | — | R17-B | 红线#1 停「下一步」前永不发布 |
+
+### 2.13 `weibo.post`（微博）
+
+> 驱动：`platforms/weibo.mjs`｜入口：`https://weibo.com/upload/channel`｜统计：总 8｜✅ 4｜❌ 3｜⚠️ 0｜🚫 1｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `body` | 正文 | textarea._input_1rz8r_8 | 首页写作框 | `fields.body_file` | ✅ | —（必填） | R17-B | 已 live 验收（R4/R9/R11）；R17-B 核实精确选择器与计数器 ._count_1rz8r_37 |
+| `images` | 图片上传（九宫格，含 GIF） | file input (multiple, input._file_hqmwy_20) | 工具条「图片」 | `assets.images` | ✅ | —（必填） | R17-B | 已 live 验收（GIF 闭环）；accept 含 image/* 与 video/* |
+| `content_declaration` | 内容声明（5 枚举下拉） | popover (div._popContent_1rz8r_130, button._btn_hs3mk_22) | 工具条「内容声明」 | `fields.content_declaration / ai_generated` | ✅ | ✅ 显式值优先（OP_STATELESS=1 禁用隐式 AI 兜底） | Wave 2B | Wave 2B 扩至 5/5 全枚举（none/original/reprint/ai/fiction），回读 _btnActive_hs3mk_23 + 触发器 div._text_1rz8r_117；待 live 复验 |
+| `visibility` | 可见范围（5 枚举） | popover (div.woo-pop-main._pop2_1oo0f_31) | 发送按钮旁 (div._limits_1oo0f_2) | `fields.visibility` | ✅ | ✅ 零触碰 | Wave 2B | Wave 2B 实现 5/5 全枚举（public/followers/friends/self/group），回读 woo-pop-item-cur + div._text_1oo0f_5；待 live 复验 |
+| `topics` | 话题 | # 按钮/插入 | 工具条 | — | ❌ | — | R17-B | 仅可随正文纯文本输入，无独立话题控件驱动 |
+| `more_menu` | 更多菜单（8 项：直播/点评/地点/超话/新鲜事/问答/专栏/商品） | popover (div.woo-pop-main.woo-pop-start) | 工具条「更多」 | `fields.super_topic` | ❌ | — | R17-B | R17-B 实探 8 项精确文案；当前账号更多菜单内无「投票」项 |
+| `schedule_at` | 定时微博（VIP 门控） | icon (div._timer_2z30i_3 div[title="定时微博"]) | 工具条 | `fields.schedule_at` | ❌ | — | R17-B | R17-B 确认存在 VIP 皇冠门控入口（普通账号不可用，未点击） |
+| `publish_btn` | 发送按钮 | button._btn_2z30i_68 | 右下角 | — | 🚫 | — | R17-B | 红线#1 永不点击发送（安全距离 >40px 护栏） |
+
+### 2.14 `weibo.video`（微博）
+
+> 驱动：`platforms/weibo-video.mjs`｜入口：`https://weibo.com/upload/channel`｜统计：总 15｜✅ 8｜❌ 4｜⚠️ 2｜🚫 1｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `video_upload` | 视频文件上传 | file input | 入口页（上传后进表单） | `assets.video` | ✅ | —（必填） | R15 | 已 live 验收（R7/R11/R14/R15） |
+| `title` | 标题 | input (0~30字) | 表单区 | `fields.title` | ✅ | ✅ 零触碰 | R15 | 已 live 验收 |
+| `body` | 微博正文/简介 | textarea | 设置微博内容区 | `fields.body_file` | ✅ | —（必填） | R15 | 已 live 验收 |
+| `cover` | 封面（3:4 竖版上传+裁剪） | upload + crop | 封面区 | `assets.cover_3x4 / cover` | ✅ | ✅ 零触碰 | R15 | 已 live 验收 |
+| `category` | 分类 / 子频道 | wbpro-select 级联 | 频道区 | `fields.category / sub` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（R11 关 config 兜底） |
+| `source_type` | 类型 *（原创 / 二创） | radio（页面必填，默认均未选） | 基本信息 | `fields.source_type` | ✅ | ✅ 零触碰 | R14-A | 已 live 验收（original + recreate 严格回读） |
+| `content_declaration` | 内容声明 *（6 枚举全支持） | 新 UI 声明面板 radio（必填） | 内容声明区 | `fields.content_declaration / ai_generated` | ✅ | ❌ 常规模式 cfg.declareAi() 兜底（OP_STATELESS=1 已禁用） | R15 | 已 live 验收：6/6 全枚举闭环（none/fiction/reprint/personal_view/ai/marketing） |
+| `reprint_source` | 转载来源（选 reprint 时必填） | 面板内 input | 声明面板（选转载时显现） | `fields.reprint_source` | ✅ | ✅ 零触碰 | R11 | 已 live 验收（r11-01d 闭环） |
+| `ai_highlight` | 开启 AI 高光片段（全域分发） | switch + 确认弹窗 | 高级区 | `fields.ai_highlight` | ⚠️ | ✅ 零触碰 | R7 | R7 已通；授权衍生发布默认未填不碰，待 owner 确认策略 |
+| `allow_clip` | 允许剪辑 / 关联原视频 | switch ×2（允许剪辑默认开） | 设置区 | `fields.allow_clip / related_original` | ⚠️ | ⚠️ 无条件只读扫描 | R11 | 仅只读回读；写值待 WB-SW 决策 |
+| `visibility` | 可见范围（公开等） | 下拉选择器 | 微博内容区 | `fields.visibility` | ❌ | — | R10 | R10 探明；未实现 |
+| `collection` | 合集 | switch + picker | 设置区 | `fields.collection` | ❌ | — | R10 | R10 探明；未实现 |
+| `subtitles` | 上传字幕 | link + 文件上传 | 已上传视频区 | — | ❌ | — | R10 | R10 探明；未实现 |
+| `highlights` | 划重点（给视频添加重点） | button（短视频 disabled） | 设置区 | — | ❌ | — | R10 | R10 探明；未实现 |
+| `publish_btn` | 发布按钮 | action button | 底部栏 | — | 🚫 | — | R15 | 红线#1 永不点击发布 |
+
+### 2.15 `zhihu.article`（知乎专栏文章）
+
+> 驱动：`platforms/zhihu-article.mjs`｜入口：`https://www.zhihu.com/creator`｜统计：总 14｜✅ 5｜❌ 7｜⚠️ 0｜🚫 1｜❓ 1
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `title` | 标题 | textarea (≤100字) | 顶部 | `fields.title` | ✅ | —（必填） | R11 | 已 live 验收 |
+| `body` | 正文（Draft.js 真实剪贴板粘贴） | Draft.js 编辑器 | 主区 | `fields.body_file` | ✅ | —（必填） | R7 | 已 live 验收（R7 36,878 字） |
+| `inline_images` | 正文插图（原生预传取址→整篇粘贴） | input[type=file][accept*="image/webp"][multiple] | 主区（含 GIF/WebP/PNG/JPG） | `assets.inline_images` | ✅ | ✅ 零触碰 | R17-B | 已 live 验收（R7 6/6 + R11 GIF 保留动画）；R17-B 核实完整 accept 列表 |
+| `cover` | 封面（16:9 横版，仅 JPG/PNG） | input.UploadPicture-input[accept=".jpeg, .jpg, .png"] | 内联「发布设置」区 | `assets.cover` | ✅ | ✅ 零触碰 | R17-B | 已 live 验收（16:9 硬把关，拒 webp/gif）；R17-B 核实精确选择器 |
+| `ai_generated` | 创作声明（AI 辅助创作） | 下拉选择器（空稿条件渲染） | 发布设置面板 | `fields.ai_generated` | ✅ | ❌ 常规模式 cfg.declareAi() 兜底（OP_STATELESS=1 已禁用） | R7 | R7 已 live 验收；R17-B 核实空稿态不渲染（需带内容稿态显现） |
+| `toolbar_23` | 工具条 23 按钮（排版/媒体/导入/草稿备份/创作助手） | button.ToolbarButton[aria-label="…"] ×23 | 编辑器顶栏 | — | ❌ | — | R17-B | R17-B 全量枚举：撤销/重做/清除格式/标题/加粗/斜体/列表/目录/引用/分割线/代码块/注释/图片/视频/表情/链接/公式/表格/附件/导入(MD/Doc+公众号链接)/更多/草稿备份/创作助手 |
+| `doc_import_input` | 文档导入与附件隐藏 file input | input[type=file][accept*=".pdf"][multiple] | 页面级（共 3 个 file input） | — | ❌ | — | R17-B | R17-B 核实完整 accept：.pdf,.md,.txt,.ppt,.pptx,.xlsx,.xls,.docx,.doc,.webp,.png,.jpg,.mobi,.epub,.csv,.azw3,.html,.htm；另外 2 个为正文插图与封面 |
+| `schedule_at` | 定时发布（30m~48h 弹窗） | label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper | 内联「发布设置」区 | `fields.schedule_at` | ❌ | — | R17-B | R17-B 实探开关默认未勾 + 弹窗日期/时/分 + 取消 button.css-e7n7wj / 确认 button.css-14y7lrs（禁点）；可升只读校验 |
+| `column` | 专栏投稿（收录到专栏） | picker（空稿条件渲染） | 发布设置面板 | `fields.column` | ❌ | ✅ 检测入口但不猜 | R17-B | R17-B 空稿态 0 命中（条件渲染）；业务字段未实现 |
+| `topics` | 话题绑定 | picker（空稿条件渲染） | 发布设置面板 | `fields.topics` | ❌ | — | R17-B | R17-B 空稿态 0 命中（条件渲染）；未实现 |
+| `reprint_policy` | 转载规范（禁止转载/允许规范转载） | radio / select（空稿条件渲染） | 发布设置面板 | `fields.reprint_policy` | ❌ | — | R17-B | R17-B 空稿态 0 命中（条件渲染）；未实现 |
+| `comment_policy` | 评论权限 | radio / select（空稿条件渲染） | 发布设置面板 | `fields.comment_policy` | ❌ | — | R17-B | R17-B 空稿态 0 命中（条件渲染）；未实现 |
+| `conditional_settings_unprobed` | 发布设置二级项（带内容稿态 DOM） | 条件渲染插槽 | 发布设置面板（div.css-h01sv1 / css-688dbc） | — | ❓ | — | R17-B | R17-B 严守零输入红线，空稿态下专栏/话题/转载规范/评论权限/创作声明均 0 命中，待带内容稿环境补探精确选择器 |
+| `publish_btn` | 发布按钮 | button.css-d0uhtl | 底栏 | — | 🚫 | — | R17-B | 红线#1 永不点击发布 |
+
+### 2.16 `zhihu.pin`（知乎）
+
+> 驱动：`platforms/zhihu.mjs`｜入口：`https://www.zhihu.com/creator`｜统计：总 11｜✅ 3｜❌ 7｜⚠️ 0｜🚫 1｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `title` | 想法标题 | textarea[name="title"][placeholder="标题"] | 想法编辑区顶部 | `fields.title` | ✅ | ✅ 零触碰 | R17-B | 已 live 验收（R9）；R17-B 确认精确选择器与可选非必填 |
+| `body` | 正文 | div.public-DraftEditor-content[contenteditable="true"] | 想法主区 | `fields.body_file` | ✅ | —（必填） | R17-B | 已 live 验收（R6 2282 字）；须 keyboard.insertText 避开 # 触发联想 |
+| `images` | 图片上传（双 file input + 双计数门禁） | 页面级 input[accept*="image/webp"][multiple] & Modal input.css-1hyfx7x[accept="image/*"] | 工具栏「图片」→ 上传图片 Modal | `assets.images` | ✅ | —（必填） | R17-B | 已 live 验收（R6 7/7 图）；R17-B 补全两处 file input 与 Modal 关闭 button.Modal-closeButton |
+| `toolbar_hash` | 工具栏·话题（# 按钮） | button:has(> svg.ZDI--Hash24) | 想法工具栏第 1 个图标 | `fields.topics` | ❌ | — | R17-B | R17-B 定位图标按钮；联想面板点击会向正文插入 #，受零输入红线未展开采集 |
+| `toolbar_emoji` | 工具栏·表情（63 个） | button:has(> svg.ZDI--EmoHappy24) → EmoticonPopover | 想法工具栏第 2 个图标 | — | ❌ | — | R17-B | R17-B 枚举 63 个 img.css-9uy14h；低优未实现 |
+| `toolbar_video` | 工具栏·导入视频 Modal | button:has(> svg.ZDI--VideoCamera24) → input.VideoUploadButton-fileInput | 想法工具栏第 4 个图标 | — | ❌ | — | R17-B | R17-B 确认与视频页同款 VideoUploadButton-fileInput（需 >100KB） |
+| `toolbar_vote` | 工具栏·投票（PK / 投票 2-5 项） | button:has(> svg.ZDI--Barchart24) → VoteTypeSelectorPopover | 想法工具栏第 5 个图标 | — | ❌ | — | R17-B | R17-B 枚举 PK（2 选项）与投票（2-5 选项）；未实现 |
+| `comment_policy` | 发布设置·评论权限（5 枚举） | button[aria-label="发布设置"] → button.css-1qzaon3 / css-1w0tj8x ×5 | 发布设置弹层 | `fields.publish_settings` | ❌ | — | R17-B | R17-B 清零缺口并全枚举：任何人都可以评论/仅显示我筛选后的评论/关注我3天及以上的人能评论/我关注的人能评论/不允许评论；选中含 svg.ZDI--Check24 |
+| `schedule_at` | 发布设置·定时发布（30m~48h 弹窗） | div.css-1er8cjk label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper | 发布设置弹层 | — | ❌ | — | R17-B | R17-B 全枚举（默认未勾；取消 button.css-e7n7wj / 确认 button.css-14y7lrs 禁点） |
+| `circle` | 同步到圈子 | div.css-uvu9rq → div.RingSetting-submenuBox | 想法发布区 | `fields.circle` | ❌ | — | R17-B | R17-B 补搜索框 input[placeholder="查找更多圈子"]、仅圈子可见与列表项结构；业务字段未实现 |
+| `publish_btn` | 发布按钮 | button.Button--secondary.Button--blue | 想法底部栏 | — | 🚫 | — | R17-B | 红线#1（auto_publish 例外仅限受管源声明，--mode review 永不点） |
+
+### 2.17 `zhihu.video`（知乎）
+
+> 驱动：`platforms/zhihu-video.mjs`｜入口：`https://www.zhihu.com/upload-video`｜统计：总 12｜✅ 8｜❌ 2｜⚠️ 1｜🚫 1｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `video_upload` | 视频文件上传（硬门槛 ≥100KB ≤20GB ≤4h） | input.VideoUploadButton-fileInput[multiple] (setInputFiles 优先 / filechooser 兜底) | 入口页（.VideoUploadHint） | `assets.video` | ✅ | —（必填） | Wave 2B | R17 实证通道可用（需 ≥100KB）；Wave 2B 已补 min_bytes=102400 前置校验、setInputFiles 优先通道及 0-6s Notification Toast 早退 |
+| `cover` | Item 0 · 封面（VideoCoverEditor 弹窗，横版 16:9） | img.VideoUploadForm-image + .VideoCoverEditor-Modal（选择封面帧/本地上传） | 上传后表单 Item 0 | `assets.cover_3x4 / cover` | ✅ | ✅ 零触碰 | R17E | Wave 2E-7 live 验收通过（r17-03 19/19 PASS，32.9s，0 hard/0 soft，--group r17 6/6；16:9 封面 thumb_updated → zhimg CDN）；仅横版 16:9（如 1280×720）正常挂载 ReactCrop/重新上传/确认选择（Button--primary），关闭延迟 >1.5s（驱动等待 >=6.5s）；竖版 3:4 卡死弹窗仅剩 ✕，已加 aspect=16:9 校验与 >=8s fail-fast cover_ratio_unsupported_by_modal |
+| `title` | Item 1 · 标题 | textarea[placeholder="标题"][name="title"] | 上传后表单 Item 1 | `fields.title` | ✅ | ✅ 零触碰 | R17 | R17 实探默认取去扩展名原文件名（草稿恢复需先清空重填）；驱动支持回读复核 |
+| `body` | Item 1 · 介绍正文（Draft.js） | div.public-DraftEditor-content[contenteditable="true"] | 上传后表单 Item 1 | `fields.body_file` | ✅ | —（必填） | R17 | R17 实探含话题/表情/投票图标与隐藏图片 input；主体 insertText + 话题精确匹配 |
+| `comment_policy` | Item 1 · 评论权限（5 枚举） | .CommentSetting .css-1cm0pv2 → .CommentSetting-submenuBox | 上传后表单 Item 1 | `fields.comment_policy` | ✅ | ✅ 零触碰 | R17E | Wave 2E-7 live 验收通过（r17-03 19/19 PASS，32.9s；弹层脱离后开菜单，filtered 回读一致）；全 5 枚举（all/filtered/followers_3d/following/none） |
+| `circle` | Item 1 · 同步到圈子 | .RingSetting → .RingSetting-submenuBox | 上传后表单 Item 1 | — | ❌ | — | R17 | R17 实探含「选择圈子」「仅圈子可见」与动态推荐圈子列表；业务字段未实现 |
+| `video_mark` | Item 2 · 视频标记（6 枚举，必填） | button.VideoUploadForm-videoTypeSelectOverlay → .VideoUploadForm-videoTypeModal | 上传后表单 Item 2 | `fields.content_declaration / ai_generated` | ✅ | ✅ 显式值优先（OP_STATELESS=1 禁用隐式 AI 兜底） | R17E | Wave 2E-7 live 验收通过（r17-03 19/19 PASS，32.9s，0 hard/0 soft，--group r17 6/6；R17E-D1 四补丁闭环）：scoped .modalTrigger 定位 + 行左缘窄点击 + SVGAnimatedString 安全判据 + position:fixed 安全关窗 + 5000ms 双条件轮询；personal_view 回读一致 ✓ |
+| `original` | Item 3 · 原创视频（默认 checked=true，必填） | label.css-m3qfri > input.css-1i5t6yb[type=checkbox]（.VideoUploadForm-typeContainer） | 上传后表单 Item 3 | `fields.original` | ✅ | ✅ 零触碰 | R17E | Wave 2E-7 live 验收通过（r17-03 original read-first already_matched 零点击，expected=true actual=true）；label 与父容器无文本，平台默认 checked=true，仅不一致时切换并回读 |
+| `field` | Item 4 · 所属领域（33 枚举） | button.InputLike[role="combobox"] → Select-list | 上传后表单 Item 4 | `fields.field` | ✅ | ✅ 零触碰 | R17 | R17 实探 33 项与 GET api.zhihu.com/tagore/categories 一致；R7 曾通，待 ≥100KB live 复验 |
+| `schedule_at` | Item 5 · 定时发布（30m~48h 只读校验弹窗） | label.css-cebez9 > input[type=checkbox] + .ScheduledPublishModal-timePicker | 上传后表单 Item 5 | `fields.schedule_at` | ⚠️ | ✅ 零触碰 | Wave 2B | Wave 2B 接线只读校验弹窗（验证日期/时/分控件存在后必点「取消」，绝不点「确认」） |
+| `content_source` | Item 6 · 内容来源（4 类型 + 2 开关） | button「添加来源」→ Modal（4 枚举 + 2 Switch） | 上传后表单 Item 6 | — | ❌ | — | R17 | R17 全枚举：官方网站/新闻报道/电视媒体/纸质媒体（含 35 省市配置）+ 自行拍摄/AI 生成双开关；未实现 |
+| `publish_btn` | 发布视频按钮（含取消发布/草稿状态） | button.VideoUploadForm-submitButton | 底部动作条 | — | 🚫 | — | R17 | 红线#1 永不点击发布；已移除 R17 证实不存在的收录专栏/合集/字幕/水印/可见范围 |
+
+### 2.18 `xiaohongshu.card_pack`（小红书卡片）
+
+> 入口：`https://creator.xiaohongshu.com`｜统计：总 5｜✅ 0｜❌ 0｜⚠️ 0｜🚫 5｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `cards` | 9:16 卡片组（cards/ + cards-xhs.json） | 仅备料打包 | 本地备料目录 | `assets.cards / cards_manifest` | 🚫 | — | policy | 红线#5 永久禁自动化；仅备料交人工 |
+| `title` | 标题 | 仅备料 | 本地备料 | `fields.title` | 🚫 | — | policy | 红线#5 |
+| `body` | 正文 | 仅备料 | 本地备料 | `fields.body_file` | 🚫 | — | policy | 红线#5 |
+| `tags` | 话题 | 仅备料 | 本地备料 | `fields.tags` | 🚫 | — | policy | 红线#5 |
+| `publish_btn` | 发布入口 | action button | 创作者中心 | — | 🚫 | — | policy | 红线#1 & #5 |
+
+### 2.19 `xiaohongshu.note`（小红书）
+
+> 入口：`https://creator.xiaohongshu.com/publish/publish?target=image`｜统计：总 11｜✅ 0｜❌ 0｜⚠️ 0｜🚫 11｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `images` | 图片上传（≤18张） | 网页上传（仅备料） | 创作者中心（未探活） | `assets.images` | 🚫 | — | policy | 红线#5 永久禁自动化；仅 manual-handoff 备料 |
+| `title` | 标题（≤20字） | 文本（仅离线校验） | 创作者中心 | `fields.title` | 🚫 | — | policy | 红线#5 禁浏览器填单 |
+| `body` | 正文（≤1000字，禁含网址） | 文本（仅离线校验） | 创作者中心 | `fields.body_file` | 🚫 | — | policy | 红线#5 禁浏览器填单 |
+| `tags` | 话题（2~6个） | 标签（仅备料） | 创作者中心 | `fields.tags` | 🚫 | — | policy | 红线#5 |
+| `ai_label` | AI 生成内容标识 | 声明开关 | 创作者中心 | — | 🚫 | — | policy | 红线#5；人工必勾 |
+| `location` | 位置 | picker | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `collection` | 合集 | picker | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `mention` | @好友 | mention | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `schedule_at` | 定时发布 | switch/time | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `visibility_perms` | 可见范围 / 评论与下载权限 | radio/switch | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `publish_btn` | 发布笔记按钮 | action button | 创作者中心 | — | 🚫 | — | policy | 红线#1 & #5 双重禁止 |
+
+### 2.20 `xiaohongshu.video`（小红书）
+
+> 入口：`https://creator.xiaohongshu.com/publish/publish?target=video`｜统计：总 11｜✅ 0｜❌ 0｜⚠️ 0｜🚫 11｜❓ 0
+
+| ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| `video_upload` | 视频上传 | 网页上传（仅备料） | 创作者中心 | `assets.video` | 🚫 | — | policy | 红线#5 永久禁自动化 |
+| `cover` | 封面（3:4） | 网页上传（仅备料） | 创作者中心 | `assets.cover_3x4 / cover` | 🚫 | — | policy | 红线#5 |
+| `title` | 标题（≤20字） | 文本（仅离线校验） | 创作者中心 | `fields.title` | 🚫 | — | policy | 红线#5 |
+| `body` | 正文（≤1000字，禁含网址） | 文本（仅离线校验） | 创作者中心 | `fields.body_file` | 🚫 | — | policy | 红线#5 |
+| `tags` | 话题 | 标签（仅备料） | 创作者中心 | `fields.tags` | 🚫 | — | policy | 红线#5 |
+| `ai_label` | AI 生成内容标识 | 声明开关 | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `location_collection` | 位置 / 合集 | picker | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `mention` | @好友 | mention | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `schedule_at` | 定时发布 | switch/time | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `visibility_perms` | 可见范围 / 评论与下载权限 | radio/switch | 创作者中心 | — | 🚫 | — | policy | 红线#5 |
+| `publish_btn` | 发布视频按钮 | action button | 创作者中心 | — | 🚫 | — | policy | 红线#1 & #5 双重禁止 |
+
+---
+
+## 第 3 部分：自动汇总 Backlog 与新平台拓展候选
+
+### 3.1 `❌ 未支持` 与 `❓ 未全量探查` 清单（自动汇总）
+
+| Target ID | 控件 ID | 控件名称 | 状态 | 契约字段 | 验证轮次 | 备注 |
+|---|---|---|---|---|---|---|
+| `zhihu.article` | `conditional_settings_unprobed` | 发布设置二级项（带内容稿态 DOM） | ❓ | — | R17-B | R17-B 严守零输入红线，空稿态下专栏/话题/转载规范/评论权限/创作声明均 0 命中，待带内容稿环境补探精确选择器 |
+| `bilibili.article` | `anthology` | 选择文集 | ❌ | `fields.anthology` | R10 | R9/R10 已探明入口，业务字段未实现 |
+| `bilibili.article` | `topics` | 添加话题 | ❌ | `fields.topics` | R10 | R9/R10 已探明入口，业务字段未实现 |
+| `bilibili.video` | `card_config` | 更多设置·卡片配置（个性化卡片） | ❌ | — | R12 | R10/R12 探明按钮，二级弹窗未探 |
+| `bilibili.video` | `chapters` | 更多设置·章节管理（编辑章节） | ❌ | — | R12 | 4s 探针被平台 disabled（需 ≥60s 合成视频） |
+| `bilibili.video` | `dolby` | 更多设置·杜比音效 | ❌ | — | R12 | R12 实测仅只读扫描 |
+| `bilibili.video` | `fan_dynamic` | 更多设置·粉丝动态 | ❌ | `fields.fan_dynamic` | R12 | R10/R12 探明存在脏默认值，只读不写 |
+| `bilibili.video` | `hires` | 更多设置·Hi-Res 无损音质 | ❌ | — | R12 | R12 实测仅只读扫描 |
+| `bilibili.video` | `schedule_at` | 定时发布 | ❌ | `fields.schedule_at` | R10 | R10 已探明规则；驱动零实现 |
+| `bilibili.video` | `subtitles` | 更多设置·上传字幕 | ❌ | `fields.subtitles` | R12 | 仅 R10/R12 探明入口，二级弹窗未探 |
+| `douyin.article` | `ai_generated` | 自主声明（AI 声明） | ❌ | `fields.ai_generated` | R7 | R7 实测抖音长文页无 AI 声明入口，驱动探测后跳过交人工 |
+| `douyin.article` | `header_image` | 文章头图（有头图/无头图+上传） | ❌ | `fields.has_header_image / header_image` | R10 | 驱动固定关「无头图」，不支持显式配置上传头图 |
+| `douyin.article` | `topics` | 添加话题（0/5） | ❌ | `fields.topics` | R10 | R10 探明入口；未实现 |
+| `douyin.image` | `cover` | 封面设置（编辑图文封面） | ❌ | `fields.cover` | R10 | R10 探明入口；驱动未实现 |
+| `douyin.image` | `schedule_at` | 发布时间（定时发布） | ❌ | `fields.schedule_at` | R10 | WP0 封口禁直点；未做只读/写值 |
+| `douyin.video` | `schedule_at` | 定时发布（立即/定时） | ❌ | `fields.schedule_at` | R10 | R10 探明默认态；驱动未实现 |
+| `shipinhao.video` | `activity` | 活动（参与平台活动） | ❌ | `fields.activity` | R12 | R10/R12 探明；未实现 |
+| `shipinhao.video` | `link` | 链接（选择链接） | ❌ | `fields.link` | R11 | R11 仅做只读采样探测，写值待 W-REC |
+| `shipinhao.video` | `reprint_auth` | 转载设置（授权可转载/不可转载） | ❌ | — | R10 | R1/R10 探明；未实现 |
+| `shipinhao.video` | `schedule_at` | 定时发表（不定时/定时） | ❌ | `fields.schedule_at` | R12 | R10/R12 探明；未实现 |
+| `shipinhao.video` | `topics_mentions` | #话题 / @视频号 | ❌ | — | R12 | R10/R12 探明；未实现 |
+| `toutiao.article` | `collection` | 添加至合集 | ❌ | `fields.collection` | R17-B | R17-B 实探按钮 section.collection-wrapper button.collection-btn 及弹窗 div.byte-modal-wrapper（标题「添加合集」、空态「暂无合集可选择」、取消/确定）；当前账号无合集条目待补采 |
+| `toutiao.post` | `doc_import` | 文档导入 | ❌ | — | R12 | R10/R12 探明；未实现 |
+| `toutiao.post` | `emoji` | 表情 | ❌ | — | R12 | R10/R12 探明；低优先级 |
+| `toutiao.post` | `save_draft_btn` | 存草稿按钮 | ❌ | — | R12 | R12 探明；handoff 模式下不点击 |
+| `toutiao.video` | `collection` | 合集 | ❌ | `fields.collection` | R12 | R12 探明入口；业务字段未实现 |
+| `toutiao.video` | `expand_link` | 扩展链接 | ❌ | `fields.expand_link` | R12 | R12 探明入口；未实现 |
+| `toutiao.video` | `schedule_at` | 定时发布 | ❌ | — | R12 | R12 探明按钮；未实现只读校验 |
+| `toutiao.video` | `tags` | 话题（上限 11） | ❌ | `fields.tags` | R12 | R12 探明组件；联想选落未实现 |
+| `wechat.article` | `hot_highlight` | 展示热门划线 | ❌ | `fields.hot_highlight` | R10 | R10 探明，未实现 |
+| `wechat.article` | `love_icon` | 「推荐」图标样式（常规/严肃） | ❌ | — | R10 | R10 探明，未实现 |
+| `wechat.article` | `only_fans_comment` | 留言 3 档（仅关注/关注7天+） | ❌ | `fields.only_fans_comment` | R9 | 策略仅做「所有人」，其余两档未开放 |
+| `wechat.article` | `schedule_at` | 定时发表 | ❌ | — | R10 | 仅识别不点 |
+| `wechat.article` | `topics_w13` | # 话题标签 | ❌ | — | R1 | R1 登记，受 mp 登录失效未探 |
+| `wechat.newspic` | `extended_link` | 扩展链接 | ❌ | `fields.extended_link` | R10 | 未实现 |
+| `wechat.newspic` | `location` | 添加位置 | ❌ | `fields.location` | R10 | 未实现 |
+| `wechat.newspic` | `only_fans_comment` | 仅粉丝/7天+留言档 | ❌ | `fields.only_fans_comment` | R9 | 固定写 0（所有人），未开放切换 |
+| `wechat.newspic` | `reward_enabled` | 赞赏开关 | ❌ | `fields.reward_enabled` | R10 | 未实现 |
+| `weibo.article` | `ai_generated` | AI 声明（编辑器阶段已下线） | ❌ | `fields.ai_generated` | R17-B | O-1 定论：R17-B 全量关键词扫描确认编辑器与发布设置区已无任何声明入口（下一步页因红线#1 未探）；平台下线 |
+| `weibo.article` | `column` | 加入专栏 | ❌ | `fields.column` | R17-B | R17-B 补精确选择器与弹窗结构；业务字段未实现 |
+| `weibo.article` | `fans_only_read` | 仅粉丝阅读全文 | ❌ | — | R17-B | R17-B 补选择器（非认证限 1 篇/日；既有草稿 aria-checked=true）；未实现 |
+| `weibo.article` | `linked_weibo_text` | 同步微博导流文案 | ❌ | `fields.linked_weibo_text` | R10 | 未实现 |
+| `weibo.article` | `recommend_article` | 设置推荐文章 | ❌ | `fields.recommend_article` | R17-B | R17-B 补弹窗结构（开启按钮 + em.icon_rederrorB 空态）；未实现 |
+| `weibo.post` | `more_menu` | 更多菜单（8 项：直播/点评/地点/超话/新鲜事/问答/专栏/商品） | ❌ | `fields.super_topic` | R17-B | R17-B 实探 8 项精确文案；当前账号更多菜单内无「投票」项 |
+| `weibo.post` | `schedule_at` | 定时微博（VIP 门控） | ❌ | `fields.schedule_at` | R17-B | R17-B 确认存在 VIP 皇冠门控入口（普通账号不可用，未点击） |
+| `weibo.post` | `topics` | 话题 | ❌ | — | R17-B | 仅可随正文纯文本输入，无独立话题控件驱动 |
+| `weibo.video` | `collection` | 合集 | ❌ | `fields.collection` | R10 | R10 探明；未实现 |
+| `weibo.video` | `highlights` | 划重点（给视频添加重点） | ❌ | — | R10 | R10 探明；未实现 |
+| `weibo.video` | `subtitles` | 上传字幕 | ❌ | — | R10 | R10 探明；未实现 |
+| `weibo.video` | `visibility` | 可见范围（公开等） | ❌ | `fields.visibility` | R10 | R10 探明；未实现 |
+| `zhihu.article` | `column` | 专栏投稿（收录到专栏） | ❌ | `fields.column` | R17-B | R17-B 空稿态 0 命中（条件渲染）；业务字段未实现 |
+| `zhihu.article` | `comment_policy` | 评论权限 | ❌ | `fields.comment_policy` | R17-B | R17-B 空稿态 0 命中（条件渲染）；未实现 |
+| `zhihu.article` | `doc_import_input` | 文档导入与附件隐藏 file input | ❌ | — | R17-B | R17-B 核实完整 accept：.pdf,.md,.txt,.ppt,.pptx,.xlsx,.xls,.docx,.doc,.webp,.png,.jpg,.mobi,.epub,.csv,.azw3,.html,.htm；另外 2 个为正文插图与封面 |
+| `zhihu.article` | `reprint_policy` | 转载规范（禁止转载/允许规范转载） | ❌ | `fields.reprint_policy` | R17-B | R17-B 空稿态 0 命中（条件渲染）；未实现 |
+| `zhihu.article` | `schedule_at` | 定时发布（30m~48h 弹窗） | ❌ | `fields.schedule_at` | R17-B | R17-B 实探开关默认未勾 + 弹窗日期/时/分 + 取消 button.css-e7n7wj / 确认 button.css-14y7lrs（禁点）；可升只读校验 |
+| `zhihu.article` | `toolbar_23` | 工具条 23 按钮（排版/媒体/导入/草稿备份/创作助手） | ❌ | — | R17-B | R17-B 全量枚举：撤销/重做/清除格式/标题/加粗/斜体/列表/目录/引用/分割线/代码块/注释/图片/视频/表情/链接/公式/表格/附件/导入(MD/Doc+公众号链接)/更多/草稿备份/创作助手 |
+| `zhihu.article` | `topics` | 话题绑定 | ❌ | `fields.topics` | R17-B | R17-B 空稿态 0 命中（条件渲染）；未实现 |
+| `zhihu.pin` | `circle` | 同步到圈子 | ❌ | `fields.circle` | R17-B | R17-B 补搜索框 input[placeholder="查找更多圈子"]、仅圈子可见与列表项结构；业务字段未实现 |
+| `zhihu.pin` | `comment_policy` | 发布设置·评论权限（5 枚举） | ❌ | `fields.publish_settings` | R17-B | R17-B 清零缺口并全枚举：任何人都可以评论/仅显示我筛选后的评论/关注我3天及以上的人能评论/我关注的人能评论/不允许评论；选中含 svg.ZDI--Check24 |
+| `zhihu.pin` | `schedule_at` | 发布设置·定时发布（30m~48h 弹窗） | ❌ | — | R17-B | R17-B 全枚举（默认未勾；取消 button.css-e7n7wj / 确认 button.css-14y7lrs 禁点） |
+| `zhihu.pin` | `toolbar_emoji` | 工具栏·表情（63 个） | ❌ | — | R17-B | R17-B 枚举 63 个 img.css-9uy14h；低优未实现 |
+| `zhihu.pin` | `toolbar_hash` | 工具栏·话题（# 按钮） | ❌ | `fields.topics` | R17-B | R17-B 定位图标按钮；联想面板点击会向正文插入 #，受零输入红线未展开采集 |
+| `zhihu.pin` | `toolbar_video` | 工具栏·导入视频 Modal | ❌ | — | R17-B | R17-B 确认与视频页同款 VideoUploadButton-fileInput（需 >100KB） |
+| `zhihu.pin` | `toolbar_vote` | 工具栏·投票（PK / 投票 2-5 项） | ❌ | — | R17-B | R17-B 枚举 PK（2 选项）与投票（2-5 选项）；未实现 |
+| `zhihu.video` | `circle` | Item 1 · 同步到圈子 | ❌ | — | R17 | R17 实探含「选择圈子」「仅圈子可见」与动态推荐圈子列表；业务字段未实现 |
+| `zhihu.video` | `content_source` | Item 6 · 内容来源（4 类型 + 2 开关） | ❌ | — | R17 | R17 全枚举：官方网站/新闻报道/电视媒体/纸质媒体（含 35 省市配置）+ 自行拍摄/AI 生成双开关；未实现 |
+
+> 汇总：`❌` 未支持 **65** 项（活跃 16 自动 Target **65** 项 + 已探待建 **0** 项），`❓` 未全探 **1** 项。
+
+### 3.2 新平台拓展候选（不混入现有 Target 分母）
+
+| 候选平台 | 建议 Target ID | 目标内容形态 | 接入难度 | 批次 | 备注 |
+|---|---|---|---|---|---|
+| **掘金 (Juejin)** | `juejin.article` / `juejin.pin` | Markdown 长文 / 沸点 | 低 | 第 1 批（国内技术/图文） | 原生 Markdown 编辑器友好，国内开发者高频需求 |
+| **CSDN** | `csdn.article` | Markdown 长文 | 低-中 | 第 1 批（国内技术/图文） | 支持 MD 导入，分类/标签/原创声明结构清晰 |
+| **X (Twitter)** | `x.post` / `x.article` | 图文/视频贴、长文 | 中 | 第 2 批（国际通用分发） | 需注意海外登录态与风控，适合开源国际用户 |
+| **YouTube** | `youtube.video` / `youtube.short` | 横屏/竖屏视频 | 中（优先 API / Studio） | 第 2 批（国际通用分发） | YouTube Data API v3 可优先走官方 API 通道 |
+| **即刻** | `jike.post` | 短图文动态 | 低 | 社区共建 | 适合作为 publish-kit 社区 PR 示范平台 |
+| **少数派 (sspai)** | `sspai.article` | 技术与效率长文 | 低 | 社区共建 | Markdown 友好，适合社区共建 |
+| **博客园 / 思否** | `cnblogs.article` / `segmentfault.article` | 技术长文 | 低 | 社区共建 | 适合作为 publish-kit 社区 PR 示范平台 |
+| **Medium** | `medium.article` | 英文长文 | 中 | 第 2 批（国际通用分发） | 面向海外开源分发闭环 |
+| **LinkedIn** | `linkedin.post` | 职业动态 / 图文 | 中 | 第 2 批（国际通用分发） | 面向海外开源分发闭环 |

@@ -1,0 +1,281 @@
+{
+  "target": "shipinhao.video",
+  "platform": "shipinhao",
+  "format": "video",
+  "line": "video",
+  "content_type": "video",
+  "legacy_slot": "shipinhao",
+  "label": "视频号",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff",
+    "auto_publish"
+  ],
+  "script": "platforms/shipinhao.mjs",
+  "url": "https://channels.weixin.qq.com/platform/home",
+  "measured": 48,
+  "limits": {
+    "title_max": 16,
+    "forbid_url": false,
+    "forbid_contact": true
+  },
+  "assets": {
+    "video": {
+      "status": "required",
+      "type": "string",
+      "formats": [
+        "mp4",
+        "mov"
+      ]
+    },
+    "cover_3x4": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    },
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    }
+  },
+  "fields": {
+    "short_title": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 16,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": true
+    },
+    "title": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 16,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true
+    },
+    "collection": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "hide_location": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "original": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "link": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "页面「链接（选择链接）」新字段（R10 发现，覆盖矩阵与 R9 均无）。R11 安全为先：驱动只打开选择器只读回读（占位/选项样本），**不写值**；显式给值如实记 unverified（写值待 owner 裁定）。取代原 extended_link 占位。"
+    },
+    "activity": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "video_upload",
+      "label": "视频文件上传",
+      "type": "shadowDOM .ant-upload chooser",
+      "location": "发表动态页（wujie 微前端）",
+      "field": "assets.video",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收（≤8h ≤20GB）"
+    },
+    {
+      "id": "body",
+      "label": "视频描述",
+      "type": "shadowDOM contenteditable (≤1000字)",
+      "location": "主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R7/R11）"
+    },
+    {
+      "id": "short_title",
+      "label": "短标题（≤16字 + 符号白名单）",
+      "type": "input",
+      "location": "主区",
+      "field": "fields.short_title / title",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（超限硬拦防发表被拒）"
+    },
+    {
+      "id": "cover",
+      "label": "封面（3:4 个人主页 / 4:3 分享）",
+      "type": "弹窗上传+确认",
+      "location": "封面预览区",
+      "field": "assets.cover_3x4 / cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R7/R11）"
+    },
+    {
+      "id": "collection",
+      "label": "添加到合集（选择已有合集）",
+      "type": "picker",
+      "location": "设置区",
+      "field": "fields.collection",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R11 关 config 兜底；新建合集未覆盖）"
+    },
+    {
+      "id": "original",
+      "label": "声明原创（含协议确认弹窗）",
+      "type": "checkbox + dialog",
+      "location": "设置区（需视频 ≥5s）",
+      "field": "fields.original",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "已 live 验收（4s 探针被平台 disabled，需 ≥5s 视频）"
+    },
+    {
+      "id": "ai_generated",
+      "label": "视频标注（含 AI 生成内容）",
+      "type": ".mark-tag-select",
+      "location": "设置区",
+      "field": "fields.ai_generated",
+      "status": "supported",
+      "skip_unset": "❌ 常规模式 cfg.declareAi() 兜底（OP_STATELESS=1 已禁用）",
+      "verified_round": "R15",
+      "notes": "Wave 2E-4 live 验收通过：r15-05-shipinhao-ai-generated PASS 16/16 (52.1s, 登录已恢复)；short_title 为显式 source=target，derived_from_title 回退路径由单测覆盖"
+    },
+    {
+      "id": "hide_location",
+      "label": "位置（不显示位置 vs 真实位置）",
+      "type": "location picker",
+      "location": "设置区",
+      "field": "fields.hide_location",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "仅支持 hide_location=true 去默认位置；真实位置选点未支持"
+    },
+    {
+      "id": "link",
+      "label": "链接（选择链接）",
+      "type": "span.link-placeholder",
+      "location": "设置区",
+      "field": "fields.link",
+      "status": "unsupported",
+      "skip_unset": "✅ 未填不探测",
+      "verified_round": "R11",
+      "notes": "R11 仅做只读采样探测，写值待 W-REC"
+    },
+    {
+      "id": "activity",
+      "label": "活动（参与平台活动）",
+      "type": "search input",
+      "location": "设置区",
+      "field": "fields.activity",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R10/R12 探明；未实现"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时发表（不定时/定时）",
+      "type": "radio（与「保存草稿」互斥）",
+      "location": "设置区",
+      "field": "fields.schedule_at",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R10/R12 探明；未实现"
+    },
+    {
+      "id": "topics_mentions",
+      "label": "#话题 / @视频号",
+      "type": "button + chip",
+      "location": "描述区下方",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R10/R12 探明；未实现"
+    },
+    {
+      "id": "reprint_auth",
+      "label": "转载设置（授权可转载/不可转载）",
+      "type": "隐藏 dialog radio (auth-settings-dialog)",
+      "location": "设置区",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R1/R10 探明；未实现"
+    },
+    {
+      "id": "commerce_ext",
+      "label": "关联扩展（带货/小游戏/小程序等 7 项）",
+      "type": "search ×7",
+      "location": "扩展区",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "商业/带货类，策略排除"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发表 / 保存草稿按钮",
+      "type": "action button",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R11",
+      "notes": "红线#1 永不点击发表"
+    }
+  ]
+}

@@ -1,48 +1,62 @@
 {
   "name": "publish-kit",
-  "version": "0.1.0",
-  "description": "多平台图文/视频自动填单工具集 —— 只填到发布按钮前，绝不点击发布",
-  "main": "bin/publish.cjs",
+  "version": "2.0.0",
+  "description": "ESM multi-platform image/video/longform form-filling toolkit (single-file publish.json v2, 20 SSOT targets, stateless CLI, stops before Publish)",
+  "type": "module",
   "bin": {
-    "publish-kit": "bin/publish.cjs"
+    "publish-kit": "bin/publish-kit.mjs"
   },
   "scripts": {
-    "init": "node bin/init.cjs",
-    "doctor": "node bin/doctor.cjs",
-    "login": "node bin/login.cjs",
-    "publish-all": "node bin/publish-all.cjs",
-    "publish-manifest": "node bin/publish-manifest.cjs",
-    "channel-probe": "node bin/channel-probe.cjs",
-    "convert": "node bin/convert.cjs",
-    "selftest": "node selftest.cjs"
+    "test": "node tests/run-all.mjs",
+    "check:matrix": "node core/gen-capability-matrix.mjs --check",
+    "check:secrets": "node core/lib/secret-scanner.mjs --dir .",
+    "install-skill": "node bin/install-skill.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chenzhaoxuan0/publish-kit.git"
+  },
+  "homepage": "https://github.com/chenzhaoxuan0/publish-kit#readme",
+  "bugs": {
+    "url": "https://github.com/chenzhaoxuan0/publish-kit/issues"
   },
   "keywords": [
     "publish",
     "automation",
-    "patchright",
-    "cdp",
+    "ego-lite",
+    "esm",
+    "ai-agent",
+    "agent-skill",
     "douyin",
     "bilibili",
     "zhihu",
-    "weibo"
+    "weibo",
+    "wechat",
+    "toutiao",
+    "xiaohongshu",
+    "shipinhao",
+    "longform",
+    "content-distribution"
   ],
   "license": "MIT",
-  "type": "commonjs",
   "files": [
     "bin/",
+    "core/",
     "lib/",
     "platforms/",
+    "schemas/",
     "skills/",
     "docs/",
     "config.example.yaml",
     "AGENTS.md",
     "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
     "LICENSE",
     "NOTICE"
   ],
   "dependencies": {
-    "patchright": "^1.62.3",
-    "yaml": "^2.4.0"
+    "yaml": "^2.9.1"
   },
   "engines": {
     "node": ">=18"

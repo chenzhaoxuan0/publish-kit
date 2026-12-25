@@ -1,0 +1,250 @@
+{
+  "target": "zhihu.article",
+  "platform": "zhihu",
+  "format": "article",
+  "line": "longform",
+  "content_type": "longform",
+  "legacy_slot": "zhihu-article",
+  "label": "知乎专栏文章",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff",
+    "auto_publish"
+  ],
+  "script": "platforms/zhihu-article.mjs",
+  "url": "https://www.zhihu.com/creator",
+  "measured": 90,
+  "limits": {
+    "title_max": 100,
+    "body_min_bytes": 500,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ],
+      "aspect": "16:9",
+      "note": "横版 16:9（2026-12-22 用户裁定）。封面 file input accept=.jpeg,.jpg,.png（R10 实测，**不收 webp/gif**，与正文槽位两套格式）→ formats 收窄。webp 封面 op validate 直接 error（R11-N3）。"
+    },
+    "inline_images": {
+      "status": "optional",
+      "type": "string[]",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "bmp"
+      ],
+      "delivery": "native_upload",
+      "note": "按正文出现顺序一一对应。正文 input 收 gif/webp/bmp（R10 实测）。实测口径：GIF 保留动画；bmp 被平台转 jpg（validator warning）；宽 >1440 平台等比缩到 1440（validator warning）；高不缩。"
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 100,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "column": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "topics": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "reprint_policy": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "comment_policy": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "title",
+      "label": "标题",
+      "type": "textarea (≤100字)",
+      "location": "顶部",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "body",
+      "label": "正文（Draft.js 真实剪贴板粘贴）",
+      "type": "Draft.js 编辑器",
+      "location": "主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R7",
+      "notes": "已 live 验收（R7 36,878 字）"
+    },
+    {
+      "id": "inline_images",
+      "label": "正文插图（原生预传取址→整篇粘贴）",
+      "type": "input[type=file][accept*=\"image/webp\"][multiple]",
+      "location": "主区（含 GIF/WebP/PNG/JPG）",
+      "field": "assets.inline_images",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17-B",
+      "notes": "已 live 验收（R7 6/6 + R11 GIF 保留动画）；R17-B 核实完整 accept 列表"
+    },
+    {
+      "id": "cover",
+      "label": "封面（16:9 横版，仅 JPG/PNG）",
+      "type": "input.UploadPicture-input[accept=\".jpeg, .jpg, .png\"]",
+      "location": "内联「发布设置」区",
+      "field": "assets.cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17-B",
+      "notes": "已 live 验收（16:9 硬把关，拒 webp/gif）；R17-B 核实精确选择器"
+    },
+    {
+      "id": "ai_generated",
+      "label": "创作声明（AI 辅助创作）",
+      "type": "下拉选择器（空稿条件渲染）",
+      "location": "发布设置面板",
+      "field": "fields.ai_generated",
+      "status": "supported",
+      "skip_unset": "❌ 常规模式 cfg.declareAi() 兜底（OP_STATELESS=1 已禁用）",
+      "verified_round": "R7",
+      "notes": "R7 已 live 验收；R17-B 核实空稿态不渲染（需带内容稿态显现）"
+    },
+    {
+      "id": "toolbar_23",
+      "label": "工具条 23 按钮（排版/媒体/导入/草稿备份/创作助手）",
+      "type": "button.ToolbarButton[aria-label=\"…\"] ×23",
+      "location": "编辑器顶栏",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 全量枚举：撤销/重做/清除格式/标题/加粗/斜体/列表/目录/引用/分割线/代码块/注释/图片/视频/表情/链接/公式/表格/附件/导入(MD/Doc+公众号链接)/更多/草稿备份/创作助手"
+    },
+    {
+      "id": "doc_import_input",
+      "label": "文档导入与附件隐藏 file input",
+      "type": "input[type=file][accept*=\".pdf\"][multiple]",
+      "location": "页面级（共 3 个 file input）",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 核实完整 accept：.pdf,.md,.txt,.ppt,.pptx,.xlsx,.xls,.docx,.doc,.webp,.png,.jpg,.mobi,.epub,.csv,.azw3,.html,.htm；另外 2 个为正文插图与封面"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时发布（30m~48h 弹窗）",
+      "type": "label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper",
+      "location": "内联「发布设置」区",
+      "field": "fields.schedule_at",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 实探开关默认未勾 + 弹窗日期/时/分 + 取消 button.css-e7n7wj / 确认 button.css-14y7lrs（禁点）；可升只读校验"
+    },
+    {
+      "id": "column",
+      "label": "专栏投稿（收录到专栏）",
+      "type": "picker（空稿条件渲染）",
+      "location": "发布设置面板",
+      "field": "fields.column",
+      "status": "unsupported",
+      "skip_unset": "✅ 检测入口但不猜",
+      "verified_round": "R17-B",
+      "notes": "R17-B 空稿态 0 命中（条件渲染）；业务字段未实现"
+    },
+    {
+      "id": "topics",
+      "label": "话题绑定",
+      "type": "picker（空稿条件渲染）",
+      "location": "发布设置面板",
+      "field": "fields.topics",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 空稿态 0 命中（条件渲染）；未实现"
+    },
+    {
+      "id": "reprint_policy",
+      "label": "转载规范（禁止转载/允许规范转载）",
+      "type": "radio / select（空稿条件渲染）",
+      "location": "发布设置面板",
+      "field": "fields.reprint_policy",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 空稿态 0 命中（条件渲染）；未实现"
+    },
+    {
+      "id": "comment_policy",
+      "label": "评论权限",
+      "type": "radio / select（空稿条件渲染）",
+      "location": "发布设置面板",
+      "field": "fields.comment_policy",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 空稿态 0 命中（条件渲染）；未实现"
+    },
+    {
+      "id": "conditional_settings_unprobed",
+      "label": "发布设置二级项（带内容稿态 DOM）",
+      "type": "条件渲染插槽",
+      "location": "发布设置面板（div.css-h01sv1 / css-688dbc）",
+      "field": "",
+      "status": "unprobed",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 严守零输入红线，空稿态下专栏/话题/转载规范/评论权限/创作声明均 0 命中，待带内容稿环境补探精确选择器"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布按钮",
+      "type": "button.css-d0uhtl",
+      "location": "底栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "红线#1 永不点击发布"
+    }
+  ]
+}

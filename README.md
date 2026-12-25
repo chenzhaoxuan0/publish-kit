@@ -1,124 +1,94 @@
 # publish-kit
 
-多平台图文 / 视频 / 长文**自动填单**工具集。填完停在「发布」按钮前，**发布由你本人点击**。
+[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
+[![Targets](https://img.shields.io/badge/targets-17%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
+[![CI](https://github.com/chenzhaoxuan0/publish-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/chenzhaoxuan0/publish-kit/actions/workflows/ci.yml)
 
-支持 **15 条自动通道**（+ 1 条纯人工通道小红书）：
+**Local-First、Stateless、Agent-Native** 的纯 ESM 多平台图文 / 视频 / 长文自动填单工具集。  
+用**单份 `publish.json` v2** 把标题、内联正文（或文件）、图集、视频与封面自动填进各平台创作页，**统一停在「发布」按钮前交由你本人点击**（绝不自动发布、不托管 Cookie、无 `config.yaml` 即可直跑）。
 
-| 线 | 平台 | 脚本 |
+---
+
+## 为什么做 publish-kit v2.0.0
+
+| 维度 | v1 (CJS + YAML 清单) | **v2.0.0 (ESM + 单文件 `publish.json` v2)** |
 |---|---|---|
-| **视频 (5)** | 抖音 / B站 / 知乎 / 微博 / 视频号 | `douyin.cjs --kind video` · `bilibili.cjs` · `zhihu.cjs` · `weibo.cjs` · `shipinhao.cjs` |
-| **图文 (4)** | 抖音 / 微博 / 知乎想法 / 公众号贴图 | `douyin.cjs --kind image` · `weibo-image.cjs` · `zhihu-pin.cjs` · `wechat.cjs`（API） |
-| **长文 (6)** | 公众号 / 知乎 / 微博 / 今日头条 / B站专栏 / 抖音文章 | `wechat-article.cjs`（API ≤2万字） / `wechat-article-browser.cjs`（>2万字自动降级） · `zhihu-article.cjs` · `weibo-article.cjs` · `toutiao-article.cjs` · `bilibili-opus.cjs` · `douyin-article.cjs` |
-| **人工 (1)** | 小红书 | 清单声明 `via: manual`（零自动化、零 HTTP） |
+| **输入形态** | `manifest.yaml` + 多文件 + 必填 `config.yaml` | **单份 `publish.json` v2**（`assets.json` 可选、支持内联 `fields.body`、`--stateless` 默认开） |
+| **目标覆盖** | 15 自动 + 1 人工 | **20 SSOT 目标（17 自动 + 3 小红书人工）**，嵌入机器可读 `page_controls` |
+| **依赖体积** | 含 `patchright` 重依赖 | **仅 `yaml` 一个运行时依赖**（纯 ESM，零浏览器下载） |
+| **安全基座** | 基础校验 | **`clickVerified` 坐标校验 + `slot-report` 逐字段回读 + 自安全硬脱敏扫描门禁** |
+| **隐私隔离** | 配置与缓存位于仓库内 | **`defaultUserDataDir()` 外部隔离**（Windows `%LOCALAPPDATA%\publish-kit` / POSIX `~/.config/publish-kit`） |
 
 ---
 
-## 🚦 第一步永远是 init —— 不初始化，任何脚本都跑不起来
+## 20 SSOT Targets（17 自动 + 3 小红书人工）
 
-**没有 `config.yaml` 时，所有平台脚本会立刻报错退出。** 这是刻意设计的：
-脚本需要知道你的运行通道（`playwright` / `ego`）、CDP 地址或空间前缀、内容领域、各平台分区，这些无法猜。
+完整控件与覆盖率表见自动生成的 [`docs/capability-matrix.md`](docs/capability-matrix.md)（由 `npm run check:matrix` 守卫零漂移）。
+
+- **视频（6 自动）**：`douyin.video` · `bilibili.video` · `zhihu.video` · `weibo.video` · `toutiao.video` · `shipinhao.video`
+- **图文（5 自动）**：`douyin.image` · `weibo.post` · `zhihu.pin` · `toutiao.post` · `wechat.newspic`（官方草稿箱 API）
+- **长文（6 自动）**：`wechat.article`（API ≤2 万字 / 超限转网页） · `zhihu.article` · `weibo.article` · `toutiao.article` · `bilibili.article` · `douyin.article`
+- **人工（3 仅备料）**：`xiaohongshu.note` · `xiaohongshu.card_pack` · `xiaohongshu.video`（**零自动化、零 HTTP 请求**）
+
+---
+
+## 3 分钟快速开始
 
 ```bash
-npm install
-node bin/init.cjs                  # 生成 config.yaml（已进 .gitignore）
-node bin/doctor.cjs --json         # 体检：浏览器 / 双通道探针 / 登录态
-node bin/login.cjs 抖音 B站        # 打开要登录的平台，扫码
-node bin/doctor.cjs --no-launch --json
+git clone https://github.com/chenzhaoxuan0/publish-kit.git
+cd publish-kit
+npm ci
+
+# 1. 查看 20 个 SSOT 目标与环境状态（无需 config.yaml）
+node bin/publish-kit.mjs schema list
+node bin/publish-kit.mjs doctor --json
+
+# 2. 校验与无状态预演单文件 publish.json v2
+node bin/publish-kit.mjs validate docs/publish.example.json --json
+node bin/publish-kit.mjs submit docs/publish.example.json --dry-run --json
+
+# 3. 离线测试 + 能力矩阵漂移检查 + 脱敏扫描门禁
+npm test
+npm run check:matrix
+npm run check:secrets
 ```
 
-> **给 AI agent 用这个包的话**：请读 [`AGENTS.md`](AGENTS.md) 或安装 [`skills/publish-kit/SKILL.md`](skills/publish-kit/SKILL.md)。
-> 所有控制面 CLI（`doctor` / `login` / `init` / `channel-probe` / `publish-all` / `publish-manifest` / `convert`）
-> 均支持 `--json` 并返回语义化 `exitCode`（`0/2/10/11/12/20/30`）与 `nextAction`。
+### 配合 AI Agent 使用
 
----
-
-## 🤖 Agent skill
-
-仓库内置可直接安装的 skill（含 `--json` 单轮契约、7 条红线、15 通道速查与实测坑位）：
-
-```
-skills/publish-kit/
-├── SKILL.md                      单轮 --json 契约 + 红线 + 15 通道速查
-├── INSTALL.md                    安装说明
-└── references/
-    ├── commands.md               完整命令面（CLI/参数/退出码/硬限制）
-    └── troubleshooting.md        排障详表与实测 DOM 坑位
-```
-
-装法（详见 `skills/publish-kit/INSTALL.md`）：
+仓库内置 [`skills/publish-kit/SKILL.md`](skills/publish-kit/SKILL.md)，支持一键安装：
 
 ```bash
-git clone https://github.com/chenzhaoxuan0/publish-kit.git && cd publish-kit && npm install
-cp -r skills/publish-kit ~/.agents/skills/    # 或 ~/.claude/skills/
+node bin/publish-kit.mjs install-skill                  # ~/.agents/skills/publish-kit
+node bin/publish-kit.mjs install-skill --target claude  # ~/.claude/skills/publish-kit
+node bin/publish-kit.mjs install-skill --target all
 ```
 
----
-
-## ⚠️ 先读这一段：这是个参考实现，不是开箱即用的库
-
-1. **平台选择器是中文字符串**：各平台改版会导致填单失败，需要改选择器；项目的价值在于把踩过的坑和判据都沉淀在脚本注释和 `lib/` 中。
-2. **为「中文界面 + 单账号」场景设计**：英文界面跑不通。
-3. **浏览器自动化存在平台风控风险**：请自行确认目标平台服务条款并承担相应后果。
+安装说明见 [`skills/publish-kit/INSTALL.md`](skills/publish-kit/INSTALL.md)，Agent 完整规范见 [`AGENTS.md`](AGENTS.md)。
 
 ---
 
-## 核心设计契约
+## 核心安全红线
 
-### 1. 绝不点击「发布」
-所有浏览器脚本停在发布按钮前（`ego` 通道末步 `--handoff 1` 交还用户）；公众号 API 与网页通道均只推/存草稿箱。
-
-### 2. 留空 ≠ 猜一个默认值
-所有业务字段（分区 / 分类 / 合集 / 领域 / 配乐）未配置即跳过并告警，把选择权交回用户。
-
-### 3. 非阻塞部分发布（Unbound-Gate）
-默认 `--strict` 关闭：单个槽位物料缺失、台账已触达（`resumeSkipped`）或配额超限（`quotaSkipped`）时仅隔离该槽位，其余就绪槽位照常发布（`partial: true`、`failedSlots`）；可选封面与长文 `mediaDir` 缺失仅 WARN 并清空；支持 `bodyFallback` 兜底。需要全有或全无拦截时传 `--strict`。
-
-### 4. 防重复与日配额守卫
-- **5 态 `ALREADY_TOUCHED`**（`lib/ledger.cjs`）：`manual-handoff` / `filled` / `published` / `scheduled` / `sent_unconfirmed` 均拦截重填；其中 `sent_unconfirmed` 即使传 `--allow-repeat` 也绝不重试；支持 `--resume` 断点续跑。
-- **单账号日配额**（`lib/quota-guard.cjs`）：可选按 `Asia/Shanghai` 日统计拦截，超限时可用 `--override-quota` 放行。
+1. **绝不点击「发布 / 提交 / 群发 / 定时确认」**：浏览器停在发布按钮前交人点；公众号只推草稿箱。
+2. **绝不自动登录 / 过验证码 / 2FA**：登录失效立即回报 `LOGIN_REQUIRED`。
+3. **未填字段严格跳过（skip-unset）**：无状态模式下禁用隐式 `ai_generated` / `hide_location` 默认勾选。
+4. **小红书永久零自动化且零 HTTP**：仅 `manual-handoff` 备料。
+5. **脱敏硬门禁**：`npm run check:secrets` 拦截 PII、凭据、公网 IPv4、本机用户路径与内部目录引用。
 
 ---
 
-## 能力层与新特性
+## 目录结构
 
-| 模块 | 做什么 |
-|---|---|
-| `lib/publish-all.cjs` + `bin/publish-manifest.cjs` | **3 泳道调度**：`apiLanes`（公众号并行不占浏览器）+ `browserLanes`（**默认并发 6**，`KIT_BROWSER_CONCURRENCY` 可覆盖，同平台串行）+ `exclusiveLanes`（单独串行）；长任务优先 |
-| `lib/driver.cjs` + `lib/drivers/ego.cjs` + `lib/ego-direct.cjs` | **双驱动**：`playwright`（CDP Chrome）与 `ego`（Node 直调 `ego-browser.exe`，`globalThis.__KIT_ARGS__` 注入，无 PowerShell 冷启动 + Windows 自动窗口恢复） |
-| `lib/exit-codes.cjs` + `lib/result-file.cjs` + `bin/channel-probe.cjs` | `--json` 语义退出码（`0/2/10/11/12/20/30`）+ 原子结果文件（`KIT_RESULT:`）+ 实时通道探针（`nav`/`eval`/`shot`） |
-| `lib/md-to-wechat-html.cjs` + `lib/md-to-zhihu-html.cjs` + `bin/convert.cjs` | Markdown → 公众号内联 HTML / 知乎通用语义 HTML（含逐字完整性校验、`--allow-overflow`、参考文献 URL 剥离） |
-| `lib/longform-channel.cjs` + `lib/picgo-upload.cjs` | 公众号长文 >20,000 字或 `errcode 45166` 自动降级网页粘贴；PicGo 图床上传（SHA-1 内容寻址缓存） |
-| `lib/preflight.cjs` + `lib/guard.cjs` + `lib/text.cjs` | 起浏览器前图集连续性/图片文件头/`bodyMaxBytes: 2200` 体检、页面交割/物料守卫 |
-| `lib/platform-urls.cjs` | 15 通道链接域名闸 + 小红书（`xiaohongshu.com` / `xhslink.com` / `xhs.cn`）零 HTTP 核验 |
-| `lib/wait.cjs` / `lib/log.cjs` / `lib/shot.cjs` / `lib/diagnose.cjs` | 页面关闭快退 `waitFor`、`chunk` 可配 `fillLongText`、6s 降级截图、增量耗时倒序日志、6 级失败诊断 |
-| `lib/zhihu-upload-gate.cjs` + `lib/bigfile-upload.cjs` | 知乎双判据传图门禁、>48MB 视频 CDP 原生直传 |
-
----
-
-## 常用命令
-
-```bash
-# 统一入口（bin/publish.cjs）
-npx publish-kit doctor --no-launch --json
-npx publish-kit channel-probe --json
-npx publish-kit convert wechat --in post.md --out post-wx.html --title "标题" --json
-
-# 清单模式（推荐，支持图文/视频/长文）
-node bin/publish-manifest.cjs docs/manifest.example.yaml --check-only --json
-node bin/publish-manifest.cjs docs/manifest.example.yaml --dry-run --json
-node bin/publish-manifest.cjs docs/manifest.example.yaml --resume --json
-
-# 同物料并行
-node bin/publish-all.cjs --platforms douyin,weibo,zhihu --kind image \
-  --media ./cards --count 8 --title "标题" --body-file body.txt --json
-
-# 离线自检（228 项，不连浏览器、不写 ./logs）
-node selftest.cjs
-```
-
-完整长文 + 图文 + 视频清单模板见 [`docs/manifest.example.yaml`](docs/manifest.example.yaml)；演进矩阵见 [`docs/capability-matrix.md`](docs/capability-matrix.md)；配置文件模板见 [`config.example.yaml`](config.example.yaml)（含 `picgo`、`ledger`、`quota`、`runtime.driver`）。
-
----
+- `bin/`：`publish-kit.mjs` CLI、`install-skill.mjs`、Windows PowerShell 辅助脚本
+- `core/` 与 `core/lib/`：编排、校验、编译、能力矩阵生成与脱敏扫描器（`secret-scanner.mjs`）
+- `lib/`：运行时底座、`config.mjs`、`click.mjs`、`form-controls.mjs`、`slot-report.mjs`、`wechat-api.mjs` 等
+- `platforms/`：18 个 ESM 平台驱动
+- `schemas/`：`publish.v1/v2.schema.json`、`assets.v1.schema.json`、`planned-targets.json` 与 20 份 `schemas/targets/*.json`
+- `docs/`：`capability-matrix.md`、`publish.example.json`
+- `skills/publish-kit/`：Agent Skill 文档
+- `tests/`：跨平台 Node 18/20/22 离线测试套件
 
 ## License
 

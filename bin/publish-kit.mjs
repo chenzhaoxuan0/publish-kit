@@ -1,0 +1,241 @@
+#!/usr/bin/env node
+// bin/publish-kit.mjs — Standalone publish-kit v2.0.0 ESM CLI
+//
+// Commands:
+//   validate <publish.json|dir> [--targets a,b] [--stateless] [--json]
+//   submit   <publish.json|dir> [--targets a,b] [--mode review|draft|auto] [--dry-run] [--check-only] [--no-stateless] [--json]
+//   schema   list [--json]
+//   schema   show <target_id> [--json]
+//   matrix   [--check] [--json]
+//   doctor   [--json]
+//   install-skill [--target agents|claude|codex|all] [--dir <path>] [--dry-run] [--json]
+//   --version | -v [--json]
+//   --help    | -h
+//
+// Defaults:
+//   `submit` enables `--stateless` by default (zero config.yaml required, zero ledger writes,
+//   no implicit AI declaration fallback). Pass `--no-stateless` only for managed mode.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { validateBundle } from '../core/lib/bundle-validator.mjs';
+import { submitBundle } from '../core/lib/publish-engine.mjs';
+import { listTargets, getTargetSpec } from '../core/lib/schema-loader.mjs';
+import { defaultUserDataDir, paths as cfgPaths } from '../lib/config.mjs';
+import { runInstallSkill } from './install-skill.mjs';
+
+const BIN_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(BIN_DIR, '..');
+const PKG = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+
+const HELP = `publish-kit v${PKG.version} — Single-file publish.json v2 multi-platform form-filler (stops before Publish)
+
+Usage:
+  publish-kit <command> [options]
+
+Commands:
+  validate <path>      Validate publish.json v2 (or directory containing publish.json)
+  submit <path>        Submit publish.json (--stateless default ON; stops before Publish)
+  schema list          List all 20 SSOT target schemas (17 auto + 3 manual)
+  schema show <id>     Print full JSON schema for a target id
+  matrix [--check]     Generate or drift-check docs/capability-matrix.md
+  doctor               Check Node version, schemas, user data dir, and optional ego runtime
+  install-skill        Install bundled Agent Skill into local skills directory
+
+Global options:
+  --json               Print structured JSON output
+  -v, --version        Show version
+  -h, --help           Show this help`;
+
+function parseFlags(argv) {
+  const pos = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-h' || a === '--help') {
+      flags.help = true;
+    } else if (a === '-v' || a === '--version') {
+      flags.version = true;
+    } else if (a === '--json' || a === '--dry-run' || a === '--check-only' || a === '--check' || a === '--stateless' || a === '--no-stateless') {
+      flags[a.slice(2)] = true;
+    } else if (a === '--targets' || a === '--mode') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) return { error: `Missing value for ${a}` };
+      flags[a.slice(2)] = v;
+    } else if (a.startsWith('--')) {
+      return { error: `Unknown flag: ${a}` };
+    } else {
+      pos.push(a);
+    }
+  }
+  return { pos, flags };
+}
+
+function out(jsonMode, payload, text) {
+  if (jsonMode) console.log(JSON.stringify(payload));
+  else console.log(text);
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (!argv.length || argv[0] === '-h' || argv[0] === '--help') {
+    console.log(HELP);
+    process.exit(0);
+  }
+  if (argv[0] === '-v' || argv[0] === '--version' || argv[0] === 'version') {
+    const jsonMode = argv.includes('--json');
+    out(jsonMode, { ok: true, name: PKG.name, version: PKG.version }, `${PKG.name} v${PKG.version}`);
+    process.exit(0);
+  }
+
+  const cmd = argv[0];
+  const rest = argv.slice(1);
+
+  if (cmd === 'install-skill') {
+    process.exit(runInstallSkill(rest));
+  }
+
+  if (cmd === 'matrix') {
+    const { flags, error } = parseFlags(rest);
+    if (error) {
+      out(rest.includes('--json'), { ok: false, exitCode: 2, error }, `ERROR: ${error}`);
+      process.exit(2);
+    }
+    const genScript = path.join(ROOT_DIR, 'core', 'gen-capability-matrix.mjs');
+    const args = flags.check ? [genScript, '--check'] : [genScript];
+    const r = spawnSync(process.execPath, args, { cwd: ROOT_DIR, encoding: 'utf8', windowsHide: true });
+    const msg = (r.stdout || r.stderr || '').trim();
+    out(Boolean(flags.json), { ok: r.status === 0, exitCode: r.status ?? 1, output: msg }, msg);
+    process.exit(r.status ?? 1);
+  }
+
+  if (cmd === 'doctor') {
+    const { flags, error } = parseFlags(rest);
+    if (error) {
+      out(rest.includes('--json'), { ok: false, exitCode: 2, error }, `ERROR: ${error}`);
+      process.exit(2);
+    }
+    const targets = listTargets();
+    const userDir = defaultUserDataDir();
+    const cfgPath = cfgPaths.CONFIG_PATH;
+    const report = {
+      ok: true,
+      name: PKG.name,
+      version: PKG.version,
+      node: process.version,
+      platform: process.platform,
+      targetCount: targets.length,
+      autoTargetCount: targets.filter((t) => t.automation === 'auto').length,
+      manualTargetCount: targets.filter((t) => t.automation !== 'auto').length,
+      userDataDir: userDir,
+      configPath: cfgPath,
+      configPresent: fs.existsSync(cfgPath),
+      statelessReady: true,
+    };
+    const text =
+      `publish-kit v${PKG.version} doctor\n` +
+      `  Node: ${report.node} (${report.platform})\n` +
+      `  Targets: ${report.targetCount} (${report.autoTargetCount} auto, ${report.manualTargetCount} manual)\n` +
+      `  UserDataDir: ${report.userDataDir}\n` +
+      `  Config: ${report.configPresent ? 'present' : 'absent (OK in --stateless default)'}`;
+    out(Boolean(flags.json), report, text);
+    process.exit(0);
+  }
+
+  if (cmd === 'schema') {
+    const { pos, flags, error } = parseFlags(rest);
+    if (error) {
+      out(rest.includes('--json'), { ok: false, exitCode: 2, error }, `ERROR: ${error}`);
+      process.exit(2);
+    }
+    const sub = pos[0] || 'list';
+    if (sub === 'list') {
+      const targets = listTargets();
+      const summary = targets.map((item) => {
+        const t = getTargetSpec(item.target) || item;
+        return {
+          target: t.target,
+          platform: t.platform,
+          format: t.format,
+          automation: t.automation,
+          script: t.script || null,
+          controls: Array.isArray(t.page_controls) ? t.page_controls.length : 0,
+        };
+      });
+      const text = summary.map((s) => `${s.target.padEnd(24)} ${s.automation.padEnd(8)} ${s.script || '(manual)'}`).join('\n');
+      out(Boolean(flags.json), { ok: true, count: summary.length, targets: summary }, text);
+      process.exit(0);
+    }
+    if (sub === 'show' || sub === 'get') {
+      const id = pos[1];
+      if (!id) {
+        out(Boolean(flags.json), { ok: false, exitCode: 2, error: 'Missing target id' }, 'ERROR: Usage: publish-kit schema show <target_id>');
+        process.exit(2);
+      }
+      const spec = getTargetSpec(id);
+      if (!spec) {
+        out(Boolean(flags.json), { ok: false, exitCode: 2, error: `Unknown target: ${id}` }, `ERROR: Unknown target: ${id}`);
+        process.exit(2);
+      }
+      console.log(JSON.stringify(spec, null, 2));
+      process.exit(0);
+    }
+    out(Boolean(flags.json), { ok: false, exitCode: 2, error: `Unknown schema subcommand: ${sub}` }, `ERROR: Unknown schema subcommand: ${sub}`);
+    process.exit(2);
+  }
+
+  if (cmd === 'validate') {
+    const { pos, flags, error } = parseFlags(rest);
+    if (error || !pos[0]) {
+      const msg = error || 'Missing publish.json path';
+      out(rest.includes('--json'), { ok: false, exitCode: 2, error: msg }, `ERROR: ${msg}`);
+      process.exit(2);
+    }
+    const targetsFilter = flags.targets ? String(flags.targets).split(',').map((s) => s.trim()).filter(Boolean) : null;
+    const stateless = !flags['no-stateless'];
+    const res = validateBundle(path.resolve(pos[0]), { targetsFilter, stateless });
+    const exitCode = res.ok ? 0 : 11;
+    out(
+      Boolean(flags.json),
+      { ...res, exitCode },
+      res.ok ? `VALIDATE_OK (${pos[0]})` : `VALIDATE_FAILED (${res.issues?.length || 0} issue(s))`
+    );
+    process.exit(exitCode);
+  }
+
+  if (cmd === 'submit') {
+    const { pos, flags, error } = parseFlags(rest);
+    if (error || !pos[0]) {
+      const msg = error || 'Missing publish.json path';
+      out(rest.includes('--json'), { ok: false, exitCode: 2, error: msg }, `ERROR: ${msg}`);
+      process.exit(2);
+    }
+    const targets = flags.targets ? String(flags.targets).split(',').map((s) => s.trim()).filter(Boolean) : null;
+    const stateless = !flags['no-stateless'];
+    const res = await submitBundle({
+      bundlePath: path.resolve(pos[0]),
+      targets,
+      mode: flags.mode || 'review',
+      dryRun: Boolean(flags['dry-run']),
+      checkOnly: Boolean(flags['check-only']),
+      stateless,
+    });
+    const exitCode = res.exit_code ?? (res.ok ? 0 : 11);
+    out(
+      Boolean(flags.json),
+      { ...res, exitCode },
+      `${res.code || (res.ok ? 'OK' : 'FAILED')} (${pos[0]})`
+    );
+    process.exit(exitCode);
+  }
+
+  out(argv.includes('--json'), { ok: false, exitCode: 2, error: `Unknown command: ${cmd}` }, `ERROR: Unknown command: ${cmd}\n\n${HELP}`);
+  process.exit(2);
+}
+
+main().catch((err) => {
+  console.error(err?.stack || String(err));
+  process.exit(1);
+});

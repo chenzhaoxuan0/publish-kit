@@ -1,0 +1,269 @@
+{
+  "target": "zhihu.video",
+  "platform": "zhihu",
+  "format": "video",
+  "line": "video",
+  "content_type": "video",
+  "legacy_slot": "zhihu-video",
+  "label": "知乎",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff",
+    "auto_publish"
+  ],
+  "script": "platforms/zhihu-video.mjs",
+  "url": "https://www.zhihu.com/upload-video",
+  "measured": 104,
+  "limits": {
+    "forbid_url": false,
+    "forbid_contact": false,
+    "video_min_bytes": 102400
+  },
+  "assets": {
+    "video": {
+      "status": "required",
+      "type": "string",
+      "formats": [
+        "mp4",
+        "mov"
+      ],
+      "min_bytes": 102400,
+      "note": "R17 实证硬门槛：视频必须大于 100KB（102400 bytes），否则前端前置校验拦截并弹 3s Notification Toast。"
+    },
+    "cover_3x4": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ],
+      "aspect": "16:9",
+      "note": "R17C-D1 实证：知乎视频封面弹窗 .VideoCoverEditor-Modal 拒绝竖版（如 3:4）封面（永不挂载 ReactCrop/确认选择，仅剩关闭 ✕），必须横版 16:9（建议 1280×720）。"
+    },
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ],
+      "aspect": "16:9",
+      "note": "R17C-D1 实证：知乎视频封面弹窗 .VideoCoverEditor-Modal 拒绝竖版（如 3:4）封面（永不挂载 ReactCrop/确认选择，仅剩关闭 ✕），必须横版 16:9（建议 1280×720）。"
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true
+    },
+    "tags": {
+      "status": "optional",
+      "type": "string[]",
+      "readback": true
+    },
+    "field": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "content_declaration": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "none",
+        "ai",
+        "fiction",
+        "marketing",
+        "reprint",
+        "personal_view"
+      ],
+      "readback": true,
+      "note": "R17 Item 2 视频标记 6 枚举全支持（.VideoUploadForm-videoTypeModalOption）：内容无需标注 / 含 AI 生成内容 / 含虚构演绎内容 / 内容含营销信息 / 内容为转载 / 个人观点仅供参考。"
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "向后兼容：未提供 content_declaration 时，true 等价于 ai，false 等价于跳过/none。"
+    },
+    "original": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "R17 Item 3 原创视频 checkbox（.VideoUploadForm-typeContainer input[type=checkbox]），平台默认 checked=true；严格 skip-unset。"
+    },
+    "comment_policy": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "all",
+        "filtered",
+        "followers_3d",
+        "following",
+        "none"
+      ],
+      "readback": true,
+      "note": "R17 Item 1 评论权限 5 枚举全支持（.CommentSetting .css-1cm0pv2 → .CommentSetting-submenuBox）。"
+    },
+    "schedule_at": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "R17 Item 5 定时发布只读校验弹窗（验证 .ScheduledPublishModal-timePicker 存在后点「取消」，绝不点「确认」）。"
+    },
+    "column": {
+      "status": "unsupported",
+      "reason": "R17 verified: zhihu.video upload form has no column selector control"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "video_upload",
+      "label": "视频文件上传（硬门槛 ≥100KB ≤20GB ≤4h）",
+      "type": "input.VideoUploadButton-fileInput[multiple] (setInputFiles 优先 / filechooser 兜底)",
+      "location": "入口页（.VideoUploadHint）",
+      "field": "assets.video",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "Wave 2B",
+      "notes": "R17 实证通道可用（需 ≥100KB）；Wave 2B 已补 min_bytes=102400 前置校验、setInputFiles 优先通道及 0-6s Notification Toast 早退"
+    },
+    {
+      "id": "cover",
+      "label": "Item 0 · 封面（VideoCoverEditor 弹窗，横版 16:9）",
+      "type": "img.VideoUploadForm-image + .VideoCoverEditor-Modal（选择封面帧/本地上传）",
+      "location": "上传后表单 Item 0",
+      "field": "assets.cover_3x4 / cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17E",
+      "notes": "Wave 2E-7 live 验收通过（r17-03 19/19 PASS，32.9s，0 hard/0 soft，--group r17 6/6；16:9 封面 thumb_updated → zhimg CDN）；仅横版 16:9（如 1280×720）正常挂载 ReactCrop/重新上传/确认选择（Button--primary），关闭延迟 >1.5s（驱动等待 >=6.5s）；竖版 3:4 卡死弹窗仅剩 ✕，已加 aspect=16:9 校验与 >=8s fail-fast cover_ratio_unsupported_by_modal"
+    },
+    {
+      "id": "title",
+      "label": "Item 1 · 标题",
+      "type": "textarea[placeholder=\"标题\"][name=\"title\"]",
+      "location": "上传后表单 Item 1",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17",
+      "notes": "R17 实探默认取去扩展名原文件名（草稿恢复需先清空重填）；驱动支持回读复核"
+    },
+    {
+      "id": "body",
+      "label": "Item 1 · 介绍正文（Draft.js）",
+      "type": "div.public-DraftEditor-content[contenteditable=\"true\"]",
+      "location": "上传后表单 Item 1",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R17",
+      "notes": "R17 实探含话题/表情/投票图标与隐藏图片 input；主体 insertText + 话题精确匹配"
+    },
+    {
+      "id": "comment_policy",
+      "label": "Item 1 · 评论权限（5 枚举）",
+      "type": ".CommentSetting .css-1cm0pv2 → .CommentSetting-submenuBox",
+      "location": "上传后表单 Item 1",
+      "field": "fields.comment_policy",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17E",
+      "notes": "Wave 2E-7 live 验收通过（r17-03 19/19 PASS，32.9s；弹层脱离后开菜单，filtered 回读一致）；全 5 枚举（all/filtered/followers_3d/following/none）"
+    },
+    {
+      "id": "circle",
+      "label": "Item 1 · 同步到圈子",
+      "type": ".RingSetting → .RingSetting-submenuBox",
+      "location": "上传后表单 Item 1",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17",
+      "notes": "R17 实探含「选择圈子」「仅圈子可见」与动态推荐圈子列表；业务字段未实现"
+    },
+    {
+      "id": "video_mark",
+      "label": "Item 2 · 视频标记（6 枚举，必填）",
+      "type": "button.VideoUploadForm-videoTypeSelectOverlay → .VideoUploadForm-videoTypeModal",
+      "location": "上传后表单 Item 2",
+      "field": "fields.content_declaration / ai_generated",
+      "status": "supported",
+      "skip_unset": "✅ 显式值优先（OP_STATELESS=1 禁用隐式 AI 兜底）",
+      "verified_round": "R17E",
+      "notes": "Wave 2E-7 live 验收通过（r17-03 19/19 PASS，32.9s，0 hard/0 soft，--group r17 6/6；R17E-D1 四补丁闭环）：scoped .modalTrigger 定位 + 行左缘窄点击 + SVGAnimatedString 安全判据 + position:fixed 安全关窗 + 5000ms 双条件轮询；personal_view 回读一致 ✓"
+    },
+    {
+      "id": "original",
+      "label": "Item 3 · 原创视频（默认 checked=true，必填）",
+      "type": "label.css-m3qfri > input.css-1i5t6yb[type=checkbox]（.VideoUploadForm-typeContainer）",
+      "location": "上传后表单 Item 3",
+      "field": "fields.original",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17E",
+      "notes": "Wave 2E-7 live 验收通过（r17-03 original read-first already_matched 零点击，expected=true actual=true）；label 与父容器无文本，平台默认 checked=true，仅不一致时切换并回读"
+    },
+    {
+      "id": "field",
+      "label": "Item 4 · 所属领域（33 枚举）",
+      "type": "button.InputLike[role=\"combobox\"] → Select-list",
+      "location": "上传后表单 Item 4",
+      "field": "fields.field",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17",
+      "notes": "R17 实探 33 项与 GET api.zhihu.com/tagore/categories 一致；R7 曾通，待 ≥100KB live 复验"
+    },
+    {
+      "id": "schedule_at",
+      "label": "Item 5 · 定时发布（30m~48h 只读校验弹窗）",
+      "type": "label.css-cebez9 > input[type=checkbox] + .ScheduledPublishModal-timePicker",
+      "location": "上传后表单 Item 5",
+      "field": "fields.schedule_at",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "Wave 2B",
+      "notes": "Wave 2B 接线只读校验弹窗（验证日期/时/分控件存在后必点「取消」，绝不点「确认」）"
+    },
+    {
+      "id": "content_source",
+      "label": "Item 6 · 内容来源（4 类型 + 2 开关）",
+      "type": "button「添加来源」→ Modal（4 枚举 + 2 Switch）",
+      "location": "上传后表单 Item 6",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17",
+      "notes": "R17 全枚举：官方网站/新闻报道/电视媒体/纸质媒体（含 35 省市配置）+ 自行拍摄/AI 生成双开关；未实现"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布视频按钮（含取消发布/草稿状态）",
+      "type": "button.VideoUploadForm-submitButton",
+      "location": "底部动作条",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R17",
+      "notes": "红线#1 永不点击发布；已移除 R17 证实不存在的收录专栏/合集/字幕/水印/可见范围"
+    }
+  ]
+}

@@ -1,0 +1,225 @@
+{
+  "target": "weibo.article",
+  "platform": "weibo",
+  "format": "article",
+  "line": "longform",
+  "content_type": "longform",
+  "legacy_slot": "weibo-article",
+  "label": "微博长文",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff"
+  ],
+  "script": "platforms/weibo-article.mjs",
+  "url": "https://card.weibo.com/article/v5/editor#/draft",
+  "measured": 90,
+  "limits": {
+    "title_max": 32,
+    "body_max": 90000,
+    "body_min_bytes": 500,
+    "digest_max": 44,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp"
+      ]
+    },
+    "inline_images": {
+      "status": "optional",
+      "type": "string[]",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 32,
+      "unit": "code_points",
+      "readback": true
+    },
+    "lead": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 44,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": true
+    },
+    "digest": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 44,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "max_len": 90000,
+      "unit": "code_points",
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "R17-B O-1 结论：当前编辑器与发布设置区已无声明入口（平台下线）；未显式传值时不再兜底探测或误告警。"
+    },
+    "column": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "recommend_article": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "linked_weibo_text": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "title",
+      "label": "标题",
+      "type": "input (0/32)",
+      "location": "顶部",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R7/R15）"
+    },
+    {
+      "id": "lead",
+      "label": "导语",
+      "type": "input (0/44)",
+      "location": "标题下方",
+      "field": "fields.lead / digest",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "已 live 验收（超 44 字硬拒不截断）"
+    },
+    {
+      "id": "body",
+      "label": "正文",
+      "type": "富文本编辑器",
+      "location": "主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R15 10,681 字）"
+    },
+    {
+      "id": "inline_images",
+      "label": "正文插图（data-URI → sinaimg CDN）",
+      "type": "剪贴板粘贴 + CDN 回读",
+      "location": "主区",
+      "field": "assets.inline_images",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R15 2/2 转 sinaimg 直链闭环）"
+    },
+    {
+      "id": "cover",
+      "label": "设置封面（16:9 双弹窗裁剪）",
+      "type": "div.cover-preview + 双弹窗（无 file input）",
+      "location": "发布设置区",
+      "field": "assets.cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17-B",
+      "notes": "已 live 验收（R7/R15）；R17-B 确认全页无 input[type=file]，须 waitForFileChooser"
+    },
+    {
+      "id": "ai_generated",
+      "label": "AI 声明（编辑器阶段已下线）",
+      "type": "无入口（平台改版）",
+      "location": "发布设置区（O-1 核实无此项）",
+      "field": "fields.ai_generated",
+      "status": "unsupported",
+      "skip_unset": "❌ 驱动仍探测 cfg.declareAi()（待去兜底告警跳过）",
+      "verified_round": "R17-B",
+      "notes": "O-1 定论：R17-B 全量关键词扫描确认编辑器与发布设置区已无任何声明入口（下一步页因红线#1 未探）；平台下线"
+    },
+    {
+      "id": "column",
+      "label": "加入专栏",
+      "type": "div.column-add + div.n-dialog（div.n-checkbox[aria-checked]）",
+      "location": "发布设置区",
+      "field": "fields.column",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 补精确选择器与弹窗结构；业务字段未实现"
+    },
+    {
+      "id": "fans_only_read",
+      "label": "仅粉丝阅读全文",
+      "type": "div.n-checkbox[role=\"checkbox\"][aria-checked]",
+      "location": "发布设置区·其他设置",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 补选择器（非认证限 1 篇/日；既有草稿 aria-checked=true）；未实现"
+    },
+    {
+      "id": "recommend_article",
+      "label": "设置推荐文章",
+      "type": "div.cursor-pointer.mb-5 + div.n-dialog",
+      "location": "发布设置区·其他设置",
+      "field": "fields.recommend_article",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 补弹窗结构（开启按钮 + em.icon_rederrorB 空态）；未实现"
+    },
+    {
+      "id": "linked_weibo_text",
+      "label": "同步微博导流文案",
+      "type": "下一步页输入框",
+      "location": "点「下一步」后",
+      "field": "fields.linked_weibo_text",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "未实现"
+    },
+    {
+      "id": "publish_btn",
+      "label": "下一步 / 发布按钮",
+      "type": "button.n-button--primary-type",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "红线#1 停「下一步」前永不发布"
+    }
+  ]
+}

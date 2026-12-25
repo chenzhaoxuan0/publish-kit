@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   ego lite 脚本运行器（Windows / PowerShell）。
 
@@ -17,12 +17,12 @@
     a) ego-browser 可能不在当前终端的 PATH 里（PATH 注册在 User 级、当前进程早于注册）。
        本脚本依次尝试：PATH → User PATH 里的 junction → 已知安装目录。
     b) ego 运行时不继承环境变量，也不透传 argv（实测 process.env / process.argv 均拿不到调用方参数）。
-       所以参数通过「生成一个 wrapper .mjs」注入：wrapper 里先把 globalThis.__KIT_ARGS__
+       所以参数通过「生成一个 wrapper .mjs」注入：wrapper 里先把 globalThis.__OP_ARGS__
        设好，再 import 真正的脚本。脚本用 `readArgs()` 取。
     c) 运行时的 cwd 是 ego lite 的安装目录，不是本工作区。脚本内一切路径都必须是绝对路径。
 
 .EXAMPLE
-  pwsh -File bin/ego-run.ps1 -Script platforms/weibo.cjs `
+  pwsh -File 06_tools/ego-run.ps1 -Script .agents/skills/ego-publish/platforms/weibo.mjs `
         -ScriptArgs @{ media = 'C:/x/img'; bodyFile = 'C:/x/body.md'; count = 6 }
 #>
 [CmdletBinding()]
@@ -32,10 +32,10 @@ param(
 
   # 参数可以是三种形式：
   #   1) hashtable  —— 在同一 PowerShell 进程里调用时用：
-  #                     & bin/ego-run.ps1 -Script x.mjs -ScriptArgs @{ a = 1 }
+  #                     & 06_tools/ego-run.ps1 -Script x.mjs -ScriptArgs @{ a = 1 }
   #   2) JSON 字符串 —— 用 `pwsh -File` 调用时用（-File 会把所有参数当字符串传，
   #                     hashtable 表达式不成立）：
-  #                     pwsh -File bin/ego-run.ps1 -Script x.mjs -ScriptArgs '{"a":1}'
+  #                     pwsh -File 06_tools/ego-run.ps1 -Script x.mjs -ScriptArgs '{"a":1}'
   #   3) 走 -ArgsFile 读一个 JSON 文件（最省事，命令行零引号 trouble）
   [Parameter(Position = 1)]
   [object]$ScriptArgs,
@@ -93,11 +93,6 @@ function Resolve-EgoBrowser {
     }
   }
 
-  $activeDirHit = Join-Path (Join-Path $env:USERPROFILE '.local\share\ego\active_version_dir') 'ego-browser.exe'
-  if ($env:USERPROFILE -and (Test-Path -LiteralPath $activeDirHit)) {
-    return (Resolve-Path -LiteralPath $activeDirHit).Path
-  }
-
   # 2d. 已知安装目录（取版本号最大的一个）—— 兜底
   $roots = @()
   foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
@@ -150,7 +145,7 @@ function ConvertTo-FileUrl([string]$absPath) {
 # 用**每次唯一**的文件名（并行跑多个平台时不会互相覆盖 —— 这是并行发布的前提）。
 # 固定目录 + 唯一文件名：不产生目录垃圾，也不写任何删除动作
 # （本机 Remove-Item 被安全策略硬挡）。
-$runDir = Join-Path $env:TEMP 'ego-pk-runner'
+$runDir = Join-Path $env:TEMP 'ego-op-runner'
 if (-not (Test-Path -LiteralPath $runDir)) {
   New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 }
@@ -181,7 +176,7 @@ if (-not $argsJson) { $argsJson = '{}' }
 
 $wrapper = @"
 // 由 ego-run.ps1 自动生成的参数注入 wrapper —— 不要手改，每次运行都会重建。
-globalThis.__KIT_ARGS__ = $argsJson;
+globalThis.__OP_ARGS__ = $argsJson;
 await import('$(ConvertTo-FileUrl $scriptPath)');
 "@
 [IO.File]::WriteAllText($wrapperPath, $wrapper, (New-Object System.Text.UTF8Encoding($false)))

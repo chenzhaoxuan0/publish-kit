@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.0] - 2026-12-26
+
+### Added
+- **ESM 单主干架构**：统一为纯 ESM（`"type": "module"`），移除 `patchright` 重依赖（唯一运行时依赖 `yaml`），显著加快 `npm ci` 与跨平台 CI。
+- **单文件 `publish.json` v2 + 默认 `--stateless` 模式**：无需预生成 `assets.json` 或 `config.yaml`；支持内联 `fields.body`；未填字段严格跳过（零隐式 `ai_generated` / `hide_location` 勾选）；所有临时中转落在系统临时目录。
+- **20 份 SSOT Target Schemas（17 自动 + 3 小红书人工）**：嵌入机器可读 `page_controls`，由 `core/gen-capability-matrix.mjs` 自动生成并校验 `docs/capability-matrix.md`（零漂移门禁 `npm run check:matrix`）。
+- **统一安全与可靠性基座**：`lib/form-controls.mjs`、`lib/click.mjs`（`clickVerified` 坐标校验）、`lib/slot-report.mjs`（逐字段回读评估）、`core/lib/secret-scanner.mjs`（自安全硬脱敏扫描门禁 `npm run check:secrets`）。
+- **独立 `publish-kit` CLI（`bin/publish-kit.mjs`）**：提供 `validate`、`submit`（默认 `--stateless`）、`schema list|show`、`matrix`、`doctor`、`install-skill`、`--version`、`--json`。
+- **外部用户目录隔离**：`defaultUserDataDir()` 将 `config.yaml`、`wechat-ip.json` 与运行态缓存移至 `%LOCALAPPDATA%\publish-kit`（POSIX: `~/.config/publish-kit`），永不落入仓库。
+- **跨平台离线测试套件（`tests/*.test.mjs`）**：覆盖脱敏自检、20 schema 与负例校验、`--stateless` 提交流程、`form-controls` / `clickVerified` / `slot-report` 及知乎视频 R17C/D/E 回归。
+
+### Changed & Removed
+- **移除旧 CJS 双轨文件**：删除旧 `bin/*.cjs`、`lib/*.cjs`、`lib/drivers/*.cjs`、`platforms/*.cjs`、`selftest.cjs` 与 `docs/manifest.example.yaml`；`bin/install-skill.cjs` 升级为 ESM `bin/install-skill.mjs`。
+- **CI 升级**：GitHub Actions（Ubuntu & Windows × Node 18/20/22）新增 ESM 语法检查、`check:matrix`、`check:secrets`、`npm test`、`npm pack --dry-run`。
+
+## [1.0.0] - 2026-12-13
+
+首个面向公开发布与 AI Agent 工作流的正式版本。
+
+### Added
+- **15 条自动发布通道 + 1 条纯人工通道**：
+  - 视频 (5)：抖音、B站、知乎、微博、视频号
+  - 图文 (4)：抖音、微博九宫格、知乎想法、公众号贴图（官方草稿箱 API）
+  - 长文 (6)：公众号（API ≤20,000 字 / 超限自动降级网页粘贴）、知乎专栏、微博长文、今日头条、B站专栏（TipTap 两段式 + PicGo 图床）、抖音文章
+  - 人工 (1)：小红书（`via: manual`，零自动化且零 HTTP 请求）
+- **一键安装 Agent Skill**：支持 `--target agents|claude|codex|all`、`--dir`、`--dry-run`、`--json`。
+- **双驱动与 3 泳道并发编排**：支持多泳道并发调度与 Windows 窗口恢复。
+- **Agent-Native `--json` 控制面**：语义退出码（`0/2/10/11/12/20/30`）与 `nextAction`。
+- **非阻塞部分发布（Unbound-Gate）与防重/配额保护**：槽位级隔离、5 态防重（`sent_unconfirmed` 永不重试）、可选单账号日配额守卫。
+- **开源工程配套**：GitHub Actions CI（Ubuntu & Windows × Node 18/20/22）、`CONTRIBUTING.md`、选择器失效 Issue 模板、240+ 项离线自检。
+
+### Changed & Fixed
+- **标题发布时自动智能缩短（`smartTrimTitle`）**：超各平台上限时自动缩短填单标题；视频号保留非法符号硬校验。
+- **`--only` 别名解析与先筛再检**：支持中文平台别名，未选中平台缺物料不拖垮整单。
+- **公众号 UTF-8 字节闸拆为参考线**：保留 `1265` 字符硬上限。
+- **JSON 体检明细与零填单如实上报**：透传 `gateErrors`、`diagnosis`、`noSlots`。
+- **抖音视频封面编辑器关框保护**：点击「完成」前滚入视口并复检关框。

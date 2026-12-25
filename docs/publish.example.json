@@ -1,0 +1,14 @@
+{
+  "schema_version": "2.0",
+  "common": {
+    "title": "Example publish.json v2 single-file bundle"
+  },
+  "targets": {
+    "toutiao.post": {
+      "enabled": true,
+      "fields": {
+        "body": "Inline micro-post example. publish.json v2 works without assets.json or config.yaml, and any unset optional fields (location, declarations, images) are skipped untouched."
+      }
+    }
+  }
+}

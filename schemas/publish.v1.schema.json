@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Operation Publish Bundle Contract v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "content_id", "revision", "manifest", "targets"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+$",
+      "description": "Contract version in major.minor format; 1.x supported."
+    },
+    "content_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable issue/content identifier."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonically incremented when补料 fixes a partial gap."
+    },
+    "project": {
+      "type": "string",
+      "description": "Optional producer label only; grants zero authority."
+    },
+    "manifest": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Relative path to assets.json inside bundle root."
+    },
+    "common": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Shared defaults projected onto targets when supported."
+    },
+    "targets": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "exclude_reason": { "type": "string" },
+          "assets": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                { "type": "string" },
+                { "type": "array", "items": { "type": "string" } }
+              ]
+            }
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Target fields. Inline `body` string is supported as a backward-compatible alternative to `body_file` (when both are provided, `body_file` wins with an advisory warning)."
+          }
+        }
+      }
+    }
+  }
+}

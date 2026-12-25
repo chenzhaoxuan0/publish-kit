@@ -1,0 +1,348 @@
+{
+  "target": "douyin.image",
+  "platform": "douyin",
+  "format": "image",
+  "line": "image",
+  "content_type": "image-text",
+  "legacy_slot": "douyin",
+  "label": "抖音",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff",
+    "auto_publish"
+  ],
+  "script": "platforms/douyin.mjs",
+  "url": "https://creator.douyin.com/creator-micro/content/upload",
+  "measured": 78,
+  "limits": {
+    "title_max": 20,
+    "title_unit": "code_points",
+    "body_max": 900,
+    "body_page_max": 1000,
+    "body_unit": "code_points",
+    "images_min": 1,
+    "images_max": 35,
+    "tags_max": 5,
+    "forbid_url": false,
+    "forbid_contact": true
+  },
+  "assets": {
+    "images": {
+      "status": "required",
+      "type": "string[]",
+      "min": 1,
+      "max": 35,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 20,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": true,
+      "note": "图文线字段映射（R10 实测，勿与视频线混用）：title = 「作品描述 0/20」（输入框 placeholder 添加作品标题）；body_file = 「作品简介 0/1000」。视频线是 作品描述 0/30 + 作品简介 0/1000。"
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "max_len": 900,
+      "unit": "code_points",
+      "readback": true,
+      "note": "页面「作品简介」contenteditable 0/1000（schema 900 为来源稿上限，平台容量 1000）。"
+    },
+    "tags": {
+      "status": "optional",
+      "type": "string[]",
+      "max_items": 5,
+      "readback": true
+    },
+    "collection": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "music": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "same_publish": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "发布设置·同时发布 radio：false=不同时发布（页面默认）。true 需选目标，驱动只支持 false 的默认态回读，给 true 如实 unverified。"
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: picture retired, no active image schedule user"
+    },
+    "cover": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "visibility": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "public",
+        "friends",
+        "self"
+      ],
+      "readback": true,
+      "note": "发布设置·谁可以看 radio：public=公开（页面默认）/ friends=好友可见 / self=仅自己可见。与 douyin.video 逐类名同构（R16-A 探针 §2：radio-d4zkru/radio-native-p6VBGt/radio-icon-WXNIAD）。回读判据=隐藏 input.checked property（类标记/HTML checked attribute 恒定不可信）。"
+    },
+    "allow_download": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "发布设置·保存权限 radio：true=允许（页面默认，value=1）/ false=不允许（value=0）。与 douyin.video.allow_download 同口径（R16-A 探针 §2）。"
+    },
+    "location": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "扩展信息·位置：Semi Select 与视频线同构，placeholder=「输入相关位置，让更多人看到你的作品」（视频线=「输入地理位置」）。显式给值才动；选不中候选如实 unverified，不猜（R16-A 探针 §3）。"
+    },
+    "activity": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "hotspot": {
+      "status": "forbidden_write",
+      "reason": "扩展信息·关联热点（点击输入热点词）。平台热点运营位，只读禁止写入。"
+    },
+    "paid_switch": {
+      "status": "forbidden_write",
+      "reason": "付费类开关（视频线上为「打开付费开关」；图文入口未出现该控件，登记占位防误开）。付费类只读禁止写入。"
+    },
+    "official_activity": {
+      "status": "forbidden_write",
+      "reason": "官方活动区（云初令创作计划/一键加入喜人宇宙/可颂生活计划等，R10 图文入口实测在 DOM）。活动报名类只读禁止写入。"
+    },
+    "sync_platforms": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "images",
+      "label": "图片上传（≤35张，禁 GIF）",
+      "type": "file input（逐张+双轮防重置）",
+      "location": "入口页（后进表单）",
+      "field": "assets.images",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R4/R9/R11）；明确拒 GIF"
+    },
+    {
+      "id": "title",
+      "label": "作品标题/描述（≤20字）",
+      "type": "input (0/20)",
+      "location": "表单顶部",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "body",
+      "label": "作品简介（≤900/1000字）",
+      "type": "contenteditable",
+      "location": "表单主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "tags",
+      "label": "话题（≤5 个）",
+      "type": "chip 联想选择",
+      "location": "简介区",
+      "field": "fields.tags",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（精确匹配+浏览量>0）"
+    },
+    {
+      "id": "collection",
+      "label": "合集",
+      "type": "Semi Select",
+      "location": "扩展区",
+      "field": "fields.collection",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R9 三规则兜底；R11 关 config 兜底）"
+    },
+    {
+      "id": "music",
+      "label": "选择配乐",
+      "type": "side-sheet 抽屉（收藏+搜索）",
+      "location": "扩展信息",
+      "field": "fields.music",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收；R11 关 config 兜底"
+    },
+    {
+      "id": "ai_generated",
+      "label": "自主声明（AI 生成）",
+      "type": "modal radio + 确定",
+      "location": "声明区",
+      "field": "fields.ai_generated",
+      "status": "supported",
+      "skip_unset": "❌ 常规模式 config 兜底（OP_STATELESS=1 已禁用）",
+      "verified_round": "R11",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "visibility",
+      "label": "谁可以看（公开/好友/仅自己）",
+      "type": "radio (label.radio-d4zkru)",
+      "location": "发布设置区",
+      "field": "fields.visibility",
+      "status": "supported",
+      "skip_unset": "✅ needRadioScan 门控（P0）",
+      "verified_round": "R17",
+      "notes": "已 live 验收（r17-02 21/21，visibility=friends applied）"
+    },
+    {
+      "id": "allow_download",
+      "label": "保存权限（允许/不允许）",
+      "type": "radio (label.radio-d4zkru)",
+      "location": "发布设置区",
+      "field": "fields.allow_download",
+      "status": "supported",
+      "skip_unset": "✅ needRadioScan 门控（P0）",
+      "verified_round": "R17",
+      "notes": "已 live 验收（r17-02 21/21，allow_download=false applied）"
+    },
+    {
+      "id": "location",
+      "label": "添加位置（POI 搜索）",
+      "type": "Semi Select (semi-input)",
+      "location": "扩展信息",
+      "field": "fields.location",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17",
+      "notes": "已 live 验收（r17-02 21/21，复用 setDouyinLocationSelect，filled_one_of unverified 分支通过）"
+    },
+    {
+      "id": "same_publish",
+      "label": "同时发布（关闭误开）",
+      "type": "radio / switch",
+      "location": "发布设置区",
+      "field": "fields.same_publish",
+      "status": "partial",
+      "skip_unset": "⚠️ 无条件防误开兜底（安全协议）",
+      "verified_round": "P0",
+      "notes": "RT-D14：回弹时 P0 已升 blocker 风险（cleanForAuto=false）"
+    },
+    {
+      "id": "sync_platforms",
+      "label": "同步目标平台选择",
+      "type": "sub-picker",
+      "location": "发布设置区",
+      "field": "fields.sync_platforms",
+      "status": "partial",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "未实现写值"
+    },
+    {
+      "id": "cover",
+      "label": "封面设置（编辑图文封面）",
+      "type": "button + 封面选择弹窗",
+      "location": "表单区",
+      "field": "fields.cover",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 探明入口；驱动未实现"
+    },
+    {
+      "id": "schedule_at",
+      "label": "发布时间（定时发布）",
+      "type": "radio + 时间选择",
+      "location": "发布设置区",
+      "field": "fields.schedule_at",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "WP0 封口禁直点；未做只读/写值"
+    },
+    {
+      "id": "official_activity",
+      "label": "官方活动 / 活动报名",
+      "type": "tag list",
+      "location": "活动区",
+      "field": "fields.official_activity / activity",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "红线 forbidden_write（活动报名）"
+    },
+    {
+      "id": "hotspot",
+      "label": "关联热点",
+      "type": "search picker",
+      "location": "扩展信息",
+      "field": "fields.hotspot",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "红线 forbidden_write"
+    },
+    {
+      "id": "paid_switch",
+      "label": "付费开关",
+      "type": "checkbox",
+      "location": "发布设置区",
+      "field": "fields.paid_switch",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "红线 forbidden_write"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布 / 暂存离开按钮",
+      "type": "action button",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R11",
+      "notes": "红线#1 永不点击发布"
+    }
+  ]
+}

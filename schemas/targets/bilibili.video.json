@@ -1,0 +1,482 @@
+{
+  "target": "bilibili.video",
+  "platform": "bilibili",
+  "format": "video",
+  "line": "video",
+  "content_type": "video",
+  "legacy_slot": "bilibili",
+  "label": "B站",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff",
+    "auto_publish"
+  ],
+  "script": "platforms/bilibili.mjs",
+  "url": "https://member.bilibili.com/platform/upload/video/frame",
+  "measured": 118,
+  "limits": {
+    "title_max": 80,
+    "body_max": 2000,
+    "tags_max": 10,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "video": {
+      "status": "required",
+      "type": "string",
+      "formats": [
+        "mp4",
+        "mov",
+        "mkv"
+      ]
+    },
+    "cover_4x3": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    },
+    "cover_16x9": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    },
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 80,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "max_len": 2000,
+      "unit": "code_points",
+      "readback": true
+    },
+    "category": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "tags": {
+      "status": "optional",
+      "type": "string[]",
+      "max_items": 10,
+      "readback": true
+    },
+    "collection": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "source_type": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "self",
+        "reprint"
+      ],
+      "nullable": true,
+      "readback": true,
+      "note": "D-13a（P0 修订 2026-12-26）：R9 两轮 + R15（r15-01）连续 3 次 live 实证当前 B 站投稿页「更多设置」已无「转载/自制」来源入口 —— 控件不存在（非改版临时），驱动无从填写。status 维持 optional（传值仍会过校验，驱动侧如实 unverified/跳过），待平台恢复入口后再升 supported；不放宽、不猜入口。"
+    },
+    "source_url": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "D-13a（P0 修订 2026-12-26）：依附 source_type 的转载来源链接，R9×2 + R15 连续 3 次 live 实证投稿页已无来源行，入口缺失，本字段当前无可写控件（见 source_type.note）。"
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "dynamic_text": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "subtitles": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "watermark": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "更多设置·添加水印 checkbox「开启」，页面默认**开**（R10 实测）。驱动先读状态，仅在需要变更时点击；默认开 → true 即免点（禁止盲点默认已开的开关）。"
+    },
+    "video_visibility": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "public",
+        "self"
+      ],
+      "readback": true,
+      "note": "更多设置·可见范围 radio：public=公开可见（默认）/ self=仅自己可见（提示将不支持分享、商业推广和充电设置）。"
+    },
+    "recreate_allowed": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "更多设置·二创设置「允许二创」checkbox，页面默认**开**。先读状态再按需点击。"
+    },
+    "close_danmaku": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "更多设置·互动设置「关闭弹幕」checkbox，页面默认**未勾**（false=弹幕开）。视频线特有字段，保留页面语义（checked=关）。"
+    },
+    "comment_enabled": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "更多设置·互动设置「关闭评论」checkbox，页面默认**未勾**。语义与专栏 comment_enabled 对齐（true=允许评论=checkbox 未勾）。"
+    },
+    "featured_comment": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "更多设置·互动设置「开启精选评论」checkbox，页面默认**未勾**。与专栏 featured_comment 同名同义。"
+    },
+    "hide_in_space": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "更多设置·互动管理「在个人空间-投稿中隐藏」switch，页面默认**关**。"
+    },
+    "fan_dynamic": {
+      "status": "unsupported",
+      "reason": "更多设置·互动管理「粉丝动态」文本框（0/233）；页面上存在 value=\"aaaaaaaa\" 脏默认值（R10 实测）——驱动不读不写该框，待平台修复/owner 裁定后再评估"
+    },
+    "commercial_promotion": {
+      "status": "forbidden_write",
+      "reason": "基本设置·商业推广 checkbox「增加商业推广信息」默认未勾。商业化推广开关，只读禁止写入。"
+    },
+    "boost_promotion": {
+      "status": "forbidden_write",
+      "reason": "更多设置·必火推广（增加稿件播放量/去推广）。商业化推广入口，只读禁止写入。"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "video_upload",
+      "label": "视频文件上传",
+      "type": "file input (chooser)",
+      "location": "入口页（上传后渲染表单）",
+      "field": "assets.video",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R7/R12/R14/R15）；mp4/mov/mkv"
+    },
+    {
+      "id": "title",
+      "label": "稿件标题",
+      "type": "input (≤80字)",
+      "location": "基本设置（媒体门控）",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "已 live 验收；逐字输入+回读"
+    },
+    {
+      "id": "body",
+      "label": "简介",
+      "type": "contenteditable (≤2000字)",
+      "location": "基本设置（媒体门控）",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R15",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "cover",
+      "label": "双比例封面（4:3 + 16:9）",
+      "type": "弹窗双槽上传+裁剪",
+      "location": "基本设置（媒体门控）",
+      "field": "assets.cover_4x3 / cover_16x9 / cover",
+      "status": "supported",
+      "skip_unset": "—（驱动必填 requiresCover）",
+      "verified_round": "R15",
+      "notes": "已 live 验收；P0 已加免重开终验优化（双槽 bgChanged 时跳过重开）"
+    },
+    {
+      "id": "category",
+      "label": "分区（二级级联）",
+      "type": "cascade picker",
+      "location": "基本设置（系统默认推荐）",
+      "field": "fields.category",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R7）；R11 后不猜不走 config 兜底"
+    },
+    {
+      "id": "tags",
+      "label": "标签（≤10 个）",
+      "type": "chip input + 热词预检",
+      "location": "基本设置（媒体门控）",
+      "field": "fields.tags",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "已 live 验收；放填单最后防重绘冲 chip"
+    },
+    {
+      "id": "collection",
+      "label": "加入合集",
+      "type": "select picker",
+      "location": "基本设置（需账号 Lv2 权益）",
+      "field": "fields.collection",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "驱动已实现 setBilibiliCollectionExact；账号未达 Lv2 未 live 验收"
+    },
+    {
+      "id": "source_type",
+      "label": "类型（自制/转载）与转载来源",
+      "type": "radio + url input",
+      "location": "基本设置（R9/R15 实测平台无该行）",
+      "field": "fields.source_type / source_url",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "D-13a：R9×2 + R15 三次实证页面无入口，如实报 type_option_missing"
+    },
+    {
+      "id": "ai_generated",
+      "label": "创作声明（6 枚举）",
+      "type": "select dropdown",
+      "location": "基本设置（或折叠区内）",
+      "field": "fields.ai_generated",
+      "status": "partial",
+      "skip_unset": "❌ 常规模式 cfg.declareAi() 默认勾 AI（OP_STATELESS=1 已禁用）",
+      "verified_round": "R15",
+      "notes": "仅支持「含AI生成内容」1/6 枚举；其余 5 枚举+授权声明未支持"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时发布",
+      "type": "switch + 时间选择",
+      "location": "基本设置（≥5min~≤15天）",
+      "field": "fields.schedule_at",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 已探明规则；驱动零实现"
+    },
+    {
+      "id": "commercial_promotion",
+      "label": "商业推广（增加商业推广信息）",
+      "type": "checkbox",
+      "location": "基本设置",
+      "field": "fields.commercial_promotion",
+      "status": "forbidden_write",
+      "skip_unset": "—（只读告警）",
+      "verified_round": "R10",
+      "notes": "红线 forbidden_write；驱动只读检测意外勾选"
+    },
+    {
+      "id": "watermark",
+      "label": "更多设置·添加水印",
+      "type": "checkbox（默认开）",
+      "location": "折叠区「更多设置」",
+      "field": "fields.watermark",
+      "status": "supported",
+      "skip_unset": "✅ 全未填时零展开短路（P0）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R12b/R14-A/R15）；先读后点，true 免点"
+    },
+    {
+      "id": "video_visibility",
+      "label": "更多设置·可见范围（公开/仅自己）",
+      "type": "radio (check-radio-v2)",
+      "location": "折叠区「更多设置」",
+      "field": "fields.video_visibility",
+      "status": "supported",
+      "skip_unset": "✅ 全未填时零展开短路（P0）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R15 box-checked 稳定可读 + self 真点）"
+    },
+    {
+      "id": "recreate_allowed",
+      "label": "更多设置·允许二创",
+      "type": "checkbox（默认开）",
+      "location": "折叠区「更多设置」",
+      "field": "fields.recreate_allowed",
+      "status": "supported",
+      "skip_unset": "✅ 全未填时零展开短路（P0）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R12b/R14-A/R15）；先读后点"
+    },
+    {
+      "id": "close_danmaku",
+      "label": "更多设置·关闭弹幕",
+      "type": "checkbox（默认关）",
+      "location": "折叠区「更多设置」",
+      "field": "fields.close_danmaku",
+      "status": "supported",
+      "skip_unset": "✅ 全未填时零展开短路（P0）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R12b/R14-A/R15）"
+    },
+    {
+      "id": "comment_enabled",
+      "label": "更多设置·关闭评论",
+      "type": "checkbox（默认关）",
+      "location": "折叠区「更多设置」",
+      "field": "fields.comment_enabled",
+      "status": "supported",
+      "skip_unset": "✅ 全未填时零展开短路（P0）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R12b/R14-A/R15）"
+    },
+    {
+      "id": "featured_comment",
+      "label": "更多设置·开启精选评论",
+      "type": "checkbox（与关评论互斥）",
+      "location": "折叠区「更多设置」",
+      "field": "fields.featured_comment",
+      "status": "partial",
+      "skip_unset": "✅ 全未填时零展开短路（P0）",
+      "verified_round": "P0",
+      "notes": "单独可勾；P0 已落地 R12B-2 关评论时自动 skip+warn 避免点置灰控件"
+    },
+    {
+      "id": "hide_in_space",
+      "label": "更多设置·在个人空间投稿中隐藏",
+      "type": "switch（默认关）",
+      "location": "折叠区「更多设置」",
+      "field": "fields.hide_in_space",
+      "status": "supported",
+      "skip_unset": "✅ 全未填时零展开短路（P0）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R14-A/R15 switch-container-active 闭环）"
+    },
+    {
+      "id": "fan_dynamic",
+      "label": "更多设置·粉丝动态",
+      "type": "input (≤233字)",
+      "location": "折叠区「更多设置」",
+      "field": "fields.fan_dynamic",
+      "status": "unsupported",
+      "skip_unset": "—（只读告警）",
+      "verified_round": "R12",
+      "notes": "R10/R12 探明存在脏默认值，只读不写"
+    },
+    {
+      "id": "subtitles",
+      "label": "更多设置·上传字幕",
+      "type": "button + 文件上传 (.srt)",
+      "location": "折叠区「更多设置·视频元素」",
+      "field": "fields.subtitles",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "仅 R10/R12 探明入口，二级弹窗未探"
+    },
+    {
+      "id": "card_config",
+      "label": "更多设置·卡片配置（个性化卡片）",
+      "type": "button + 二级弹窗",
+      "location": "折叠区「更多设置·视频元素」",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R10/R12 探明按钮，二级弹窗未探"
+    },
+    {
+      "id": "chapters",
+      "label": "更多设置·章节管理（编辑章节）",
+      "type": "button（≥1min 视频可用）",
+      "location": "折叠区「更多设置·视频元素」",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "4s 探针被平台 disabled（需 ≥60s 合成视频）"
+    },
+    {
+      "id": "dolby",
+      "label": "更多设置·杜比音效",
+      "type": "checkbox",
+      "location": "折叠区「更多设置·高级设置」",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R12 实测仅只读扫描"
+    },
+    {
+      "id": "hires",
+      "label": "更多设置·Hi-Res 无损音质",
+      "type": "checkbox",
+      "location": "折叠区「更多设置·高级设置」",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R12 实测仅只读扫描"
+    },
+    {
+      "id": "boost_promotion",
+      "label": "更多设置·必火推广",
+      "type": "button（去推广）",
+      "location": "折叠区「更多设置」",
+      "field": "fields.boost_promotion",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "红线 forbidden_write（商业推广）"
+    },
+    {
+      "id": "publish_btn",
+      "label": "立即投稿 / 存草稿按钮",
+      "type": "action button",
+      "location": "页面底部",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R15",
+      "notes": "红线#1 永不点击投稿"
+    }
+  ]
+}

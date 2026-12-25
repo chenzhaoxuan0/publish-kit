@@ -1,0 +1,401 @@
+{
+  "target": "wechat.article",
+  "platform": "wechat",
+  "format": "article",
+  "line": "longform",
+  "content_type": "longform",
+  "legacy_slot": "wechat-article",
+  "label": "公众号长文",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "api",
+    "ego-lite"
+  ],
+  "default_transport": "auto-degrade",
+  "degrade_char_limit": 20000,
+  "endpoints": [
+    "draft",
+    "handoff"
+  ],
+  "script": "platforms/wechat-article.mjs",
+  "fallback_script": "platforms/wechat-article-browser.mjs",
+  "url": "https://mp.weixin.qq.com",
+  "measured": 40,
+  "limits": {
+    "title_max": 64,
+    "body_max": 20000,
+    "body_min_bytes": 500,
+    "digest_max": 120,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    },
+    "inline_images": {
+      "status": "optional",
+      "type": "string[]",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "bmp"
+      ],
+      "note": "正文图片 file input accept=image/gif,image/jpeg,image/jpg,image/png,image/svg,image/webp（R10 实测）。实测口径：GIF 是最稳动图格式（原样保动画，URL wx_fmt=gif）；静态 webp 被编辑器拒收（validator error，R11-N2）；动图 webp 被转静态 JPEG（validator warning）；bmp 原样保留；宽 >2560 平台等比缩。正文插图单张 ≤1MB（API 转存硬限，validator 前移拦截）。"
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 64,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true
+    },
+    "digest": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 120,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": true
+    },
+    "source_url": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "collection": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "claim_source": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "author": {
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "编辑器作者框 input#author（placeholder 请输入作者，R10 确认存在）。内容元数据非业务字段；驱动填入并回读。平台无已证实的长度上限，契约不设 max_len。"
+    },
+    "open_comment": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "only_fans_comment": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "original": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "recommend_enabled": {
+      "status": "unsupported",
+      "reason": "平台推荐默认已开启（R10 实测）；驱动只读观察默认态，不写值 —— 写值会改推荐分发，待 owner 裁定"
+    },
+    "reward_enabled": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "hot_highlight": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "forward_shipinhao": {
+      "status": "forbidden_write",
+      "reason": "页面「发表后转为视频号视频」默认不开启（R10 实测）。开启 = 授权平台自动把文章转为视频号视频并发布衍生内容 —— 授权平台自动行为，红线级禁止写入（R11-N5）。"
+    },
+    "video_dot_patch": {
+      "status": "forbidden_write",
+      "reason": "页面「视频贴片」默认已开启。平台自动行为（视频贴片推广），只读禁止写入。"
+    },
+    "ad_back_transition": {
+      "status": "forbidden_write",
+      "reason": "页面「视频后贴广告过渡」默认未设置。广告类开关，只读禁止写入。"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "title",
+      "label": "标题",
+      "type": "API title / #title (≤64字)",
+      "location": "编辑器顶部",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收（API + 网页双通道）"
+    },
+    {
+      "id": "author",
+      "label": "作者",
+      "type": "API author / input#author (≤8字)",
+      "location": "标题下方",
+      "field": "fields.author",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（r11-02 转正闭环）"
+    },
+    {
+      "id": "body",
+      "label": "正文（≤20k API / >20k 网页粘贴）",
+      "type": "API content / clipboard",
+      "location": "主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R7",
+      "notes": "已 live 验收（R7 36,878 字网页直传）"
+    },
+    {
+      "id": "inline_images",
+      "label": "正文插图（mmbiz 转存）",
+      "type": "API uploadimg / 网页转存",
+      "location": "主区",
+      "field": "assets.inline_images",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（API ≤1MB 硬限，网页 GIF 替换末帧）"
+    },
+    {
+      "id": "cover",
+      "label": "封面（3.35:1 双区裁剪）",
+      "type": "API add_material / 网页 Jcrop",
+      "location": "封面区",
+      "field": "assets.cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "已 live 验收（双区 2.35:1+1:1 裁剪落地）"
+    },
+    {
+      "id": "digest",
+      "label": "摘要",
+      "type": "API digest / #js_description (≤120字)",
+      "location": "文章设置面板",
+      "field": "fields.digest",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "source_url",
+      "label": "原文链接",
+      "type": "API content_source_url / 网页表单",
+      "location": "文章设置面板",
+      "field": "fields.source_url",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "已 live 验收（S04/R7）"
+    },
+    {
+      "id": "open_comment",
+      "label": "留言开关（所有人档）",
+      "type": "API need_open_comment / 网页弹窗",
+      "location": "文章设置面板",
+      "field": "fields.open_comment",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "已 live 验收（强制「所有人」+置灰取消闭环）"
+    },
+    {
+      "id": "collection",
+      "label": "合集",
+      "type": "网页下拉选择器",
+      "location": "文章设置面板（触发网页通道）",
+      "field": "fields.collection",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "已 live 验收（投递单显式传值时）"
+    },
+    {
+      "id": "save_draft",
+      "label": "保存为草稿（API 写入 / 网页保存）",
+      "type": "API draft/add / 网页保存按钮",
+      "location": "底部栏",
+      "field": "",
+      "status": "supported",
+      "skip_unset": "—",
+      "verified_round": "R11",
+      "notes": "已 live 验收（安全终点，不群发）"
+    },
+    {
+      "id": "claim_source",
+      "label": "创作来源（含 AI 生成内容）",
+      "type": ".claim_source_label_wrapper + payload",
+      "location": "文章设置面板（需 mp 登录）",
+      "field": "fields.claim_source / ai_generated",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "Wave 2E-4 live 验收通过：r15-06-wechat-claim-source PASS 17/17 (32.4s, mp 登录已恢复, risks=[])"
+    },
+    {
+      "id": "original",
+      "label": "原创声明（入口触发）",
+      "type": "#js_original + 协议弹窗",
+      "location": "文章设置面板",
+      "field": "fields.original",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "仅触发入口交人工核对类型/白名单/协议；未穷举子类型"
+    },
+    {
+      "id": "recommend_enabled",
+      "label": "平台推荐（默认已开启）",
+      "type": "radio #not_recomment_1/0",
+      "location": "更多设置面板",
+      "field": "fields.recommend_enabled",
+      "status": "partial",
+      "skip_unset": "✅ 未展开不点开",
+      "verified_round": "R11",
+      "notes": "R11 仅只读观察，写值待 W-REC 决策"
+    },
+    {
+      "id": "reward_enabled",
+      "label": "赞赏开关",
+      "type": "switch（需声明原创+赞赏账户）",
+      "location": "更多设置面板",
+      "field": "fields.reward_enabled",
+      "status": "partial",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "账号未授权赞赏不可开启，只读"
+    },
+    {
+      "id": "only_fans_comment",
+      "label": "留言 3 档（仅关注/关注7天+）",
+      "type": "radio (only_fans_can_comment)",
+      "location": "留言弹层",
+      "field": "fields.only_fans_comment",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R9",
+      "notes": "策略仅做「所有人」，其余两档未开放"
+    },
+    {
+      "id": "hot_highlight",
+      "label": "展示热门划线",
+      "type": "checkbox #js_open_underline",
+      "location": "更多设置面板",
+      "field": "fields.hot_highlight",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 探明，未实现"
+    },
+    {
+      "id": "love_icon",
+      "label": "「推荐」图标样式（常规/严肃）",
+      "type": "radio #love_icon_0/1",
+      "location": "更多设置面板",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 探明，未实现"
+    },
+    {
+      "id": "topics_w13",
+      "label": "# 话题标签",
+      "type": "编辑器 # picker",
+      "location": "编辑器/设置区",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R1",
+      "notes": "R1 登记，受 mp 登录失效未探"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时发表",
+      "type": "button + 时间选择",
+      "location": "底部发表旁",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "仅识别不点"
+    },
+    {
+      "id": "forward_shipinhao",
+      "label": "发表后转为视频号视频",
+      "type": "radio #import_finder_1/0",
+      "location": "更多设置面板",
+      "field": "fields.forward_shipinhao",
+      "status": "forbidden_write",
+      "skip_unset": "—（只读告警）",
+      "verified_round": "R10",
+      "notes": "红线 forbidden_write（自动发视频号）"
+    },
+    {
+      "id": "video_dot_patch",
+      "label": "视频贴片",
+      "type": "checkbox #video_dot_checkbox",
+      "location": "更多设置面板",
+      "field": "fields.video_dot_patch",
+      "status": "forbidden_write",
+      "skip_unset": "—（只读）",
+      "verified_round": "R10",
+      "notes": "红线 forbidden_write（商业/贴片类）"
+    },
+    {
+      "id": "ad_back_transition",
+      "label": "视频后贴广告过渡",
+      "type": "checkbox #js_ad_back",
+      "location": "更多设置面板",
+      "field": "fields.ad_back_transition",
+      "status": "forbidden_write",
+      "skip_unset": "—（只读）",
+      "verified_round": "R10",
+      "notes": "红线 forbidden_write（广告类）"
+    },
+    {
+      "id": "publish_btn",
+      "label": "群发 / 发表按钮",
+      "type": "action button",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R11",
+      "notes": "红线#1 永不点击群发/发表"
+    }
+  ]
+}

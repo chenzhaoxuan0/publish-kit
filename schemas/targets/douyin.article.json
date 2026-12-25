@@ -1,0 +1,251 @@
+{
+  "target": "douyin.article",
+  "platform": "douyin",
+  "format": "article",
+  "line": "longform",
+  "content_type": "longform",
+  "legacy_slot": "douyin-article",
+  "label": "抖音长文",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff"
+  ],
+  "script": "platforms/douyin-article.mjs",
+  "url": "https://creator.douyin.com/creator-micro/content/post/article?enter_from=publish_page&media_type=article&type=new",
+  "measured": 100,
+  "limits": {
+    "title_max": 30,
+    "body_max": 20000,
+    "body_min_bytes": 500,
+    "digest_max": 30,
+    "forbid_url": false,
+    "forbid_contact": true
+  },
+  "assets": {
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp"
+      ]
+    },
+    "inline_images": {
+      "status": "optional",
+      "type": "string[]",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 30,
+      "unit": "utf16_units",
+      "readback": true
+    },
+    "digest": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 30,
+      "unit": "utf16_units",
+      "nullable": true,
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "max_len": 20000,
+      "unit": "code_points",
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "has_header_image": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "header_image": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "topics": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "music": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "visibility": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "public",
+        "friends",
+        "self"
+      ],
+      "readback": true
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "驱动（selectSchedule）会真实设时间并常驻到人工点发布前 —— 定时值=owner 决策项，维护 unsupported 直到 owner 放行（round1 只验证了控件层，见 05_ops/eval/synthetic-fill）"
+    },
+    "auto_confirm_cover_crop": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "title",
+      "label": "文章标题",
+      "type": "input (0/30)",
+      "location": "顶部",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R7/R9/R11）"
+    },
+    {
+      "id": "digest",
+      "label": "文章摘要",
+      "type": "input (0/30)",
+      "location": "标题下方",
+      "field": "fields.digest",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（超 30 不填）"
+    },
+    {
+      "id": "body",
+      "label": "正文（TipTap ≤20000字）",
+      "type": "TipTap ProseMirror",
+      "location": "主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收（超限不切片）"
+    },
+    {
+      "id": "inline_images",
+      "label": "正文插图（data-URI 内联）",
+      "type": "剪贴板粘贴",
+      "location": "主区",
+      "field": "assets.inline_images",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（GIF 被平台转静帧 JPEG）"
+    },
+    {
+      "id": "cover",
+      "label": "封面设置（竖版 3:4 + 裁剪完成）",
+      "type": "upload + 裁剪弹窗",
+      "location": "表单区",
+      "field": "assets.cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "music",
+      "label": "选择配乐（含垃圾桶撤销）",
+      "type": "side-sheet 抽屉",
+      "location": "表单区",
+      "field": "fields.music",
+      "status": "supported",
+      "skip_unset": "⚠️ 未填仍 detectBusinessField 告警",
+      "verified_round": "R9",
+      "notes": "已 live 验收（round1/R9/synthetic-fill）"
+    },
+    {
+      "id": "visibility",
+      "label": "谁可以看（公开/好友/仅自己）",
+      "type": "radio (label.radio-d4zkru)",
+      "location": "发布设置区",
+      "field": "fields.visibility",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "schedule_at",
+      "label": "发布时间（立即/定时）",
+      "type": "radio + 日期时间 input",
+      "location": "发布设置区（+2h~14d）",
+      "field": "fields.schedule_at",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "驱动已实装 selectSchedule 真设值+只读校验，但 schema 仍标 unsupported 待定案"
+    },
+    {
+      "id": "ai_generated",
+      "label": "自主声明（AI 声明）",
+      "type": "弹窗/内联复选",
+      "location": "发布设置区",
+      "field": "fields.ai_generated",
+      "status": "unsupported",
+      "skip_unset": "❌ 驱动仍调 cfg.declareAi() 探测",
+      "verified_round": "R7",
+      "notes": "R7 实测抖音长文页无 AI 声明入口，驱动探测后跳过交人工"
+    },
+    {
+      "id": "header_image",
+      "label": "文章头图（有头图/无头图+上传）",
+      "type": "radio + upload",
+      "location": "顶部头图区",
+      "field": "fields.has_header_image / header_image",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "驱动固定关「无头图」，不支持显式配置上传头图"
+    },
+    {
+      "id": "topics",
+      "label": "添加话题（0/5）",
+      "type": "chip picker",
+      "location": "表单区",
+      "field": "fields.topics",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 探明入口；未实现"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布 / 暂存离开按钮",
+      "type": "action button",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R11",
+      "notes": "红线#1 永不点击发布"
+    }
+  ]
+}

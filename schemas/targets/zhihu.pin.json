@@ -1,0 +1,190 @@
+{
+  "target": "zhihu.pin",
+  "platform": "zhihu",
+  "format": "pin",
+  "line": "image",
+  "content_type": "image-text",
+  "legacy_slot": "zhihu",
+  "label": "知乎",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff",
+    "auto_publish"
+  ],
+  "script": "platforms/zhihu.mjs",
+  "url": "https://www.zhihu.com/creator",
+  "measured": 26,
+  "limits": {
+    "images_min": 1,
+    "images_max": 9,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "images": {
+      "status": "required",
+      "type": "string[]",
+      "min": 1,
+      "max": 9,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true
+    },
+    "circle": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3"
+    },
+    "topics": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: explicit topic picker unsupported"
+    },
+    "publish_settings": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "title",
+      "label": "想法标题",
+      "type": "textarea[name=\"title\"][placeholder=\"标题\"]",
+      "location": "想法编辑区顶部",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17-B",
+      "notes": "已 live 验收（R9）；R17-B 确认精确选择器与可选非必填"
+    },
+    {
+      "id": "body",
+      "label": "正文",
+      "type": "div.public-DraftEditor-content[contenteditable=\"true\"]",
+      "location": "想法主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R17-B",
+      "notes": "已 live 验收（R6 2282 字）；须 keyboard.insertText 避开 # 触发联想"
+    },
+    {
+      "id": "images",
+      "label": "图片上传（双 file input + 双计数门禁）",
+      "type": "页面级 input[accept*=\"image/webp\"][multiple] & Modal input.css-1hyfx7x[accept=\"image/*\"]",
+      "location": "工具栏「图片」→ 上传图片 Modal",
+      "field": "assets.images",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R17-B",
+      "notes": "已 live 验收（R6 7/7 图）；R17-B 补全两处 file input 与 Modal 关闭 button.Modal-closeButton"
+    },
+    {
+      "id": "toolbar_hash",
+      "label": "工具栏·话题（# 按钮）",
+      "type": "button:has(> svg.ZDI--Hash24)",
+      "location": "想法工具栏第 1 个图标",
+      "field": "fields.topics",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 定位图标按钮；联想面板点击会向正文插入 #，受零输入红线未展开采集"
+    },
+    {
+      "id": "toolbar_emoji",
+      "label": "工具栏·表情（63 个）",
+      "type": "button:has(> svg.ZDI--EmoHappy24) → EmoticonPopover",
+      "location": "想法工具栏第 2 个图标",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 枚举 63 个 img.css-9uy14h；低优未实现"
+    },
+    {
+      "id": "toolbar_video",
+      "label": "工具栏·导入视频 Modal",
+      "type": "button:has(> svg.ZDI--VideoCamera24) → input.VideoUploadButton-fileInput",
+      "location": "想法工具栏第 4 个图标",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 确认与视频页同款 VideoUploadButton-fileInput（需 >100KB）"
+    },
+    {
+      "id": "toolbar_vote",
+      "label": "工具栏·投票（PK / 投票 2-5 项）",
+      "type": "button:has(> svg.ZDI--Barchart24) → VoteTypeSelectorPopover",
+      "location": "想法工具栏第 5 个图标",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 枚举 PK（2 选项）与投票（2-5 选项）；未实现"
+    },
+    {
+      "id": "comment_policy",
+      "label": "发布设置·评论权限（5 枚举）",
+      "type": "button[aria-label=\"发布设置\"] → button.css-1qzaon3 / css-1w0tj8x ×5",
+      "location": "发布设置弹层",
+      "field": "fields.publish_settings",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 清零缺口并全枚举：任何人都可以评论/仅显示我筛选后的评论/关注我3天及以上的人能评论/我关注的人能评论/不允许评论；选中含 svg.ZDI--Check24"
+    },
+    {
+      "id": "schedule_at",
+      "label": "发布设置·定时发布（30m~48h 弹窗）",
+      "type": "div.css-1er8cjk label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper",
+      "location": "发布设置弹层",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 全枚举（默认未勾；取消 button.css-e7n7wj / 确认 button.css-14y7lrs 禁点）"
+    },
+    {
+      "id": "circle",
+      "label": "同步到圈子",
+      "type": "div.css-uvu9rq → div.RingSetting-submenuBox",
+      "location": "想法发布区",
+      "field": "fields.circle",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 补搜索框 input[placeholder=\"查找更多圈子\"]、仅圈子可见与列表项结构；业务字段未实现"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布按钮",
+      "type": "button.Button--secondary.Button--blue",
+      "location": "想法底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "红线#1（auto_publish 例外仅限受管源声明，--mode review 永不点）"
+    }
+  ]
+}

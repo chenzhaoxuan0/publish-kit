@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "description": "Planned targets (probed but driver not yet built) and candidate expansion platforms. Kept separate from the 19 active schemas/targets/*.json files so active target counts remain exact.",
+  "planned_targets": [],
+  "candidate_platforms": [
+    {
+      "platform": "掘金 (Juejin)",
+      "suggested_targets": ["juejin.article", "juejin.pin"],
+      "content_format": "Markdown 长文 / 沸点",
+      "difficulty": "低",
+      "batch": "第 1 批（国内技术/图文）",
+      "notes": "原生 Markdown 编辑器友好，国内开发者高频需求"
+    },
+    {
+      "platform": "CSDN",
+      "suggested_targets": ["csdn.article"],
+      "content_format": "Markdown 长文",
+      "difficulty": "低-中",
+      "batch": "第 1 批（国内技术/图文）",
+      "notes": "支持 MD 导入，分类/标签/原创声明结构清晰"
+    },
+    {
+      "platform": "X (Twitter)",
+      "suggested_targets": ["x.post", "x.article"],
+      "content_format": "图文/视频贴、长文",
+      "difficulty": "中",
+      "batch": "第 2 批（国际通用分发）",
+      "notes": "需注意海外登录态与风控，适合开源国际用户"
+    },
+    {
+      "platform": "YouTube",
+      "suggested_targets": ["youtube.video", "youtube.short"],
+      "content_format": "横屏/竖屏视频",
+      "difficulty": "中（优先 API / Studio）",
+      "batch": "第 2 批（国际通用分发）",
+      "notes": "YouTube Data API v3 可优先走官方 API 通道"
+    },
+    {
+      "platform": "即刻",
+      "suggested_targets": ["jike.post"],
+      "content_format": "短图文动态",
+      "difficulty": "低",
+      "batch": "社区共建",
+      "notes": "适合作为 publish-kit 社区 PR 示范平台"
+    },
+    {
+      "platform": "少数派 (sspai)",
+      "suggested_targets": ["sspai.article"],
+      "content_format": "技术与效率长文",
+      "difficulty": "低",
+      "batch": "社区共建",
+      "notes": "Markdown 友好，适合社区共建"
+    },
+    {
+      "platform": "博客园 / 思否",
+      "suggested_targets": ["cnblogs.article", "segmentfault.article"],
+      "content_format": "技术长文",
+      "difficulty": "低",
+      "batch": "社区共建",
+      "notes": "适合作为 publish-kit 社区 PR 示范平台"
+    },
+    {
+      "platform": "Medium",
+      "suggested_targets": ["medium.article"],
+      "content_format": "英文长文",
+      "difficulty": "中",
+      "batch": "第 2 批（国际通用分发）",
+      "notes": "面向海外开源分发闭环"
+    },
+    {
+      "platform": "LinkedIn",
+      "suggested_targets": ["linkedin.post"],
+      "content_format": "职业动态 / 图文",
+      "difficulty": "中",
+      "batch": "第 2 批（国际通用分发）",
+      "notes": "面向海外开源分发闭环"
+    }
+  ]
+}

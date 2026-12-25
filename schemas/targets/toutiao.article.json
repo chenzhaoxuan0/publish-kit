@@ -1,0 +1,258 @@
+{
+  "target": "toutiao.article",
+  "platform": "toutiao",
+  "format": "article",
+  "line": "longform",
+  "content_type": "longform",
+  "legacy_slot": "toutiao-article",
+  "label": "今日头条长文",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff"
+  ],
+  "script": "platforms/toutiao-article.mjs",
+  "url": "https://mp.toutiao.com/profile_v4/graphic/publish",
+  "measured": 90,
+  "limits": {
+    "title_max": 30,
+    "body_min_bytes": 500,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ],
+      "note": "封面提示「优质的封面有利于推荐，格式支持 JPEG、PNG」（R10 实测）→ webp 不收，收窄为 png/jpg/jpeg。"
+    },
+    "inline_images": {
+      "status": "optional",
+      "type": "string[]",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp"
+      ],
+      "note": "正文 GIF 实测保留动画（平台自动转存 CDN，约 10s）—— 驱动等待转存完成再回读，不断言 src 含原文件名。"
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 30,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true
+    },
+    "crosspost_weitoutiao": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "declarations": {
+      "status": "optional",
+      "type": "string[]",
+      "enum": [
+        "取材网络",
+        "引用站内",
+        "个人观点，仅供参考",
+        "引用AI",
+        "虚构演绎，故事经历",
+        "投资观点，仅供参考",
+        "健康医疗分享，仅供参考"
+      ],
+      "readback": true,
+      "note": "R17-B 7/7 全枚举（input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked）。"
+    },
+    "cover_mode": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "single",
+        "triple",
+        "none"
+      ],
+      "readback": true,
+      "note": "展示封面 radio 单图/三图/无封面，页面三个默认都未选（R10 实测，不选=平台保持默认）。single 必须配 cover 资产（单图未传图会被平台封面校验拦）；none 最稳且与 cover 资产互斥。R11 已支持驱动写入+回读。"
+    },
+    "original_first": {
+      "status": "forbidden_write",
+      "reason": "声明首发「头条首发」checkbox（符合首发质量标准且 72 小时内仅在头条发布可享额外激励分成）。激励类承诺性声明，策略排除，只读禁止写入。"
+    },
+    "ad_enabled": {
+      "status": "forbidden_write",
+      "reason": "投放广告 radio（投放广告赚收益/不投放广告），页面默认均未选。广告类开关，只读禁止写入（保持平台默认）。"
+    },
+    "collection": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "location": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    },
+    "schedule_at": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    }
+  },
+  "page_controls": [
+    {
+      "id": "title",
+      "label": "标题",
+      "type": "textarea (2~30字)",
+      "location": "顶部",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R7/R11/R15）"
+    },
+    {
+      "id": "body",
+      "label": "正文",
+      "type": "ProseMirror",
+      "location": "主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（自动落草稿）"
+    },
+    {
+      "id": "inline_images",
+      "label": "正文插图（data-URI 内联）",
+      "type": "剪贴板粘贴 + CDN 回读",
+      "location": "主区",
+      "field": "assets.inline_images",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "已 live 验收（GIF 保留动画 + R15 异图 2/2 闭环）"
+    },
+    {
+      "id": "cover_mode",
+      "label": "展示封面（单图/三图/无封面）+ 上传",
+      "type": "radio + 封面抽屉",
+      "location": "封面区",
+      "field": "fields.cover_mode / assets.cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "已 live 验收（single R15 20/20、none R11 绿；triple 三图未实测）"
+    },
+    {
+      "id": "location",
+      "label": "添加位置（城市下拉）",
+      "type": "byte-select",
+      "location": "发文设置区",
+      "field": "fields.location",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "已 live 验收（round1/R9）"
+    },
+    {
+      "id": "crosspost_weitoutiao",
+      "label": "同步发微头条（联动）",
+      "type": "checkbox",
+      "location": "发文设置区",
+      "field": "fields.crosspost_weitoutiao",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰（默认保关）",
+      "verified_round": "R9",
+      "notes": "已 live 验收（默认关闭防越权联发）"
+    },
+    {
+      "id": "declarations",
+      "label": "作品声明（7 项全枚举）",
+      "type": "span.byte-checkbox-group.group ×7",
+      "location": "发文设置区",
+      "field": "fields.declarations / ai_generated",
+      "status": "supported",
+      "skip_unset": "✅ 显式值优先（OP_STATELESS=1 禁用隐式 AI 兜底）",
+      "verified_round": "R17",
+      "notes": "已 live 验收（r17-06 20/20）；7/7 全枚举（含 引用AI(3)，共享 setToutiaoDeclarations，精确 input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked 回读）"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时发布（面板只读校验）",
+      "type": "button + .common-timing-picker",
+      "location": "底部按钮旁",
+      "field": "fields.schedule_at",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "仅支持只读校验，不设未来时间"
+    },
+    {
+      "id": "collection",
+      "label": "添加至合集",
+      "type": "button + modal (.byte-modal-wrapper)",
+      "location": "发文设置区 (.collection-form-item)",
+      "field": "fields.collection",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 实探按钮 section.collection-wrapper button.collection-btn 及弹窗 div.byte-modal-wrapper（标题「添加合集」、空态「暂无合集可选择」、取消/确定）；当前账号无合集条目待补采"
+    },
+    {
+      "id": "original_first",
+      "label": "声明首发（头条首发）",
+      "type": "checkbox (.exclusive-checkbox-wraper)",
+      "location": "发文设置区",
+      "field": "fields.original_first",
+      "status": "forbidden_write",
+      "skip_unset": "—（只读不改）",
+      "verified_round": "R17-B",
+      "notes": "红线 forbidden_write（72h 激励承诺声明）"
+    },
+    {
+      "id": "ad_enabled",
+      "label": "投放广告（投放/不投放）",
+      "type": "radio",
+      "location": "发文设置区",
+      "field": "fields.ad_enabled",
+      "status": "forbidden_write",
+      "skip_unset": "—（只读不改）",
+      "verified_round": "R17-B",
+      "notes": "红线 forbidden_write（商业广告开关）"
+    },
+    {
+      "id": "publish_btn",
+      "label": "预览并发布按钮",
+      "type": "action button",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R15",
+      "notes": "红线#1 永不点击发布"
+    }
+  ]
+}

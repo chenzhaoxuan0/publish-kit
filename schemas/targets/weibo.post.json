@@ -1,0 +1,188 @@
+{
+  "target": "weibo.post",
+  "platform": "weibo",
+  "format": "post",
+  "line": "image",
+  "content_type": "image-text",
+  "legacy_slot": "weibo",
+  "label": "微博",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff",
+    "auto_publish"
+  ],
+  "script": "platforms/weibo.mjs",
+  "url": "https://weibo.com/upload/channel",
+  "measured": 28,
+  "limits": {
+    "images_min": 1,
+    "images_max": 18,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "images": {
+      "status": "required",
+      "type": "string[]",
+      "min": 1,
+      "max": 18,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "gif"
+      ],
+      "note": "R11-D11：formats 增补 gif —— R10 实测（gif-format-report.md）微博写作框（九宫格）接收 .gif 且保留动画，旧白名单把合法通路拒在 op validate（R11-12 实测 VALIDATE_FAILED unsupported_format）。"
+    }
+  },
+  "fields": {
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true
+    },
+    "content_declaration": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "none",
+        "original",
+        "reprint",
+        "ai",
+        "fiction"
+      ],
+      "readback": true,
+      "note": "R17-B 5/5 全枚举：无 / 内容为自主创作 / 内容为转载 / 内容由AI生成 / 内容为虚构演绎（选中类 _btnActive_hs3mk_23）。"
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "title": {
+      "status": "unsupported",
+      "reason": "weibo.post has no standalone title box"
+    },
+    "visibility": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "public",
+        "followers",
+        "friends",
+        "self",
+        "group"
+      ],
+      "readback": true,
+      "note": "R17-B 5/5 全枚举：公开 / 粉丝 / 好友圈 / 仅自己可见 / 群可见（选中类 woo-pop-item-cur）。"
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "super_topic": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "poll": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "body",
+      "label": "正文",
+      "type": "textarea._input_1rz8r_8",
+      "location": "首页写作框",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R17-B",
+      "notes": "已 live 验收（R4/R9/R11）；R17-B 核实精确选择器与计数器 ._count_1rz8r_37"
+    },
+    {
+      "id": "images",
+      "label": "图片上传（九宫格，含 GIF）",
+      "type": "file input (multiple, input._file_hqmwy_20)",
+      "location": "工具条「图片」",
+      "field": "assets.images",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R17-B",
+      "notes": "已 live 验收（GIF 闭环）；accept 含 image/* 与 video/*"
+    },
+    {
+      "id": "content_declaration",
+      "label": "内容声明（5 枚举下拉）",
+      "type": "popover (div._popContent_1rz8r_130, button._btn_hs3mk_22)",
+      "location": "工具条「内容声明」",
+      "field": "fields.content_declaration / ai_generated",
+      "status": "supported",
+      "skip_unset": "✅ 显式值优先（OP_STATELESS=1 禁用隐式 AI 兜底）",
+      "verified_round": "Wave 2B",
+      "notes": "Wave 2B 扩至 5/5 全枚举（none/original/reprint/ai/fiction），回读 _btnActive_hs3mk_23 + 触发器 div._text_1rz8r_117；待 live 复验"
+    },
+    {
+      "id": "visibility",
+      "label": "可见范围（5 枚举）",
+      "type": "popover (div.woo-pop-main._pop2_1oo0f_31)",
+      "location": "发送按钮旁 (div._limits_1oo0f_2)",
+      "field": "fields.visibility",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "Wave 2B",
+      "notes": "Wave 2B 实现 5/5 全枚举（public/followers/friends/self/group），回读 woo-pop-item-cur + div._text_1oo0f_5；待 live 复验"
+    },
+    {
+      "id": "topics",
+      "label": "话题",
+      "type": "# 按钮/插入",
+      "location": "工具条",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "仅可随正文纯文本输入，无独立话题控件驱动"
+    },
+    {
+      "id": "more_menu",
+      "label": "更多菜单（8 项：直播/点评/地点/超话/新鲜事/问答/专栏/商品）",
+      "type": "popover (div.woo-pop-main.woo-pop-start)",
+      "location": "工具条「更多」",
+      "field": "fields.super_topic",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 实探 8 项精确文案；当前账号更多菜单内无「投票」项"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时微博（VIP 门控）",
+      "type": "icon (div._timer_2z30i_3 div[title=\"定时微博\"])",
+      "location": "工具条",
+      "field": "fields.schedule_at",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "R17-B 确认存在 VIP 皇冠门控入口（普通账号不可用，未点击）"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发送按钮",
+      "type": "button._btn_2z30i_68",
+      "location": "右下角",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R17-B",
+      "notes": "红线#1 永不点击发送（安全距离 >40px 护栏）"
+    }
+  ]
+}

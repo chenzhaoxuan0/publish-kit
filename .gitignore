@@ -1,31 +1,32 @@
-# 用户配置（含内容领域偏好、公众号凭证）——不进版本控制
+# User configuration (may contain preferences or API credentials) — never commit
 config.yaml
 config.yaml.bak
+*.local.json
 
-# 出口 IP 记录（含本机公网 IP 与变更历史）——不入库
+# Egress IP record — never commit
 wechat-ip.json
 
-# 截图留档
+# Screenshots & logs
 screenshots/
-
-# 每平台运行日志（含步骤耗时与告警，量大会撑爆仓库）
 logs/
-
-# 发布台账（可能含内容标识与发布链接，属本地运行状态）
-publish-ledger.yaml
-publish-ledger.yaml.tmp
-
-# 专用浏览器 profile：里面是各平台登录态（cookie/token），绝不入库
-.browser-profile/
-
-# 依赖
-node_modules/
-
-# 逐平台调试截图（脚本每步自动落盘，正常使用会产生）
 dbg-*.png
 *.log
 
-# 运行时缓存、结果文件与配额状态
+# Local ledger & delivery staging directories
+deliveries/
+ledger/
+0[1]_deliveries/
+0[3]_ledger/
+05_ops/
+publish-ledger.yaml
+publish-ledger.yaml.tmp
+
+# Browser profile (contains session cookies/tokens) — never commit
+.browser-profile/
+
+# Dependencies & temp caches
+node_modules/
 .cache/
+.tmp/
 result-*.json
 publish-quota.json

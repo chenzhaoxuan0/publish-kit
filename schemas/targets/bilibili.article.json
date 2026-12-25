@@ -1,0 +1,266 @@
+{
+  "target": "bilibili.article",
+  "platform": "bilibili",
+  "format": "article",
+  "line": "longform",
+  "content_type": "longform",
+  "legacy_slot": "bilibili-opus",
+  "label": "B站专栏文章",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff"
+  ],
+  "script": "platforms/bilibili-opus.mjs",
+  "url": "https://member.bilibili.com/platform/upload/text/new-article",
+  "measured": 125,
+  "limits": {
+    "title_max": 50,
+    "body_max": 100000,
+    "body_min_bytes": 500,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp"
+      ]
+    },
+    "inline_images": {
+      "status": "optional",
+      "type": "string[]",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 50,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "max_len": 100000,
+      "unit": "code_points",
+      "readback": true
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "original": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "visibility": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "all",
+        "self"
+      ],
+      "readback": true
+    },
+    "comment_enabled": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "featured_comment": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "schedule_at": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "topics": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "anthology": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "title",
+      "label": "标题",
+      "type": "textarea (≤50字)",
+      "location": "编辑器顶部",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R7/R9/R11）"
+    },
+    {
+      "id": "body",
+      "label": "正文（TipTap 两段式）",
+      "type": "TipTap ProseMirror (≤100k)",
+      "location": "编辑器主区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R11",
+      "notes": "已 live 验收；无 iframe"
+    },
+    {
+      "id": "inline_images",
+      "label": "正文插图（本地文件两段式）",
+      "type": "剪贴板 File 粘贴 + 图床回读",
+      "location": "编辑器主区",
+      "field": "assets.inline_images",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "PNG/JPG 已 live（R7）；GIF 存在 30s 滞留/读属性失败（RT-D15）"
+    },
+    {
+      "id": "cover",
+      "label": "自定义封面（开关+上传+裁剪）",
+      "type": "switch + dialog 上传",
+      "location": "底部「发布设置」面板",
+      "field": "assets.cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "已 live 验收（.cover-image img 回读）"
+    },
+    {
+      "id": "original",
+      "label": "原创声明",
+      "type": "checkbox (vui_checkbox)",
+      "location": "「发布设置」面板",
+      "field": "fields.original",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "ai_generated",
+      "label": "AI 辅助创作声明",
+      "type": "checkbox (vui_checkbox)",
+      "location": "「发布设置」面板",
+      "field": "fields.ai_generated",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "已 live 验收（R7/R9）"
+    },
+    {
+      "id": "visibility",
+      "label": "可见范围（所有人/仅自己）",
+      "type": "radio (vui_radio)",
+      "location": "「发布设置」面板",
+      "field": "fields.visibility",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "已 live 验收（round1/R9）"
+    },
+    {
+      "id": "comment_enabled",
+      "label": "评论开关",
+      "type": "switch (vui_switch)",
+      "location": "「发布设置」面板",
+      "field": "fields.comment_enabled",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "已 live 验收（round1/R9）"
+    },
+    {
+      "id": "featured_comment",
+      "label": "精选评论",
+      "type": "switch (vui_switch)",
+      "location": "「发布设置」面板",
+      "field": "fields.featured_comment",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "已 live 验收（round1/R9；按固定序避开互斥）"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时发布（开关+时间面板）",
+      "type": "switch + date-time-picker",
+      "location": "「发布设置」（+2h~7d）",
+      "field": "fields.schedule_at",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R9",
+      "notes": "仅支持只读校验面板展开，不设未来时间"
+    },
+    {
+      "id": "doc_import",
+      "label": "文档导入（.docx/.md）",
+      "type": "shadowRoot file input",
+      "location": "工具条 <eva3-toolbar-import>",
+      "field": "",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "synthetic-fill",
+      "notes": "已 live 验收（form-controls 独立支持）；未映射至 publish.json"
+    },
+    {
+      "id": "topics",
+      "label": "添加话题",
+      "type": "button + picker",
+      "location": "「发布设置」面板",
+      "field": "fields.topics",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R9/R10 已探明入口，业务字段未实现"
+    },
+    {
+      "id": "anthology",
+      "label": "选择文集",
+      "type": "button + picker",
+      "location": "「发布设置」面板",
+      "field": "fields.anthology",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R9/R10 已探明入口，业务字段未实现"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布 / 保存为草稿按钮",
+      "type": "action button",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R11",
+      "notes": "红线#1 永不点击发布"
+    }
+  ]
+}

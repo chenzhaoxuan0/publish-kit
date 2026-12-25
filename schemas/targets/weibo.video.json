@@ -1,0 +1,318 @@
+{
+  "target": "weibo.video",
+  "platform": "weibo",
+  "format": "video",
+  "line": "video",
+  "content_type": "video",
+  "legacy_slot": "weibo-video",
+  "label": "微博",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff",
+    "auto_publish"
+  ],
+  "script": "platforms/weibo-video.mjs",
+  "url": "https://weibo.com/upload/channel",
+  "measured": 82,
+  "limits": {
+    "title_max": 30,
+    "recommended_max_mb": 35,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "video": {
+      "status": "required",
+      "type": "string",
+      "formats": [
+        "mp4",
+        "mov"
+      ]
+    },
+    "cover_3x4": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    },
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 30,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": true
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true
+    },
+    "category": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "sub": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true
+    },
+    "source_type": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "original",
+        "recreate"
+      ],
+      "nullable": true,
+      "readback": true,
+      "page_required": true,
+      "note": "页面「类型 *」（原创/二创，两个 radio 默认都未选，R10 实测）。original→原创、recreate→二创。不填时发布按钮恒 disabled（必填），契约保持 optional 兼容既有 bundle，缺省由 validator 出 page_required 警告。"
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "ai_highlight": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "content_declaration": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "none",
+        "ai",
+        "reprint",
+        "fiction",
+        "personal_view",
+        "marketing"
+      ],
+      "readback": true,
+      "page_required": true,
+      "note": "页面「内容声明 *」必填下拉 6 枚举（R10 实测）：none=我的内容无需声明 / ai=含AI生成内容 / reprint=内容为转载 / fiction=含虚构演绎内容 / personal_view=个人观点，仅供参考 / marketing=内容含营销信息。显式给值驱动代选并严格回读（R11-D2：确定后面板必须关闭 + 重开读单选态/触发器文案）；未给值时仅 config declareAi 默认走 ai。"
+    },
+    "reprint_source": {
+      "status": "optional",
+      "type": "string",
+      "min_len": 2,
+      "readback": true,
+      "note": "R11-D2（R11-01 实测）：content_declaration=reprint 时平台额外必填「转载来源」（面板内输入框，≥2 字，空着点「确定」会被 toast「转载来源最少要输入 2 个字」拦住、面板关不掉）。驱动只在显式给值时代填（面板内原生 setter + 回读一致）；缺省时 validator 出 warning、驱动不代填不硬闯（收起面板转人工）。"
+    },
+    "allow_clip": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "页面「允许剪辑」switch，默认开（R10 实测）。R11 驱动只读回读；显式给值暂记 unverified（写值待 live 验证）。"
+    },
+    "related_original": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "页面「关联原视频」switch，默认关（二创视频关联原始完整视频）。R11 驱动只读回读。"
+    },
+    "visibility": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "collection": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "Appendix B column 3: out of Phase 1 scope"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "video_upload",
+      "label": "视频文件上传",
+      "type": "file input",
+      "location": "入口页（上传后进表单）",
+      "field": "assets.video",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R15",
+      "notes": "已 live 验收（R7/R11/R14/R15）"
+    },
+    {
+      "id": "title",
+      "label": "标题",
+      "type": "input (0~30字)",
+      "location": "表单区",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "body",
+      "label": "微博正文/简介",
+      "type": "textarea",
+      "location": "设置微博内容区",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R15",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "cover",
+      "label": "封面（3:4 竖版上传+裁剪）",
+      "type": "upload + crop",
+      "location": "封面区",
+      "field": "assets.cover_3x4 / cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R15",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "category",
+      "label": "分类 / 子频道",
+      "type": "wbpro-select 级联",
+      "location": "频道区",
+      "field": "fields.category / sub",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（R11 关 config 兜底）"
+    },
+    {
+      "id": "source_type",
+      "label": "类型 *（原创 / 二创）",
+      "type": "radio（页面必填，默认均未选）",
+      "location": "基本信息",
+      "field": "fields.source_type",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R14-A",
+      "notes": "已 live 验收（original + recreate 严格回读）"
+    },
+    {
+      "id": "content_declaration",
+      "label": "内容声明 *（6 枚举全支持）",
+      "type": "新 UI 声明面板 radio（必填）",
+      "location": "内容声明区",
+      "field": "fields.content_declaration / ai_generated",
+      "status": "supported",
+      "skip_unset": "❌ 常规模式 cfg.declareAi() 兜底（OP_STATELESS=1 已禁用）",
+      "verified_round": "R15",
+      "notes": "已 live 验收：6/6 全枚举闭环（none/fiction/reprint/personal_view/ai/marketing）"
+    },
+    {
+      "id": "reprint_source",
+      "label": "转载来源（选 reprint 时必填）",
+      "type": "面板内 input",
+      "location": "声明面板（选转载时显现）",
+      "field": "fields.reprint_source",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R11",
+      "notes": "已 live 验收（r11-01d 闭环）"
+    },
+    {
+      "id": "ai_highlight",
+      "label": "开启 AI 高光片段（全域分发）",
+      "type": "switch + 确认弹窗",
+      "location": "高级区",
+      "field": "fields.ai_highlight",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R7",
+      "notes": "R7 已通；授权衍生发布默认未填不碰，待 owner 确认策略"
+    },
+    {
+      "id": "allow_clip",
+      "label": "允许剪辑 / 关联原视频",
+      "type": "switch ×2（允许剪辑默认开）",
+      "location": "设置区",
+      "field": "fields.allow_clip / related_original",
+      "status": "partial",
+      "skip_unset": "⚠️ 无条件只读扫描",
+      "verified_round": "R11",
+      "notes": "仅只读回读；写值待 WB-SW 决策"
+    },
+    {
+      "id": "visibility",
+      "label": "可见范围（公开等）",
+      "type": "下拉选择器",
+      "location": "微博内容区",
+      "field": "fields.visibility",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 探明；未实现"
+    },
+    {
+      "id": "collection",
+      "label": "合集",
+      "type": "switch + picker",
+      "location": "设置区",
+      "field": "fields.collection",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 探明；未实现"
+    },
+    {
+      "id": "subtitles",
+      "label": "上传字幕",
+      "type": "link + 文件上传",
+      "location": "已上传视频区",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 探明；未实现"
+    },
+    {
+      "id": "highlights",
+      "label": "划重点（给视频添加重点）",
+      "type": "button（短视频 disabled）",
+      "location": "设置区",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R10",
+      "notes": "R10 探明；未实现"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布按钮",
+      "type": "action button",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R15",
+      "notes": "红线#1 永不点击发布"
+    }
+  ]
+}

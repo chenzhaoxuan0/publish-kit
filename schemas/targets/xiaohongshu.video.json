@@ -1,0 +1,202 @@
+{
+  "target": "xiaohongshu.video",
+  "platform": "xiaohongshu",
+  "format": "video",
+  "line": "video",
+  "content_type": "video",
+  "legacy_slot": "xiaohongshu-video",
+  "label": "小红书",
+  "automation": "manual",
+  "enabled": true,
+  "transports": [
+    "none"
+  ],
+  "default_transport": "none",
+  "endpoints": [
+    "manual_handoff"
+  ],
+  "script": null,
+  "url": "https://creator.xiaohongshu.com/publish/publish?target=video",
+  "measured": null,
+  "limits": {
+    "title_max": 20,
+    "body_max": 1000,
+    "tags_max": 10,
+    "forbid_url": false,
+    "forbid_contact": true
+  },
+  "assets": {
+    "video": {
+      "status": "required",
+      "type": "string",
+      "formats": [
+        "mp4",
+        "mov"
+      ]
+    },
+    "cover_3x4": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    },
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ]
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 20,
+      "unit": "code_points",
+      "nullable": true,
+      "readback": false
+    },
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "max_len": 1000,
+      "unit": "code_points",
+      "readback": false
+    },
+    "tags": {
+      "status": "optional",
+      "type": "string[]",
+      "max_items": 10,
+      "readback": false
+    }
+  },
+  "page_controls": [
+    {
+      "id": "video_upload",
+      "label": "视频上传",
+      "type": "网页上传（仅备料）",
+      "location": "创作者中心",
+      "field": "assets.video",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5 永久禁自动化"
+    },
+    {
+      "id": "cover",
+      "label": "封面（3:4）",
+      "type": "网页上传（仅备料）",
+      "location": "创作者中心",
+      "field": "assets.cover_3x4 / cover",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "title",
+      "label": "标题（≤20字）",
+      "type": "文本（仅离线校验）",
+      "location": "创作者中心",
+      "field": "fields.title",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "body",
+      "label": "正文（≤1000字，禁含网址）",
+      "type": "文本（仅离线校验）",
+      "location": "创作者中心",
+      "field": "fields.body_file",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "tags",
+      "label": "话题",
+      "type": "标签（仅备料）",
+      "location": "创作者中心",
+      "field": "fields.tags",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "ai_label",
+      "label": "AI 生成内容标识",
+      "type": "声明开关",
+      "location": "创作者中心",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "location_collection",
+      "label": "位置 / 合集",
+      "type": "picker",
+      "location": "创作者中心",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "mention",
+      "label": "@好友",
+      "type": "mention",
+      "location": "创作者中心",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时发布",
+      "type": "switch/time",
+      "location": "创作者中心",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "visibility_perms",
+      "label": "可见范围 / 评论与下载权限",
+      "type": "radio/switch",
+      "location": "创作者中心",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#5"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布视频按钮",
+      "type": "action button",
+      "location": "创作者中心",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "policy",
+      "notes": "红线#1 & #5 双重禁止"
+    }
+  ]
+}

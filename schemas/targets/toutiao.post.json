@@ -1,0 +1,199 @@
+{
+  "target": "toutiao.post",
+  "platform": "toutiao",
+  "format": "post",
+  "line": "image",
+  "content_type": "image-text",
+  "legacy_slot": "toutiao-post",
+  "label": "头条微头条",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff"
+  ],
+  "script": "platforms/toutiao-post.mjs",
+  "url": "https://mp.toutiao.com/profile_v4/weitoutiao/publish",
+  "measured": 35,
+  "limits": {
+    "forbid_url": false,
+    "forbid_contact": false,
+    "images_max": 9
+  },
+  "assets": {
+    "images": {
+      "status": "optional",
+      "type": "string[]",
+      "min": 0,
+      "max": 9,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "gif"
+      ],
+      "note": "R12 探针实测：点击工具条「图片」打开 upload-image-panel 面板后才挂载 2 个 accept=image/* multiple file input。"
+    }
+  },
+  "fields": {
+    "body_file": {
+      "status": "required",
+      "type": "path",
+      "readback": true,
+      "note": "ProseMirror 正文编辑器（.syl-editor .ProseMirror）；v2/stateless 可用内联 fields.body 替代。"
+    },
+    "location": {
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "添加位置（byte-select）；R12 实测操作前须先关闭「我知道了」引导 popover。"
+    },
+    "declarations": {
+      "status": "optional",
+      "type": "string[]",
+      "enum": [
+        "取材网络",
+        "引用站内",
+        "个人观点，仅供参考",
+        "引用AI",
+        "虚构演绎，故事经历",
+        "投资观点，仅供参考",
+        "健康医疗分享，仅供参考"
+      ],
+      "readback": true,
+      "note": "R12/R17-B 实探 7 项作品声明全等（input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked）。"
+    },
+    "topics": {
+      "status": "optional",
+      "type": "string[]",
+      "readback": true,
+      "note": "工具条「话题」入口，仅在显式提供时处理。"
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "向后兼容捷径：未提供 declarations 时 true 等价勾选「引用AI」。"
+    },
+    "original_first": {
+      "status": "forbidden_write",
+      "reason": "头条首发（72 小时激励承诺声明），策略排除，只读禁止写入。"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "body",
+      "label": "正文",
+      "type": "ProseMirror (.syl-editor .ProseMirror)",
+      "location": "写作主区（含旧草稿恢复提示）",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R17",
+      "notes": "已 live 验收（r17-04 20/20，R17-D2 SPA 水合等待闭环；insertText + 回读排除占位文本）"
+    },
+    {
+      "id": "images",
+      "label": "图片上传（两步式面板）",
+      "type": "工具条「图片」→ upload-image-panel 内 file input",
+      "location": "两步挂载",
+      "field": "assets.images",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17",
+      "notes": "已 live 验收（r17-04 20/20，两步打开 upload-image-panel 后 setInputFiles）"
+    },
+    {
+      "id": "location",
+      "label": "添加位置（先关引导 popover）",
+      "type": "byte-popover-open + byte-select",
+      "location": "设置区",
+      "field": "fields.location",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17",
+      "notes": "已 live 验收（r17-04 20/20，先关引导弹层再复用 setToutiaoLocation，filled_one_of unverified 分支通过）"
+    },
+    {
+      "id": "declarations",
+      "label": "作品声明（7 项全枚举）",
+      "type": "span.byte-checkbox-group.group ×7（input[value] 4/1/5/3/6/7/8）",
+      "location": "设置区",
+      "field": "fields.declarations / ai_generated",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R17",
+      "notes": "已 live 验收（r17-04 20/20，精确 input[value] 与 byte-checkbox-checked 回读）"
+    },
+    {
+      "id": "topics",
+      "label": "话题",
+      "type": "工具条「话题」picker",
+      "location": "工具条",
+      "field": "fields.topics",
+      "status": "partial",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "Wave 2B",
+      "notes": "Wave 2B 接线基础点击与记录；复杂联想选落待 live 复验"
+    },
+    {
+      "id": "doc_import",
+      "label": "文档导入",
+      "type": "工具条「文档导入」",
+      "location": "工具条",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R10/R12 探明；未实现"
+    },
+    {
+      "id": "emoji",
+      "label": "表情",
+      "type": "工具条「表情」picker",
+      "location": "工具条",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R10/R12 探明；低优先级"
+    },
+    {
+      "id": "save_draft_btn",
+      "label": "存草稿按钮",
+      "type": "byte-btn-default",
+      "location": "底部栏",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R12 探明；handoff 模式下不点击"
+    },
+    {
+      "id": "original_first",
+      "label": "声明首发（头条首发）",
+      "type": "checkbox",
+      "location": "设置区",
+      "field": "fields.original_first",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "激励类承诺性声明，策略禁止写入"
+    },
+    {
+      "id": "publish_btn",
+      "label": "发布 / 发布微头条按钮",
+      "type": "byte-btn-primary",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "红线#1 永不点击发布"
+    }
+  ]
+}

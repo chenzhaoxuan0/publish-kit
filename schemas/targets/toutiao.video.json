@@ -1,0 +1,256 @@
+{
+  "target": "toutiao.video",
+  "platform": "toutiao",
+  "format": "video",
+  "line": "video",
+  "content_type": "video",
+  "legacy_slot": "toutiao-video",
+  "label": "头条视频",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "ego-lite"
+  ],
+  "default_transport": "ego-lite",
+  "endpoints": [
+    "handoff"
+  ],
+  "script": "platforms/toutiao-video.mjs",
+  "url": "https://mp.toutiao.com/profile_v4/xigua/upload-video",
+  "measured": null,
+  "limits": {
+    "title_max": 30,
+    "body_max": 400,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "video": {
+      "status": "required",
+      "type": "string",
+      "formats": [
+        "mp4"
+      ],
+      "note": "R12 探针实测：上传 input accept 列表 .mp4,.flv,.wmv,.avi,.mov,…（隐藏、multiple）—— 本项目视频线统一出 mp4；平台侧限制 ≤32G / ≤3h（R10 空上传页实测）。R12 探针 setInputFiles 直接可传（4s 合成视频 4s 后表单就绪）。"
+    },
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "jpg",
+        "jpeg",
+        "png",
+        "webp"
+      ],
+      "aspect": "16:9",
+      "note": "封面**投递单通路**（RT-R14B-D1 方案 A，bundle 内首选）：引擎 video-lane 封面角色表已含 'cover'（publish-engine.mjs ['cover_3x4','cover_4x3','cover_16x9','cover']）→ 自动暂存 covers/<slot>-cover.<ext> → delivery.yaml platforms[].covers → publish-all 换算绝对路径喂 args.cover → 驱动主管道（toutiao-video.mjs 步骤9 applyCover）。douyin.video assets cover_3x4/cover_4x3/cover 同构先例（r11-05 live 走通）。formats/aspect 同 fields.cover 口径；assets 层比例判定走 judgeCoverAspect 默认 error（zhihu.article 资产封面同口径：比例不对在交接前拦下，非 16:9 在锁 16:9 canvas 的适配行为未实测）。fields.cover 通路说明见该字段 note。"
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 30,
+      "unit": "code_points",
+      "readback": true,
+      "note": "「标题」input[placeholder=请输入 1～30 个字符]。⚠ 平台上传成功后**自动预填文件名**（R12 探针：value='probe-4s'）→ 驱动必须显式覆盖并回读；回读不一致重试一次、仍不一致如实报 failed，绝不留文件名脏值交给发布。⚠ 平台标题计数器为平台自有口径（R12c 实测 22/30 ≠ code points，疑似全角 1 / 半角 0.5），**以回读全等为准**，勿按计数器反推误判。"
+    },
+    "body_file": {
+      "status": "optional",
+      "type": "path",
+      "max_len": 400,
+      "unit": "code_points",
+      "readback": true,
+      "note": "「视频简介」textarea[placeholder=请输入视频简介]，页面计数器 0/400（R12 探针实测）—— 上限比长文线（2000）短得多，validator 按 target 分档。"
+    },
+    "declarations": {
+      "status": "optional",
+      "type": "string[]",
+      "enum": [
+        "自行拍摄",
+        "引用站内",
+        "取自站外",
+        "AI生成",
+        "虚构演绎，故事经历",
+        "投资观点，仅供参考",
+        "健康医疗分享，仅供参考"
+      ],
+      "readback": true,
+      "note": "「作品声明」7 项 checkbox（byte-checkbox-group，R12 探针 checks 逐项实测，默认全部未勾）。⚠ 枚举值 = 探针 DOM 叶子**全等文案**（注意：是「取自站外」「AI生成」，不是长文线的「取材网络」「引用AI」—— 视频线文案与文章线不同，照抄页面，勿混用）。驱动逐项勾选 + 回读（input.checked 或 label checked 类），读不到如实 unverified；默认不勾。"
+    },
+    "visibility": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "public",
+        "followers",
+        "self"
+      ],
+      "readback": true,
+      "note": "「谁可以看」3 枚举 radio（byte-radio-group）：public=公开 / followers=粉丝可见 / self=仅我可见。默认公开，但 DOM **无选中标记**（R12 探针三枚 radio checked 全 false）→ 与 B站 video_visibility 同口径：public 免点 + 留证（dom_no_marker_default_public）；followers/self 必须真点 + 回读复核，标记读不到如实 unverified（不谎报 applied）。"
+    },
+    "generate_article": {
+      "status": "forbidden_write",
+      "reason": "「视频生成图文·生成图文」checkbox（勾选后额外得图文创作收益，R12 探针实测 label.byte-checkbox）。激励类，只读禁止写入 —— 驱动只观察，发现意外勾选态即告警并阻塞自动发布；契约给值即 error。"
+    },
+    "cover": {
+      "status": "optional",
+      "type": "path",
+      "formats": [
+        "jpg",
+        "jpeg",
+        "png",
+        "webp"
+      ],
+      "aspect": "16:9",
+      "readback": true,
+      "note": "「封面」本地上传线（R14-B live 探针 toutiao-video-cover-probe.md §1-§5 实拍）：上传封面入口（最小面积叶）→ m-poster-upgrade 弹层 → 「本地上传」tab → **懒挂载** input[type=file]（accept=image/jpg,image/jpeg,image/png,image/x-png,image/webp，**不弹 chooser** 直 setInputFiles）→ xigua-image-editor-core 编辑器（canvas 锁 16:9，888×499）→ btn-sure 确定 → **必出二级确认** button.m-button.red（唯一红按钮口径）→ 双弹层闭合写回表单。help 实拍口径：**16:9 建议 ≥1920×1080、≤20MB**；非 16:9 资产在锁 16:9 canvas 的适配行为未实测 → aspect 仅 warn 不拦。表单态回读锚 = .xigua-poster-editor .bg[style*=background-image]（**blob 停留不换 CDN，别等 http**）+ .xigua-image-modify（编辑/替换）；回读锚是 background-image 不是 <img>。页面「* 封面」必填星标（R12c 实测）→ 无资产时维持现状交人工（驱动 skipped_unset，平台默认抽帧），handoff 人工发布前需选/传封面。⚠ 通路（RT-R14B-D1）：bundle 内封面一律走 **assets.cover 投递单通路**（引擎暂存 covers/<slot>-cover → args.cover 绝对路径直达驱动）；本字段是直连驱动 fallback —— 引擎不暂存不改写 fields.cover，bundle 相对路径解析到投递目录必落空（0.5s fail-fast），仅直跑驱动传绝对路径时可达，validator 又拒绝绝对路径 → bundle 内实际不可用。"
+    },
+    "tags": {
+      "status": "unsupported",
+      "reason": "「话题」hash-tag-editor（arco-input-tag，「还可以添加10个话题」→ 上限 11）。业务字段（红线#3 不猜）+ 联想选择器未探 → 先不纳入。"
+    },
+    "collection": {
+      "status": "unsupported",
+      "reason": "「高级设置·合集」选择合集按钮。业务字段（红线#3：合集归属是业务判断），不猜。"
+    },
+    "expand_link": {
+      "status": "unsupported",
+      "reason": "「扩展链接」（在今日头条APP的固定位置插入链接）。低价值 + 入口结构未探，暂缓（proposal §3.1 P2）。"
+    }
+  },
+  "page_controls": [
+    {
+      "id": "video_upload",
+      "label": "视频文件上传",
+      "type": "隐藏 file input (setInputFiles)",
+      "location": "入口页（≤32G ≤3h）",
+      "field": "assets.video",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R14-B",
+      "notes": "已 live 验收（R12c/R14-B，4s 就绪）"
+    },
+    {
+      "id": "title",
+      "label": "标题（覆盖文件名预填）",
+      "type": "input (1~30字)",
+      "location": "基本信息",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "R14-B",
+      "notes": "已 live 验收（覆盖并回读全等）"
+    },
+    {
+      "id": "body",
+      "label": "视频简介",
+      "type": "textarea (≤400字)",
+      "location": "基本信息",
+      "field": "fields.body_file",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R14-B",
+      "notes": "已 live 验收"
+    },
+    {
+      "id": "cover",
+      "label": "封面上传（16:9 弹层四点击）",
+      "type": "m-poster-upgrade + 二级确认",
+      "location": "基本信息（页面带 *）",
+      "field": "assets.cover / fields.cover",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R14-B",
+      "notes": "已 live 验收（r14-05 24/24 PASS，bg_applied 回读）"
+    },
+    {
+      "id": "declarations",
+      "label": "作品声明（7 项全枚举）",
+      "type": "byte-checkbox-group ×7",
+      "location": "作品声明区",
+      "field": "fields.declarations",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R12d",
+      "notes": "已 live 验收（r12-03 38/38 包裹层多声明闭环）"
+    },
+    {
+      "id": "visibility",
+      "label": "谁可以看（公开/粉丝/仅我）",
+      "type": "byte-radio-group ×3",
+      "location": "底部发布设置",
+      "field": "fields.visibility",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "verified_round": "R12d",
+      "notes": "已 live 验收（public 免点 + followers/self 闭环）"
+    },
+    {
+      "id": "tags",
+      "label": "话题（上限 11）",
+      "type": "arco-input-tag (hash-tag-editor)",
+      "location": "基本信息",
+      "field": "fields.tags",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R12 探明组件；联想选落未实现"
+    },
+    {
+      "id": "collection",
+      "label": "合集",
+      "type": "button（选择合集）",
+      "location": "高级设置",
+      "field": "fields.collection",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R12 探明入口；业务字段未实现"
+    },
+    {
+      "id": "expand_link",
+      "label": "扩展链接",
+      "type": "link picker",
+      "location": "扩展链接区",
+      "field": "fields.expand_link",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R12 探明入口；未实现"
+    },
+    {
+      "id": "schedule_at",
+      "label": "定时发布",
+      "type": "button + 时间面板",
+      "location": "底部栏",
+      "field": "",
+      "status": "unsupported",
+      "skip_unset": "—",
+      "verified_round": "R12",
+      "notes": "R12 探明按钮；未实现只读校验"
+    },
+    {
+      "id": "generate_article",
+      "label": "视频生成图文",
+      "type": "checkbox (label.byte-checkbox)",
+      "location": "视频生成图文区",
+      "field": "fields.generate_article",
+      "status": "forbidden_write",
+      "skip_unset": "—（只读告警）",
+      "verified_round": "R12",
+      "notes": "红线 forbidden_write（激励类，只读防意外勾选）"
+    },
+    {
+      "id": "publish_btn",
+      "label": "存草稿 / 发布按钮",
+      "type": "action button",
+      "location": "底部栏",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—",
+      "verified_round": "R14-B",
+      "notes": "红线#1 永不点击发布"
+    }
+  ]
+}

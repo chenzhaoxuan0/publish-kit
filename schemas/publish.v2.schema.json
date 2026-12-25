@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Operation Publish Bundle Contract v2 (Stateless Single-File Capable)",
+  "description": "Backward-compatible v2 contract allowing single-file publish.json without assets.json manifest, inline fields.body string, and optional content_id/revision metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["targets"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^2\\.\\d+$",
+      "description": "Contract version in major.minor format; defaults to \"2.0\" in stateless mode."
+    },
+    "content_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional stable issue/content identifier. Auto-generated deterministically from file date + name + hash when omitted in v2/stateless mode."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional monotonically incremented revision. Defaults to 1 in v2/stateless mode."
+    },
+    "project": {
+      "type": "string",
+      "description": "Optional producer label only; grants zero authority."
+    },
+    "manifest": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Optional relative path to assets.json inside bundle root. When omitted in v2/stateless mode, media paths are validated directly on disk."
+    },
+    "common": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Shared defaults projected onto targets when supported. Supports inline `body` string as an alternative to `body_file`."
+    },
+    "targets": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "exclude_reason": { "type": "string" },
+          "assets": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                { "type": "string" },
+                { "type": "array", "items": { "type": "string" } }
+              ]
+            }
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "body": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Inline copy/body string. Alternative to body_file; if both are present, body_file takes precedence with an advisory warning."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
