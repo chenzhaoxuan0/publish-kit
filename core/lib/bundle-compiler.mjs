@@ -303,11 +303,15 @@ export function compileExecutionPlan({
       auto_publish: endpoint === 'auto_publish',
       downgrade_reason: downgradeReason,
       side_effect_note:
-        endpoint === 'draft'
-          ? 'API 真实草稿写入（上传素材并创建草稿箱条目）'
-          : endpoint === 'auto_publish'
-            ? '允许自动提交发布'
-            : '浏览器填单并交人（不点发布）',
+        endpoint === 'auto_publish'
+          ? '允许自动提交发布'
+          : targetId === 'x.post'
+            ? 'API 仅生成请求预览（dry-run，不发帖、零副作用）'
+            : targetId === 'youtube.video'
+              ? 'API 上传视频至 YouTube 私密态（YouTube Data API v3，强制 privacyStatus=private，不公开）'
+              : endpoint === 'draft'
+                ? 'API 真实草稿写入（公众号草稿箱，不群发）'
+                : '浏览器填单并交人（不点发布）',
       measured: spec.measured ?? regSpec?.measured ?? 60,
       exclusive: Boolean(regSpec?.exclusive),
       assets: tVal.assets,

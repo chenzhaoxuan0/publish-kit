@@ -1670,6 +1670,7 @@ export async function publishAll(opts = {}) {
     }
   }
 
+  const isStatelessRun = Boolean(opts.stateless || process.env.OP_STATELESS === '1');
   const results = [];
 
   async function runBatch(lanes, conc, { stagger = false } = {}) {
@@ -1834,7 +1835,7 @@ export async function publishAll(opts = {}) {
             });
             persistSingleSlot(r);
             results.push(r);
-            log(`  ${r.ok ? '✓' : '✗'} ${item.label} ${r.secs}s ${r.ok ? '' : '→ ' + r.error}${r.ledgerStatus ? ` [台账 ${r.ledgerStatus}]` : ''}`);
+            log(`  ${r.ok ? '✓' : '✗'} ${item.label} ${r.secs}s ${r.ok ? '' : '→ ' + r.error}${r.ledgerStatus ? ` [${isStatelessRun ? '状态' : '台账'} ${r.ledgerStatus}]` : ''}`);
           }
         }
       }
@@ -1955,14 +1956,19 @@ export async function publishAll(opts = {}) {
   const notClean = dirty.length + withGaps.length;
   // 没跑成、但已回队列（环境类失败，没锁槽）
   const returned = results.filter((r) => !r.ok && r.ledgerStatus === 'pending');
-  const isStatelessRun = Boolean(opts.stateless || process.env.OP_STATELESS === '1');
   const ledgerNote = (r) => {
     if (!r.ledgerStatus) return '';
     const side = r.sideEffect ? `（副作用 ${r.sideEffect}）` : '';
-    if (r.ledgerStatus === 'pending') return `已回队列、未锁槽${side} —— 修好环境直接重跑`;
+    if (r.ledgerStatus === 'pending') {
+      return isStatelessRun
+        ? `已回队列${side} —— 修好环境直接重跑`
+        : `已回队列、未锁槽${side} —— 修好环境直接重跑`;
+    }
     if (r.ledgerStatus === 'failed') {
       if (r.sideEffect === 'none' || r.sideEffect === 'draft') {
-        return `failed、未锁槽${side} —— 可直接重跑`;
+        return isStatelessRun
+          ? `failed${side} —— 修正后直接重新 submit`
+          : `failed、未锁槽${side} —— 可直接重跑`;
       }
       return isStatelessRun
         ? `failed、待核${side} —— 请查看该槽位 error 与 receipt_paths，修正后重新 submit`
@@ -1977,18 +1983,23 @@ export async function publishAll(opts = {}) {
   log('════════════════════════════════════════════════════');
   for (const r of results) {
     const outcome = classifySlotOutcome(r);
+    const slotCode = String(r.code || r.resJson?.code || '');
     const where = r.ok
-      ? r.apiLongform
-        ? '草稿箱（长文整篇）'
-        : r.api
-          ? `草稿箱（${r.imgCount} 图）`
-          : outcome === 'scheduled'
-            ? `已排期 ${r.resJson?.scheduleAt || ''}`
-            : outcome === 'published'
-              ? '已自动发布'
-              : outcome === 'sent_unconfirmed'
-                ? '已点发送·待核对'
-                : `空间 ${r.spaceName || ''}（id=${r.space}）`
+      ? slotCode === 'API_DRY_RUN_READY'
+        ? 'API 请求预览（dry-run，不发帖、零副作用）'
+        : r.key === 'youtube-video' && slotCode === 'HANDOFF_READY'
+          ? 'YouTube 私密态（privacyStatus=private，不公开）'
+          : r.apiLongform
+            ? '草稿箱（长文整篇）'
+            : r.api
+              ? `草稿箱（${r.imgCount} 图）`
+              : outcome === 'scheduled'
+                ? `已排期 ${r.resJson?.scheduleAt || ''}`
+                : outcome === 'published'
+                  ? '已自动发布'
+                  : outcome === 'sent_unconfirmed'
+                    ? '已点发送·待核对'
+                    : `空间 ${r.spaceName || ''}（id=${r.space}）`
       : r.error;
     const isDirty = dirty.includes(r) || withGaps.includes(r);
     const mark = !r.ok
@@ -2011,7 +2022,7 @@ export async function publishAll(opts = {}) {
     }
     if (!r.ok) {
       const ln = ledgerNote(r);
-      if (ln) log(`        · 台账：${ln}`);
+      if (ln) log(`        · ${isStatelessRun ? '状态' : '台账'}：${ln}`);
       if (r.retries) log(`        · 首轮错误：${r.firstError}`);
     }
     if (r.retried && r.noteExtra) {
@@ -2071,28 +2082,49 @@ export async function publishAll(opts = {}) {
       }
     }
     if (manual.length) {
-      log('');
-      log(`  👉 现在请逐个核对并点「发布」（${manual.length} 个）：`);
-      for (const r of manual) {
-        if (r.apiLongform) {
-          log(
-            `     · ${r.label} → 草稿箱（mp.weixin.qq.com「内容管理-草稿」），长文**整篇一条**（不分片、不带「（N/M）」）`
-          );
-        } else if (r.browserLongform && r.key === 'wechat-article') {
-          log(
-            `     · ${r.label} → ego lite 空间 ${r.spaceName || ''}（id=${r.space}）的 mp 编辑器，点「发表」（正文已用 wenyan HTML 粘贴）`
-          );
-          log('       ⚠ 封面是**永久素材**（占 1 条素材库配额）；正文图走 media/uploadimg，不占永久素材配额。');
-        } else if (r.api) {
-          log(`     · ${r.label} → 草稿箱（mp.weixin.qq.com「内容管理-草稿」），${r.imgCount} 图`);
-          log(
-            `       ⚠ 这 ${r.imgCount} 张是**永久素材**，已占素材库配额；这期不发的话要去后台删草稿+素材。`
-          );
-        } else {
-          log(`     · ${r.label} → 空间 ${r.spaceName}（spaceId=${r.space}）`);
-          if (!r.spaceName || !r.space) {
-            log('       ⚠️ **空间没记上** —— 到 ego lite 窗口里按平台找到对应的投稿页人工点发布。');
-            for (const h of r.spaceHints || []) log(`          · 原始输出：${h.trim()}`);
+      const apiPreviews = manual.filter((r) => String(r.code || r.resJson?.code || '') === 'API_DRY_RUN_READY');
+      const actionManual = manual.filter((r) => !apiPreviews.includes(r));
+      const hasBrowserManual = actionManual.some((r) => !r.api && !r.apiLongform);
+      if (apiPreviews.length) {
+        log('');
+        log(`  ✅ 已生成 ${apiPreviews.length} 个零副作用 API 请求预览（无需点击发布、无配额消耗）：`);
+        for (const r of apiPreviews) {
+          log(`     · ${r.label} → 仅生成 API 请求预览（dry-run，未发帖、零副作用）；可查看 receipt_paths 里的回执文件。`);
+        }
+      }
+      if (actionManual.length) {
+        log('');
+        log(`  👉 现在请逐个核对并点「发布」（${actionManual.length} 个）：`);
+        for (const r of actionManual) {
+          const isWechatSlot = r.key === 'wechat' || r.key === 'wechat-article';
+          if (r.key === 'youtube-video') {
+            log(
+              `     · ${r.label} → YouTube Studio 核对私密视频（privacyStatus=private，未公开；确认无误后再改为公开）`
+            );
+          } else if (r.apiLongform && isWechatSlot) {
+            log(
+              `     · ${r.label} → 草稿箱（mp.weixin.qq.com「内容管理-草稿」），长文**整篇一条**（不分片、不带「（N/M）」）`
+            );
+          } else if (r.browserLongform && r.key === 'wechat-article') {
+            log(
+              `     · ${r.label} → ego lite 空间 ${r.spaceName || ''}（id=${r.space}）的 mp 编辑器，点「发表」（正文已用 wenyan HTML 粘贴）`
+            );
+            log('       ⚠ 封面是**永久素材**（占 1 条素材库配额）；正文图走 media/uploadimg，不占永久素材配额。');
+          } else if (r.api && isWechatSlot) {
+            log(`     · ${r.label} → 草稿箱（mp.weixin.qq.com「内容管理-草稿」），${r.imgCount} 图`);
+            if (r.imgCount > 0 || (Array.isArray(r.materialIds) && r.materialIds.length > 0)) {
+              log(
+                `       ⚠ 这 ${r.imgCount || r.materialIds.length} 张是**永久素材**，已占素材库配额；这期不发的话要去后台删草稿+素材。`
+              );
+            }
+          } else if (r.api) {
+            log(`     · ${r.label} → API 已就绪（请查看回执文件确认结果）。`);
+          } else {
+            log(`     · ${r.label} → 空间 ${r.spaceName}（spaceId=${r.space}）`);
+            if (!r.spaceName || !r.space) {
+              log('       ⚠️ **空间没记上** —— 到 ego lite 窗口里按平台找到对应的投稿页人工点发布。');
+              for (const h of r.spaceHints || []) log(`          · 原始输出：${h.trim()}`);
+            }
           }
         }
       }
@@ -2107,8 +2139,10 @@ export async function publishAll(opts = {}) {
         }
         log('     · 实在补不了 → 直接在页面上手动补完再点发布。');
       }
-      log('  ⚠️ 表单内容只在页面内存里，**别刷新**；各平台「发布」别同时按，隔开 20 分钟。');
-      log('  📋 审核就在这一步做：逐个平台看一遍（内容/图/话题/AI 声明），确认无误再点。');
+      if (hasBrowserManual) {
+        log('  ⚠️ 表单内容只在页面内存里，**别刷新**；各平台「发布」别同时按，隔开 20 分钟。');
+        log('  📋 审核就在这一步做：逐个平台看一遍（内容/图/话题/AI 声明），确认无误再点。');
+      }
     } else if (notClean) {
       log('');
       log(`  ⛔ ${notClean} 个平台**核验清单不干净**（上面的「核验」行）—— 内容已经交割出去了，缺项只能去平台后台补`);

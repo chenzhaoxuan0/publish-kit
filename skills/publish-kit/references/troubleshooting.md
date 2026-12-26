@@ -1,4 +1,4 @@
-# publish-kit v2.2.1 排障速查
+# publish-kit v2.2.2 排障速查
 
 ## 常见现象与处置
 
@@ -13,6 +13,8 @@
 | `LOGIN_REQUIRED` (exit 10) | 浏览器登录态失效 | 请用户在浏览器窗口手动扫码，禁止自动重试或代点登录 |
 | `SLOT_FAILED` / `PARTIAL_FAILURE` (exit 20) | 单槽或部分槽位失败 | 查看各槽位 `code`、`error` 与 `receipt_paths` 对应回执 JSON |
 | `INVALID_ARGS` (exit 2) | CLI 参数错误或 schema 参数不合法 | 按提示修正参数后重跑 |
+
+> **多目标退出码优先级**：当所有失败槽位均为登录/凭据缺失时，退出码 `10`（`LOGIN_REQUIRED` / `CREDENTIALS_REQUIRED`）优先于 `20`（`SLOT_FAILED`）；仅当存在非鉴权类执行失败时返回 `20`。
 | `HANDOFF_TO_HUMAN` 附带警告文案 | 浏览器交割时的信息性提醒 | 非失败，停在发布按钮前交人工确认即可 |
 | `NO_SLOTS` | 无可执行槽位 | 检查 `dropped_slots` / `drop_reason` / `blocked_slots` |
 | `找不到 config.yaml` | 非 `--stateless` 模式下缺少外部配置 | 使用默认 `--stateless`，或将 `config.yaml` 放入 `defaultUserDataDir()` |

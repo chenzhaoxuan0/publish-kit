@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.2] - 2026-12-26
+
+### Fixed
+- **按平台精准化人类可读收尾文案（Polish #1）**：`x.post`（`API_DRY_RUN_READY`）与 `youtube.video`（`HANDOFF_READY` / `CREDENTIALS_REQUIRED`）不再输出公众号草稿箱、`mp.weixin.qq.com`、`永久素材`、`素材库配额` 或多余 `covers` 提醒；公众号永久素材配额提醒仅在真实上传素材数量 > 0 时打印。
+- **准确化 `--dry-run` `side_effect` 文案（Polish #2）**：`x.post` 显示「API 仅生成请求预览（dry-run，不发帖、零副作用）」；`youtube.video` 显示「API 上传视频至 YouTube 私密态（YouTube Data API v3，强制 privacyStatus=private，不公开）」；公众号保持草稿箱语义。
+- **退出码聚合优先级文档补齐（Polish #3）**：明确多目标运行中全为鉴权/凭据缺失时 exit `10` 优先于 exit `20`（`README.md`、`SKILL.md`、`troubleshooting.md`）。
+- **无状态模式去内部术语（Polish #4）**：人类可读日志将 `[台账 ...]` / `台账：...` 改为 `[状态 ...]` / `状态：...`（保留 JSON `ledgerStatus` 字段向后兼容）。
+
 ## [2.2.1] - 2026-12-26
 
 ### Fixed

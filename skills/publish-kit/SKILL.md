@@ -1,13 +1,13 @@
 ---
 name: publish-kit
 description: |
-  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.2.1, pure ESM).
+  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.2.2, pure ESM).
   22 active targets (19 auto + 3 manual), 190/236 (80.5%) coverage, ?=0 / 298 controls.
   Zero-browser official APIs (WeChat / YouTube / X) + EgoLite browser fill stopping before Publish.
   Flash-first 1-2 turn JSON workflow: init -> validate -> submit --mode review -> report & stop.
 ---
 
-# publish-kit v2.2.1 (Flash-First Agent Skill)
+# publish-kit v2.2.2 (Flash-First Agent Skill)
 
 > **One `publish.json` v2: set fields are applied; unset fields are skipped untouched.**  
 > **单份 `publish.json` v2：有的就操作，没有的就跳过。** 默认 `--stateless`（无需 `config.yaml` 与 `assets.json`，支持内联 `fields.body`），**绝不点击发布**。
@@ -61,6 +61,8 @@ node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 | `10` | `LOGIN_REQUIRED` (browser) / `CREDENTIALS_REQUIRED` (API) | Auth missing: browser needs manual scan; API reports missing env vars in per-slot `error` (NOT browser login!) |
 | `11` | `PLAN_BLOCKED` / `VALIDATE_FAILED` | Failed offline validation/preflight; zero browser opened |
 | `20` | `SLOT_FAILED` / `PARTIAL_FAILURE` | One or more slots failed; inspect per-slot `code`, `error`, and `receipt_paths` |
+
+> **Aggregate precedence**: in multi-target runs, exit `10` (`LOGIN_REQUIRED` / `CREDENTIALS_REQUIRED`) takes precedence over `20` (`SLOT_FAILED`) when every failing slot is an auth/credential prerequisite so callers see the actionable root cause immediately; `20` is returned when any slot hits a non-auth execution failure.
 
 - `HANDOFF_TO_HUMAN` (`HANDOFF_READY`): form filled and handed off before Publish (**success**, not failure).
 - `NO_SLOTS`: 0 runnable slots; inspect `dropped_slots` / `drop_reason` / `blocked_slots`.

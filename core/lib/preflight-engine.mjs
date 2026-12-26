@@ -394,7 +394,7 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
       if (!covers.length) {
         if (regSpec?.requiresCover === true) {
           e.push(`投递单没写 covers（${label}驱动要求封面必填）`);
-        } else {
+        } else if (key !== 'youtube-video') {
           w.push('投递单没写 covers（视频线封面）');
         }
       }

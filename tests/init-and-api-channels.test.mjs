@@ -154,6 +154,10 @@ test('v2.2.1 clean-env: text-only x.post submit --mode review exits 0 with API_D
       windowsHide: true,
     });
     assert.equal(dry.status, 0, dry.stderr || dry.stdout);
+    const dryOut = JSON.parse(dry.stdout);
+    const xPlanSlot = dryOut.plan_slots.find((s) => s.target === 'x.post');
+    assert.ok(xPlanSlot && !xPlanSlot.side_effect.includes('草稿箱'));
+    assert.match(xPlanSlot.side_effect, /dry-run|不发帖/);
     assert.equal(fs.existsSync(pkHome), false, '--dry-run must leave PUBLISH_KIT_HOME clean');
 
     const r = spawnSync(process.execPath, [cli, 'submit', pubPath, '--mode', 'review', '--json'], {
@@ -173,6 +177,10 @@ test('v2.2.1 clean-env: text-only x.post submit --mode review exits 0 with API_D
     assert.equal(rec.code, 'API_DRY_RUN_READY');
     assert.equal(rec.dryRun, true);
     assert.equal(r.stdout.includes('op ledger'), false);
+    const xLogs = (out.logs || []).join('\n');
+    for (const forbidden of ['mp.weixin.qq.com', '永久素材', '素材库配额', '草稿箱', '台账']) {
+      assert.equal(xLogs.includes(forbidden), false, `x.post logs must not contain ${forbidden}`);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -205,6 +213,18 @@ test('v2.2.1 clean-env: youtube.video CREDENTIALS_REQUIRED surfaces verbatim env
       }),
       'utf8'
     );
+    const ytDry = spawnSync(process.execPath, [cli, 'submit', pubPath, '--mode', 'review', '--dry-run', '--json'], {
+      cwd: ROOT,
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.equal(ytDry.status, 0, ytDry.stderr || ytDry.stdout);
+    const ytPlanSlot = JSON.parse(ytDry.stdout).plan_slots.find((s) => s.target === 'youtube.video');
+    assert.ok(ytPlanSlot && !ytPlanSlot.side_effect.includes('草稿箱'));
+    assert.match(ytPlanSlot.side_effect, /YouTube/i);
+    assert.match(ytPlanSlot.side_effect, /private/i);
+
     const r = spawnSync(process.execPath, [cli, 'submit', pubPath, '--mode', 'review', '--json'], {
       cwd: ROOT,
       env,
@@ -226,6 +246,10 @@ test('v2.2.1 clean-env: youtube.video CREDENTIALS_REQUIRED surfaces verbatim env
     assert.equal(rec.privacyOverridden, false);
     assert.equal(fs.existsSync(path.join(out.delivery_dir, 'video')), false);
     assert.equal(r.stdout.includes('op ledger'), false);
+    const ytLogs = (out.logs || []).join('\n');
+    for (const forbidden of ['mp.weixin.qq.com', '永久素材', '素材库配额', '草稿箱', '台账', '没写 covers']) {
+      assert.equal(ytLogs.includes(forbidden), false, `youtube.video logs must not contain ${forbidden}`);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

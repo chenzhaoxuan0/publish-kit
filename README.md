@@ -1,6 +1,6 @@
 # publish-kit
 
-[![Version](https://img.shields.io/badge/version-2.2.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.2.2-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
 [![Targets](https://img.shields.io/badge/targets-19%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
@@ -166,6 +166,8 @@ node bin/publish-kit.mjs submit api-demo.json --mode review --dry-run --json
 | `10` | `LOGIN_REQUIRED`（浏览器）/ `CREDENTIALS_REQUIRED`（API） | 鉴权缺失：浏览器需用户手动扫码；API 通道请查看槽位 `code` / `error` 中提示的缺失环境变量（非浏览器登录问题） |
 | `11` | `PLAN_BLOCKED` / `VALIDATE_FAILED` | 离线校验或体检阻断（如缺失必填素材），零开浏览器 |
 | `20` | `SLOT_FAILED` / `PARTIAL_FAILURE` | 单槽或部分槽位失败，检查各槽位 `code`、`error` 与 `receipt_paths` |
+
+> **多目标退出码优先级**：当所有失败槽位均为登录/凭据缺失时，退出码 `10`（`LOGIN_REQUIRED` / `CREDENTIALS_REQUIRED`）优先于 `20`（`SLOT_FAILED`），便于直接定位鉴权根因；仅当存在非鉴权类执行失败时返回 `20`。
 
 ## 核心安全红线
 
