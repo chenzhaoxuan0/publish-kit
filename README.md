@@ -1,6 +1,6 @@
 # publish-kit
 
-[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.1.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
 [![Targets](https://img.shields.io/badge/targets-17%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
@@ -11,15 +11,19 @@
 
 ---
 
-## 为什么做 publish-kit v2.0.0
+## 为什么做 publish-kit v2.1.0
 
-| 维度 | v1 (CJS + YAML 清单) | **v2.0.0 (ESM + 单文件 `publish.json` v2)** |
+| 维度 | v1 (CJS + YAML 清单) | **v2.1.0 (ESM + 单文件 `publish.json` v2)** |
 |---|---|---|
 | **输入形态** | `manifest.yaml` + 多文件 + 必填 `config.yaml` | **单份 `publish.json` v2**（`assets.json` 可选、支持内联 `fields.body`、`--stateless` 默认开） |
-| **目标覆盖** | 15 自动 + 1 人工 | **20 SSOT 目标（17 自动 + 3 小红书人工）**，嵌入机器可读 `page_controls` |
+| **目标覆盖** | 15 自动 + 1 人工 | **20 活跃 + 0 待建（17 自动 + 3 小红书人工）**，**67.3%（144/214）自动化覆盖率，`❓=0 / 275` 控件** |
+| **新目标扩展** | 手动复制三文件 | **内置 `publish-kit scaffold-target <platform>.<format>`**（自动生成 schema + driver + test） |
 | **依赖体积** | 含 `patchright` 重依赖 | **仅 `yaml` 一个运行时依赖**（纯 ESM，零浏览器下载） |
-| **安全基座** | 基础校验 | **`clickVerified` 坐标校验 + `slot-report` 逐字段回读 + 自安全硬脱敏扫描门禁** |
+| **安全基座** | 基础校验 | **`clickVerified` + 共享 cancel-only `verifySchedule` + `slot-report` + 自安全脱敏扫描门禁** |
 | **隐私隔离** | 配置与缓存位于仓库内 | **`defaultUserDataDir()` 外部隔离**（Windows `%LOCALAPPDATA%\publish-kit` / POSIX `~/.config/publish-kit`） |
+
+### 真机回归里程碑
+- `--group r17` **6/6 PASS** · `--group r18` **3/3 PASS** · `--group r19` **3/4 PASS**（`r19-02` 29/29、`r19-03` 22/22、`r19-04` 25/25；`r19-01` 21/24）。
 
 ---
 

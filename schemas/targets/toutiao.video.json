@@ -6,6 +6,7 @@
   "content_type": "video",
   "legacy_slot": "toutiao-video",
   "label": "头条视频",
+  "last_live_round": "Wave 4L-3 (r19-03-toutiao-video-controls 22/22 PASS, 30.1s)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -107,8 +108,18 @@
       "note": "「封面」本地上传线（R14-B live 探针 toutiao-video-cover-probe.md §1-§5 实拍）：上传封面入口（最小面积叶）→ m-poster-upgrade 弹层 → 「本地上传」tab → **懒挂载** input[type=file]（accept=image/jpg,image/jpeg,image/png,image/x-png,image/webp，**不弹 chooser** 直 setInputFiles）→ xigua-image-editor-core 编辑器（canvas 锁 16:9，888×499）→ btn-sure 确定 → **必出二级确认** button.m-button.red（唯一红按钮口径）→ 双弹层闭合写回表单。help 实拍口径：**16:9 建议 ≥1920×1080、≤20MB**；非 16:9 资产在锁 16:9 canvas 的适配行为未实测 → aspect 仅 warn 不拦。表单态回读锚 = .xigua-poster-editor .bg[style*=background-image]（**blob 停留不换 CDN，别等 http**）+ .xigua-image-modify（编辑/替换）；回读锚是 background-image 不是 <img>。页面「* 封面」必填星标（R12c 实测）→ 无资产时维持现状交人工（驱动 skipped_unset，平台默认抽帧），handoff 人工发布前需选/传封面。⚠ 通路（RT-R14B-D1）：bundle 内封面一律走 **assets.cover 投递单通路**（引擎暂存 covers/<slot>-cover → args.cover 绝对路径直达驱动）；本字段是直连驱动 fallback —— 引擎不暂存不改写 fields.cover，bundle 相对路径解析到投递目录必落空（0.5s fail-fast），仅直跑驱动传绝对路径时可达，validator 又拒绝绝对路径 → bundle 内实际不可用。"
     },
     "tags": {
-      "status": "unsupported",
-      "reason": "「话题」hash-tag-editor（arco-input-tag，「还可以添加10个话题」→ 上限 11）。业务字段（红线#3 不猜）+ 联想选择器未探 → 先不纳入。"
+      "status": "optional",
+      "type": "string[]",
+      "max_items": 10,
+      "readback": true,
+      "note": "Wave 4L-3 live-verified (r19-03 22/22 PASS, 30.1s): 「话题」hash-tag-editor arco-input-tag, max 10; insertText + Enter, readback .arco-tag-content; strict skip-unset."
+    },
+    "schedule_at": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 4L-3 live-verified (r19-03 22/22 PASS, 30.1s): cancel-only verify (open 定时发布 picker, verify controls, click 取消 only, never confirm); strict skip-unset."
     },
     "collection": {
       "status": "unsupported",
@@ -188,14 +199,15 @@
     },
     {
       "id": "tags",
-      "label": "话题（上限 11）",
+      "label": "话题（上限 10）",
       "type": "arco-input-tag (hash-tag-editor)",
       "location": "基本信息",
       "field": "fields.tags",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R12",
-      "notes": "R12 探明组件；联想选落未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-3 live-verified (r19-03 22/22 PASS, 30.1s); insertText + Enter with readback"
     },
     {
       "id": "collection",
@@ -221,14 +233,15 @@
     },
     {
       "id": "schedule_at",
-      "label": "定时发布",
-      "type": "button + 时间面板",
+      "label": "定时发布（只读取消校验）",
+      "type": ".action-footer-btn.timer + .byte-modal.common-timing-picker.video-publish-timer-picker",
       "location": "底部栏",
-      "field": "",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R12",
-      "notes": "R12 探明按钮；未实现只读校验"
+      "field": "fields.schedule_at",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-3 live-verified (r19-03 22/22 PASS, 30.1s); opens picker, verifies controls, clicks 取消 only, never confirm"
     },
     {
       "id": "generate_article",

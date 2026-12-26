@@ -83,6 +83,7 @@ function materializeCompiledDelivery({
       };
 
       if (fields.collection) entry.album = fields.collection;
+      if (fields.collection !== undefined) entry.collection = fields.collection;
       if (fields.music) entry.music = fields.music;
       if (fields.category) entry.category = fields.category;
       if (fields.sub) entry.sub = fields.sub;
@@ -110,6 +111,41 @@ function materializeCompiledDelivery({
       if (fields.location !== undefined) entry.location = fields.location;
       if (fields.topics !== undefined) entry.topics = fields.topics;
       if (fields.schedule_at !== undefined) entry.schedule_at = fields.schedule_at;
+      // Wave 4A 通用字段透传（zhihu.pin / zhihu.article / weibo.article）
+      if (fields.circle !== undefined) entry.circle = fields.circle;
+      if (fields.column !== undefined) entry.column = fields.column;
+      if (fields.fans_only_read !== undefined) entry.fans_only_read = fields.fans_only_read;
+      if (fields.recommend_article !== undefined) entry.recommend_article = fields.recommend_article;
+      // Wave 4C 通用字段透传（zhihu.article / bilibili.video / toutiao.video / weibo.video）
+      if (fields.reward_setting !== undefined) entry.reward_setting = fields.reward_setting;
+      if (fields.content_source !== undefined) entry.content_source = fields.content_source;
+      if (fields.self_shot !== undefined) entry.self_shot = fields.self_shot;
+      if (fields.question_submit !== undefined) entry.question_submit = fields.question_submit;
+      if (fields.fans_dynamic !== undefined) entry.fans_dynamic = fields.fans_dynamic;
+      if (fields.subtitles !== undefined) {
+        const subRaw = typeof fields.subtitles === 'object' && fields.subtitles !== null
+          ? String(fields.subtitles.path || fields.subtitles.file || '').trim()
+          : String(fields.subtitles || '').trim();
+        const subAbs = subRaw ? (path.isAbsolute(subRaw) ? subRaw : path.join(validation.bundle_root, subRaw)) : '';
+        if (subRaw && fs.existsSync(subAbs)) {
+          const sRel = `subtitles/${path.basename(subRaw)}`;
+          linkFileSafe(subAbs, path.join(stageDir, sRel));
+          entry.subtitles = typeof fields.subtitles === 'object' && fields.subtitles !== null
+            ? { ...fields.subtitles, path: sRel }
+            : sRel;
+        } else {
+          entry.subtitles = fields.subtitles;
+        }
+      }
+      if (fields.hide_in_space !== undefined) entry.hide_in_space = fields.hide_in_space;
+      if (fields.video_visibility !== undefined) entry.video_visibility = fields.video_visibility;
+      if (fields.watermark !== undefined) entry.watermark = fields.watermark;
+      if (fields.recreate_allowed !== undefined) entry.recreate_allowed = fields.recreate_allowed;
+      if (fields.close_danmaku !== undefined) entry.close_danmaku = fields.close_danmaku;
+      if (fields.comment_enabled !== undefined) entry.comment_enabled = fields.comment_enabled;
+      if (fields.featured_comment !== undefined) entry.featured_comment = fields.featured_comment;
+      if (fields.allow_clip !== undefined) entry.allow_clip = fields.allow_clip;
+      if (fields.related_original !== undefined) entry.related_original = fields.related_original;
 
       // Body file (convert Markdown -> platform HTML for longform auto slots;
       // materialize inline fields.body string into staging dir so all 16 drivers consume body_file unchanged)
@@ -199,12 +235,29 @@ function materializeCompiledDelivery({
           }
         }
         if (coverEntries.length) entry.covers = coverEntries;
+        if (assets.subtitles && !entry.subtitles) {
+          const sRel = `subtitles/${path.basename(assets.subtitles.path)}`;
+          linkFileSafe(assets.subtitles.abs, path.join(stageDir, sRel));
+          entry.subtitles = sRel;
+          jobAssets.subtitles = path.join(deliveryDir, sRel);
+        } else if (entry.subtitles) {
+          const subEntryPath = typeof entry.subtitles === 'object' && entry.subtitles !== null
+            ? String(entry.subtitles.path || entry.subtitles.file || '').trim()
+            : String(entry.subtitles || '').trim();
+          if (subEntryPath) {
+            jobAssets.subtitles = path.isAbsolute(subEntryPath) ? subEntryPath : path.join(deliveryDir, subEntryPath);
+          }
+        }
         if (Array.isArray(fields.tags) && fields.tags.length) {
-          const tRel = `tags/${s.slot}.txt`;
-          const tAbs = path.join(stageDir, tRel);
-          fs.mkdirSync(path.dirname(tAbs), { recursive: true });
-          fs.writeFileSync(tAbs, fields.tags.join('\n') + '\n', 'utf8');
-          entry.tags = tRel;
+          if (s.key === 'toutiao' || s.key === 'toutiao-video' || s.slot === 'toutiao-video') {
+            entry.tags = fields.tags;
+          } else {
+            const tRel = `tags/${s.slot}.txt`;
+            const tAbs = path.join(stageDir, tRel);
+            fs.mkdirSync(path.dirname(tAbs), { recursive: true });
+            fs.writeFileSync(tAbs, fields.tags.join('\n') + '\n', 'utf8');
+            entry.tags = tRel;
+          }
         }
       } else if (s.line === 'longform') {
         if (assets.cover) {

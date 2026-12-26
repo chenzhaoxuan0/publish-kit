@@ -80,6 +80,17 @@ import { assertAutoAllowed } from '../lib/platforms.mjs';
 import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledger.mjs';
 import { commitPublish, commitEnabled, waitForCommitSlot } from '../lib/publish-commit.mjs';
 import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/driver-contract.mjs';
+import { clickVerified } from '../lib/click.mjs';
+
+const wbClickAt = (page, pt, label, step = STEP, want = {}) =>
+  clickVerified(page, {
+    locate: async () => (pt ? { x: pt.x, y: pt.y, w: Math.max(pt.w || 24, 16), h: Math.max(pt.h || 24, 16) } : null),
+    want,
+    center: true,
+    settleMs: 80,
+    label,
+    log: (_t, m) => log(step, m),
+  }).catch(() => ({ ok: false, why: 'click_error' }));
 
 const STEP = 'weibo-video';
 const UPLOAD_URL = 'https://weibo.com/upload/channel';
@@ -639,6 +650,436 @@ export async function runDeclarationFlow({
   }
 }
 
+export const WEIBO_VIDEO_VISIBILITY = {
+  public: '公开',
+  fans: '粉丝',
+  friends: '好友圈',
+  self: '仅自己可见',
+  group: '群可见',
+};
+
+export async function dismissWeiboModalMask(page, step = STEP) {
+  const probeModal = () =>
+    page
+      .evaluate(() => {
+        const vis = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 1, height: 1 };
+          return r.width > 0 && r.height > 0;
+        };
+        const m = [...document.querySelectorAll('.woo-modal-main, .woo-dialog-main, [role="dialog"]')].find(vis) || null;
+        const mask = [...document.querySelectorAll('.woo-modal-mask')].find(vis) || null;
+        if (!m && !mask) return { open: false };
+        const text = String(m?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const btns = [...(m?.querySelectorAll('button, [role="button"], .woo-dialog-close, [aria-label="关闭"], [aria-label="close"]') || [])]
+          .map((b) => String(b.textContent || b.getAttribute?.('aria-label') || '').trim())
+          .filter(Boolean)
+          .slice(0, 8);
+        return {
+          open: true,
+          hasModal: Boolean(m),
+          hasMask: Boolean(mask),
+          modalCls: String(m?.className || '').slice(0, 60),
+          text,
+          btns,
+        };
+      })
+      .catch(() => ({ open: false }));
+
+  const first = await probeModal();
+  if (!first?.open) return true;
+  warn(step, `检测到微博浮层/遮罩待清理：${JSON.stringify({ cls: first.modalCls, hasMask: first.hasMask, text: first.text, btns: first.btns })}`);
+
+  // Wave 4C-3 / 4C-4：只点安全关闭按钮（含意外关闭确认框的「保持开启」，绝不点「仍要关闭/确认/确定/删除/发布/发送」），再关闭图标、Escape 兜底
+  const cancelBtn = await page
+    .evaluate(() => {
+      const m = [...document.querySelectorAll('.woo-modal-main, .woo-dialog-main, [role="dialog"]')].find((el) => {
+        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 1, height: 1 };
+        return r.width > 0 && r.height > 0;
+      });
+      if (!m) return null;
+      const safeRe = /^(保持开启|取消|关闭|知道了|我知道了|稍后再说|跳过)$/;
+      const btn =
+        [...m.querySelectorAll('button, [role="button"]')].find((b) => safeRe.test(String(b.textContent || '').trim())) ||
+        m.querySelector('.woo-dialog-close, button[aria-label="关闭"], [aria-label="close"]');
+      if (!btn) return null;
+      btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+      const r = btn.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+    })
+    .catch(() => null);
+  if (cancelBtn) {
+    await wbClickAt(page, cancelBtn, '关闭微博残留弹窗', step);
+    await sleep(250);
+    if (!(await probeModal())?.open) return true;
+  }
+  await page
+    .evaluate(() => {
+      const m = [...document.querySelectorAll('.woo-modal-main, .woo-dialog-main, [role="dialog"]')].find((el) => {
+        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 1, height: 1 };
+        return r.width > 0 && r.height > 0;
+      });
+      const safeRe = /^(保持开启|取消|关闭|知道了|我知道了|稍后再说|跳过)$/;
+      const btn =
+        [...(m?.querySelectorAll('button, [role="button"]') || [])].find((b) => safeRe.test(String(b.textContent || '').trim())) ||
+        m?.querySelector('.woo-dialog-close, button[aria-label="关闭"], [aria-label="close"]');
+      if (btn) btn.click();
+    })
+    .catch(() => {});
+  await sleep(250);
+  if (!(await probeModal())?.open) return true;
+  await page.keyboard?.press?.('Escape').catch(() => {});
+  await sleep(250);
+  const after = await probeModal();
+  if (after?.open) {
+    warn(step, `微博残留遮罩未消退：${JSON.stringify({ cls: after.modalCls, hasMask: after.hasMask, text: after.text })}`);
+  }
+  return !after?.open;
+}
+
+export async function readWeiboVideoVisibility(page, { scroll = false } = {}) {
+  return page
+    .evaluate((doScroll) => {
+      const t = document.querySelector('._limits_1oo0f_2 ._text_1oo0f_5');
+      if (!t) return null;
+      if (doScroll && t.scrollIntoView) t.scrollIntoView({ block: 'center' });
+      const r = t.getBoundingClientRect();
+      return { value: String(t.textContent || '').trim(), title: t.getAttribute('title') || '', x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+    }, scroll)
+    .catch(() => null);
+}
+
+export async function setWeiboVideoVisibility(page, want, { step = STEP, timeoutMs = 3000 } = {}) {
+  const label = WEIBO_VIDEO_VISIBILITY[String(want || '').trim().toLowerCase()];
+  if (!label) return { ok: false, status: 'failed', reason: `unknown_visibility:${want}` };
+  const cur = await readWeiboVideoVisibility(page, { scroll: true });
+  if (!cur) return { ok: false, status: 'unverified', reason: 'visibility_trigger_not_found' };
+  if (cur.value === label) return { ok: true, status: 'already_matched', actual: cur.value, label };
+  await wbClickAt(page, cur, '打开微博可见范围', step);
+  await humanDelay(500, 900, step);
+  const opt = await page
+    .evaluate((wantLabel) => {
+      const opts = [...document.querySelectorAll('.woo-pop-main .woo-pop-item-main')];
+      const hit = opts.find((o) => String(o.textContent || '').trim() === wantLabel);
+      if (!hit) return null;
+      hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+      const r = hit.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, n: opts.length };
+    }, label)
+    .catch(() => null);
+  if (!opt) {
+    const again = await readWeiboVideoVisibility(page);
+    if (again) await wbClickAt(page, again, '关闭微博可见范围', step);
+    return { ok: false, status: 'unverified', reason: `visibility_option_not_found:${label}` };
+  }
+  await wbClickAt(page, opt, `选择可见范围:${label}`, step);
+  await humanDelay(500, 900, step);
+  const deadline = Date.now() + timeoutMs;
+  let after = null;
+  while (Date.now() < deadline) {
+    after = await readWeiboVideoVisibility(page);
+    if (after && after.value === label) {
+      const popOpen = await page.evaluate(() => Boolean(document.querySelector('.woo-pop-main'))).catch(() => false);
+      if (popOpen) {
+        await wbClickAt(page, after, '收起微博可见范围', step);
+        await humanDelay(300, 600, step);
+      }
+      return { ok: true, status: 'applied', actual: after.value, label };
+    }
+    await sleep(150);
+  }
+  return { ok: false, status: 'unverified', reason: `visibility_readback_mismatch:${after?.value || 'null'}`, label };
+}
+
+async function readWeiboSwitch(page, labelText, { scroll = false } = {}) {
+  return page
+    .evaluate(({ want, doScroll }) => {
+      const labels = [...document.querySelectorAll('div,span,label')].filter((el) => {
+        const t = String(el.textContent || '').trim();
+        const r = el.getBoundingClientRect();
+        return t === want && r.width > 10 && r.height > 6;
+      });
+      labels.sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+      const label = labels[0];
+      if (!label) return null;
+      let row = label;
+      let sw = null;
+      while (row && row !== document.body) {
+        const cands = [...row.querySelectorAll('label.woo-switch-main')];
+        if (cands.length === 1) {
+          sw = cands[0];
+          break;
+        }
+        if (cands.length > 1) break;
+        row = row.parentElement;
+      }
+      if (!sw) return null;
+      if (doScroll && sw.scrollIntoView) sw.scrollIntoView({ block: 'center' });
+      const inp = sw.querySelector('input.woo-switch-input, input[type="checkbox"]');
+      const shadow = sw.querySelector('.woo-switch-shadow, [role="switch"]');
+      const isOn = inp ? Boolean(inp.checked) : Boolean(shadow && /woo-switch-checked|checked|active/i.test(String(shadow.className || '')));
+      const r = sw.getBoundingClientRect();
+      return { found: true, isOn, x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 14) };
+    }, { want: labelText, doScroll: scroll })
+    .catch(() => null);
+}
+
+export async function setWeiboVideoSwitch(page, labelText, want, { step = STEP, timeoutMs = 3000 } = {}) {
+  if (typeof want !== 'boolean') return { ok: false, status: 'failed', reason: 'invalid_type_boolean_expected' };
+  await dismissWeiboModalMask(page, step).catch(() => {});
+  const cur = await readWeiboSwitch(page, labelText, { scroll: true });
+  if (!cur) return { ok: false, status: 'unverified', reason: `switch_not_found:${labelText}` };
+  if (cur.isOn === want) return { ok: true, status: 'already_matched', actual: want };
+  // Wave 4C-3：wbClickAt 传 want={}，clickVerified 不拦遮罩 → 点击前必须先查 elementFromPoint 是否被 woo-modal-mask 挡住
+  const preMasked = await page
+    .evaluate(({ x, y }) => {
+      const hit = document.elementFromPoint?.(x, y);
+      return Boolean(hit && /woo-modal-mask/i.test(String(hit.className || '')));
+    }, { x: cur.x, y: cur.y })
+    .catch(() => false);
+  if (preMasked) {
+    return { ok: false, status: 'unverified', reason: `switch_blocked_by_modal_mask:${labelText}` };
+  }
+  const ck = await wbClickAt(page, cur, `${want ? '开启' : '关闭'}${labelText}`, step);
+  if (!ck?.ok) {
+    // 若被 .woo-modal-mask 遮挡则绝不盲点 DOM，诚实返回 unverified
+    const masked = await page
+      .evaluate(({ x, y }) => {
+        const hit = document.elementFromPoint?.(x, y);
+        return Boolean(hit && /woo-modal-mask/i.test(String(hit.className || '')));
+      }, { x: cur.x, y: cur.y })
+      .catch(() => false);
+    if (masked) {
+      return { ok: false, status: 'unverified', reason: `switch_blocked_by_modal_mask:${labelText}` };
+    }
+    warn(step, `开关「${labelText}」坐标点击未命中（${ck?.why || 'unknown'}）→ DOM label 兜底`);
+    await page
+      .evaluate((wantLabel) => {
+        const labels = [...document.querySelectorAll('div,span,label')].filter((el) => String(el.textContent || '').trim() === wantLabel);
+        labels.sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+        let row = labels[0];
+        while (row && row !== document.body) {
+          const cands = [...row.querySelectorAll('label.woo-switch-main')];
+          if (cands.length === 1) {
+            cands[0].click();
+            return;
+          }
+          if (cands.length > 1) return;
+          row = row.parentElement;
+        }
+      }, labelText)
+      .catch(() => {});
+  }
+  await humanDelay(500, 900, step);
+  // R19-B3：关闭「允许剪辑」时会弹出收益影响确认框（「仍要关闭」/「保持开启」），必须主动点「仍要关闭」并等遮罩退去
+  if (labelText === '允许剪辑' && want === false) {
+    const confirmDeadline = Date.now() + 2000;
+    let closeBtn = null;
+    while (Date.now() < confirmDeadline) {
+      closeBtn = await page
+        .evaluate(() => {
+          const vis = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 1, height: 1 };
+            return r.width > 0 && r.height > 0;
+          };
+          const modal = [...document.querySelectorAll('.woo-modal-main, .woo-dialog-main, [role="dialog"]')].find(
+            (m) => vis(m) && /仍要关闭|保持开启/.test(String(m.textContent || ''))
+          );
+          if (!modal) return null;
+          const btn = [...modal.querySelectorAll('button, [role="button"]')].find(
+            (b) => String(b.textContent || '').trim() === '仍要关闭'
+          );
+          if (!btn) return null;
+          btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+          const r = btn.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+        })
+        .catch(() => null);
+      if (closeBtn) break;
+      const curCheck = await readWeiboSwitch(page, labelText);
+      if (curCheck && curCheck.isOn === false) return { ok: true, status: 'applied', actual: false };
+      await sleep(150);
+    }
+    if (closeBtn) {
+      log(step, '检测到关闭「允许剪辑」确认框 → 按显式目标 allow_clip=false 点击「仍要关闭」');
+      const confirmCk = await wbClickAt(page, closeBtn, '确认仍要关闭允许剪辑', step);
+      if (!confirmCk?.ok) {
+        await page
+          .evaluate(() => {
+            const modal = [...document.querySelectorAll('.woo-modal-main, .woo-dialog-main, [role="dialog"]')].find((m) =>
+              /仍要关闭|保持开启/.test(String(m.textContent || ''))
+            );
+            const btn = [...(modal?.querySelectorAll('button, [role="button"]') || [])].find(
+              (b) => String(b.textContent || '').trim() === '仍要关闭'
+            );
+            if (btn) btn.click();
+          })
+          .catch(() => {});
+      }
+      // 等待 .woo-modal-mask 彻底消失，避免阻塞后续开关/封面
+      const maskDeadline = Date.now() + timeoutMs;
+      let maskCleared = false;
+      while (Date.now() < maskDeadline) {
+        maskCleared = await page
+          .evaluate(({ x, y }) => {
+            const mask = [...document.querySelectorAll('.woo-modal-mask')].find((el) => {
+              const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 1, height: 1 };
+              return r.width > 0 && r.height > 0;
+            });
+            const hit = document.elementFromPoint?.(x, y);
+            const hitMask = Boolean(hit && /woo-modal-mask/i.test(String(hit.className || '')));
+            return !mask && !hitMask;
+          }, { x: cur.x, y: cur.y })
+          .catch(() => false);
+        if (maskCleared) break;
+        await sleep(150);
+      }
+      if (!maskCleared) {
+        return { ok: false, status: 'unverified', reason: 'allow_clip_close_mask_not_cleared' };
+      }
+    }
+  }
+  const deadline = Date.now() + timeoutMs;
+  let after = null;
+  while (Date.now() < deadline) {
+    after = await readWeiboSwitch(page, labelText);
+    if (after && after.isOn === want) return { ok: true, status: 'applied', actual: want };
+    await sleep(150);
+  }
+  return { ok: false, status: 'unverified', reason: `switch_readback_mismatch:${labelText}=${after ? after.isOn : 'null'}` };
+}
+
+export async function uploadWeiboVideoSubtitle(page, file, { step = STEP, timeoutMs = 3000 } = {}) {
+  const f = abs(String(file || '').trim());
+  if (!f || !/\.srt$/i.test(f)) {
+    warn(step, `字幕文件校验失败（必须是 .srt）：${file}`);
+    return { ok: false, status: 'failed', reason: 'subtitle_must_be_srt' };
+  }
+  if (!fs.existsSync(f)) {
+    warn(step, `字幕文件不存在：${f}`);
+    return { ok: false, status: 'failed', reason: 'subtitle_file_missing' };
+  }
+  log(step, `准备上传微博字幕：${path.basename(f)}`);
+  const link = await page
+    .evaluate(() => {
+      const a = [...document.querySelectorAll('a')].find((x) => String(x.textContent || '').trim() === '上传字幕' && x.getBoundingClientRect().width > 0);
+      if (!a) return null;
+      a.scrollIntoView && a.scrollIntoView({ block: 'center' });
+      const r = a.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 14) };
+    })
+    .catch(() => null);
+  if (!link) return { ok: false, status: 'unverified', reason: 'subtitle_link_not_found' };
+  await wbClickAt(page, link, '打开微博上传字幕弹窗', step);
+  try {
+    const deadline = Date.now() + timeoutMs;
+    let inputReady = false;
+    while (Date.now() < deadline) {
+      await sleep(150);
+      inputReady = await page
+        .evaluate(() => Boolean(document.querySelector('.woo-modal-main input#uploadsrt[type="file"][accept=".srt"]')))
+        .catch(() => false);
+      if (inputReady) break;
+    }
+    if (!inputReady) return { ok: false, status: 'unverified', reason: 'subtitle_input_not_found' };
+    await page.setInputFiles('#uploadsrt', [slash(f)]);
+    await humanDelay(800, 1400, step);
+    const confirmDeadline = Date.now() + timeoutMs;
+    let confirm = null;
+    while (Date.now() < confirmDeadline) {
+      confirm = await page
+        .evaluate(() => {
+          const m = document.querySelector('.woo-modal-main');
+          const b = [...(m?.querySelectorAll('button') || [])].find((x) => String(x.textContent || '').trim() === '确认');
+          if (!b) return null;
+          if (b.disabled) return { disabled: true };
+          const r = b.getBoundingClientRect();
+          return { disabled: false, x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+        })
+        .catch(() => null);
+      if (confirm && !confirm.disabled) break;
+      await sleep(150);
+    }
+    if (!confirm || confirm.disabled) return { ok: false, status: 'unverified', reason: 'subtitle_confirm_disabled' };
+    await wbClickAt(page, confirm, '确认上传微博字幕', step);
+    const deadline2 = Date.now() + timeoutMs;
+    let closed = false;
+    while (Date.now() < deadline2) {
+      await sleep(150);
+      closed = await page
+        .evaluate(() => !document.querySelector('.woo-modal-main') && !document.querySelector('.woo-modal-mask'))
+        .catch(() => false);
+      if (closed) break;
+    }
+    if (!closed) return { ok: false, status: 'unverified', reason: 'subtitle_modal_not_closed' };
+    return { ok: true, status: 'applied', actual: path.basename(f) };
+  } finally {
+    // R19-A5：无论成功/失败，退出前必须收起残留弹窗与遮罩，防止阻塞后续开关和封面上传
+    await dismissWeiboModalMask(page, step).catch(() => {});
+  }
+}
+
+export async function applyWeiboVideoCollection(page, name, { step = STEP, timeoutMs = 3000 } = {}) {
+  const want = String(name || '').trim();
+  if (!want) return { ok: false, status: 'unverified', reason: 'collection_name_empty' };
+  const on = await setWeiboVideoSwitch(page, '合集', true, { step, timeoutMs });
+  if (!on.ok) return on;
+  await humanDelay(500, 900, step);
+  const picked = await page
+    .evaluate((wantName) => {
+      const block = [...document.querySelectorAll('div._gap1_hqe7u_163')].find(
+        (b) => /合集/.test(b.textContent || '') && b.querySelector('._scroll_hqe7u_105')
+      );
+      if (!block) return { picker: false };
+      const box = block.querySelector('._scroll_hqe7u_105');
+      const rows = [...box.querySelectorAll('div,label,li')].filter((el) => {
+        const t = String(el.textContent || '').trim();
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && t && t.length <= 80 && !el.querySelector('input[type="text"]');
+      });
+      const hits = rows.filter((el) => String(el.textContent || '').trim() === wantName);
+      hits.sort((a, b) => a.textContent.length - b.textContent.length);
+      const hit = hits[0];
+      if (hit) {
+        const inp = hit.querySelector('input[type="checkbox"]') || hit.closest('label')?.querySelector('input[type="checkbox"]');
+        if (inp && !inp.checked) hit.click();
+        const r = hit.getBoundingClientRect();
+        return { picker: true, found: true, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }
+      return { picker: true, found: false, texts: rows.slice(0, 10).map((e) => String(e.textContent || '').trim()) };
+    }, want)
+    .catch(() => ({ picker: false, found: false }));
+  if (!picked.picker) {
+    await setWeiboVideoSwitch(page, '合集', false, { step, timeoutMs }).catch(() => {});
+    return { ok: false, status: 'unverified', reason: 'collection_picker_not_found' };
+  }
+  if (!picked.found) {
+    await setWeiboVideoSwitch(page, '合集', false, { step, timeoutMs }).catch(() => {});
+    return { ok: false, status: 'unverified', reason: 'collection_not_found', diag: { options: picked.texts || [] } };
+  }
+  await wbClickAt(page, picked, `选择合集:${want}`, step);
+  await humanDelay(500, 900, step);
+  const verified = await page
+    .evaluate((wantName) => {
+      const block = [...document.querySelectorAll('div._gap1_hqe7u_163')].find(
+        (b) => /合集/.test(b.textContent || '') && b.querySelector('._scroll_hqe7u_105')
+      );
+      if (!block) return false;
+      return [...block.querySelectorAll('div,label,li')].some((el) => {
+        const t = String(el.textContent || '').trim();
+        const cb = el.querySelector?.('input[type="checkbox"]') || el.closest?.('label')?.querySelector('input[type="checkbox"]');
+        return t === wantName && cb && cb.checked;
+      }) || block.querySelector('input[type="text"]')?.value === wantName;
+    }, want)
+    .catch(() => false);
+  if (!verified) {
+    await setWeiboVideoSwitch(page, '合集', false, { step, timeoutMs }).catch(() => {});
+    return { ok: false, status: 'unverified', reason: 'collection_readback_mismatch' };
+  }
+  return { ok: true, status: 'applied', actual: want };
+}
+
 // ⚠ 导入即跑是平台脚本的惯例；验证脚本先置 globalThis.__OP_NO_AUTORUN = true → 这里只导函数、不跑填单
 (globalThis.__OP_NO_AUTORUN ? null : runDriver(async () => {
   // 自动化闸门：平台脚本开头必须调，防止「不小心」给 manual 平台跑自动化
@@ -669,6 +1110,19 @@ export async function runDeclarationFlow({
       args.reprintSource = job.fields.reprint_source;
     }
     // R11（R11-01）：允许剪辑 / 关联原视频 switch —— 契约转正，驱动本期只读回读
+    if (args.visibility === undefined && job.fields?.visibility !== undefined) args.visibility = job.fields.visibility;
+    if (args.subtitles === undefined && job.fields?.subtitles !== undefined) {
+      const baseDir = job.job_file ? path.dirname(path.dirname(job.job_file)) : '';
+      const raw = job.fields.subtitles;
+      if (typeof raw === 'object' && raw !== null) {
+        const sp = String(raw.path || raw.file || '').trim();
+        args.subtitles = { ...raw, path: sp && !path.isAbsolute(sp) && baseDir ? path.join(baseDir, sp) : sp };
+      } else {
+        const sp = String(raw || '').trim();
+        args.subtitles = sp && !path.isAbsolute(sp) && baseDir ? path.join(baseDir, sp) : sp;
+      }
+    }
+    if (args.collection === undefined && job.fields?.collection !== undefined) args.collection = job.fields.collection;
     if (args.allowClip === undefined && job.fields?.allow_clip !== undefined) args.allowClip = job.fields.allow_clip;
     if (args.relatedOriginal === undefined && job.fields?.related_original !== undefined) {
       args.relatedOriginal = job.fields.related_original;
@@ -1681,10 +2135,91 @@ export async function runDeclarationFlow({
   }
 
 
+  // ── 9.0 Wave 4C 控件：可见范围 / 开关 / 字幕 / 合集（严格 skip-unset）──────
+  await dismissWeiboModalMask(page, STEP).catch(() => {});
+  let weiboVisResult = null;
+  if (args.visibility === undefined || args.visibility === null || String(args.visibility).trim() === '') {
+    fieldsReport.skippedUnset('visibility', 'unset');
+  } else {
+    weiboVisResult = await setWeiboVideoVisibility(page, args.visibility, { step: STEP });
+    if (weiboVisResult.ok) {
+      fieldsReport.applied('visibility', job?.field_sources?.visibility || 'args', String(args.visibility), weiboVisResult.actual, weiboVisResult.status || 'applied');
+    } else if (weiboVisResult.status === 'failed') {
+      fieldsReport.failed('visibility', job?.field_sources?.visibility || 'args', String(args.visibility), 'failed', weiboVisResult.reason);
+    } else {
+      warn(STEP, `可见范围未确认（${weiboVisResult.reason}）`);
+      fieldsReport.unverified('visibility', job?.field_sources?.visibility || 'args', String(args.visibility), weiboVisResult.reason);
+    }
+  }
+
+  let weiboClipResult = null;
+  if (args.allowClip === undefined || args.allowClip === null) {
+    fieldsReport.skippedUnset('allow_clip', 'unset');
+  } else {
+    weiboClipResult = await setWeiboVideoSwitch(page, '允许剪辑', args.allowClip, { step: STEP });
+    if (weiboClipResult.ok) {
+      fieldsReport.applied('allow_clip', job?.field_sources?.allow_clip || 'args', args.allowClip, weiboClipResult.actual, weiboClipResult.status || 'applied');
+    } else if (weiboClipResult.status === 'failed') {
+      fieldsReport.failed('allow_clip', job?.field_sources?.allow_clip || 'args', args.allowClip, 'failed', weiboClipResult.reason);
+    } else {
+      warn(STEP, `允许剪辑未确认（${weiboClipResult.reason}）`);
+      fieldsReport.unverified('allow_clip', job?.field_sources?.allow_clip || 'args', args.allowClip, weiboClipResult.reason);
+    }
+  }
+
+  let weiboRelResult = null;
+  if (args.relatedOriginal === undefined || args.relatedOriginal === null) {
+    fieldsReport.skippedUnset('related_original', 'unset');
+  } else {
+    weiboRelResult = await setWeiboVideoSwitch(page, '关联原视频', args.relatedOriginal, { step: STEP });
+    if (weiboRelResult.ok) {
+      fieldsReport.applied('related_original', job?.field_sources?.related_original || 'args', args.relatedOriginal, weiboRelResult.actual, weiboRelResult.status || 'applied');
+    } else if (weiboRelResult.status === 'failed') {
+      fieldsReport.failed('related_original', job?.field_sources?.related_original || 'args', args.relatedOriginal, 'failed', weiboRelResult.reason);
+    } else {
+      warn(STEP, `关联原视频未确认（${weiboRelResult.reason}）`);
+      fieldsReport.unverified('related_original', job?.field_sources?.related_original || 'args', args.relatedOriginal, weiboRelResult.reason);
+    }
+  }
+
+  let weiboSubsResult = null;
+  if (args.subtitles === undefined || args.subtitles === null || String(args.subtitles).trim() === '') {
+    fieldsReport.skippedUnset('subtitles', 'unset');
+  } else {
+    const subPath = typeof args.subtitles === 'object' ? (args.subtitles.path || args.subtitles.file || '') : args.subtitles;
+    weiboSubsResult = await uploadWeiboVideoSubtitle(page, subPath, { step: STEP });
+    if (weiboSubsResult.ok) {
+      log(STEP, `字幕上传完成 ✓：${weiboSubsResult.actual}`);
+      fieldsReport.applied('subtitles', job?.field_sources?.subtitles || 'args', typeof args.subtitles === 'object' ? args.subtitles : String(args.subtitles), weiboSubsResult.actual, 'setInputFiles+confirm');
+    } else if (weiboSubsResult.status === 'failed') {
+      warn(STEP, `字幕上传失败（${weiboSubsResult.reason}）`);
+      fieldsReport.failed('subtitles', job?.field_sources?.subtitles || 'args', typeof args.subtitles === 'object' ? args.subtitles : String(args.subtitles), 'failed', weiboSubsResult.reason);
+    } else {
+      warn(STEP, `字幕上传未确认（${weiboSubsResult.reason}）`);
+      fieldsReport.unverified('subtitles', job?.field_sources?.subtitles || 'args', typeof args.subtitles === 'object' ? args.subtitles : String(args.subtitles), weiboSubsResult.reason);
+    }
+  }
+
+  let weiboCollResult = null;
+  if (args.collection === undefined || args.collection === null || String(args.collection).trim() === '') {
+    fieldsReport.skippedUnset('collection', 'unset');
+  } else {
+    weiboCollResult = await applyWeiboVideoCollection(page, args.collection, { step: STEP });
+    if (weiboCollResult.ok) {
+      fieldsReport.applied('collection', job?.field_sources?.collection || 'args', String(args.collection), weiboCollResult.actual, 'collection_selected');
+    } else if (weiboCollResult.status === 'failed') {
+      fieldsReport.failed('collection', job?.field_sources?.collection || 'args', String(args.collection), 'failed', weiboCollResult.reason);
+    } else {
+      warn(STEP, `合集未确认（${weiboCollResult.reason}）`);
+      fieldsReport.unverified('collection', job?.field_sources?.collection || 'args', String(args.collection), weiboCollResult.reason);
+    }
+  }
+  await dismissWeiboModalMask(page, STEP).catch(() => {});
+
   // ── 9a. 允许剪辑 / 关联原视频 switch 只读回读（R11-01；R10 实测：允许剪辑默认开）────
-  //   本期**只读**：写值通路待 live 验证，显式给值如实记 unverified，绝不盲点。
-  let allowClipObserved = null;
-  let relatedOriginalObserved = null;
+  //   保留回读留证；写入与 fieldsReport 已由 9.0 完成。
+  let allowClipObserved = weiboClipResult?.ok ? Boolean(weiboClipResult.actual) : null;
+  let relatedOriginalObserved = weiboRelResult?.ok ? Boolean(weiboRelResult.actual) : null;
   {
     const readWooSwitchByLabel = (labelText) =>
       page
@@ -1736,6 +2271,7 @@ export async function runDeclarationFlow({
   }
 
   // ── 10. 自定义封面（竖版 3:4，坑位②⑦⑧）───────────────────────────────
+  await dismissWeiboModalMask(page, STEP).catch(() => {});
   const locateCoverEntry = async () => {
     await page.evaluate(() => {
       const all = [...document.querySelectorAll('a,div,span,button')].filter(
@@ -1919,7 +2455,7 @@ export async function runDeclarationFlow({
     job,
     fieldsReport,
     risks: args.risks || [],
-    expectedFields: ['title', 'body_file', 'video', 'cover', 'source_type', 'category', 'sub', 'ai_highlight', 'content_declaration', 'reprint_source', 'allow_clip', 'related_original'],
+    expectedFields: ['title', 'body_file', 'video', 'cover', 'source_type', 'category', 'sub', 'ai_highlight', 'content_declaration', 'reprint_source', 'allow_clip', 'related_original', 'visibility', 'collection', 'subtitles'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {
@@ -1958,27 +2494,9 @@ export async function runDeclarationFlow({
       } else {
         fieldsReport.skippedUnset('reprint_source', 'unset');
       }
-      // ── allow_clip / related_original 只读回读（R11-01）──────────────────
-      //   显式给值 → 本期驱动不写（unverified），但把页面实测状态放进 reason 供人工比对；
-      //   未给值 → skipped_unset。
-      const clipWanted = args.allowClip !== undefined && args.allowClip !== null;
-      if (clipWanted) {
-        fieldsReport.unverified(
-          'allow_clip',
-          job?.field_sources?.allow_clip || 'args',
-          args.allowClip,
-          `write_not_implemented_in_r11（页面当前=${allowClipObserved === null ? '未读到' : allowClipObserved ? '开' : '关'}）`
-        );
-      } else fieldsReport.skippedUnset('allow_clip', 'unset');
-      const relWanted = args.relatedOriginal !== undefined && args.relatedOriginal !== null;
-      if (relWanted) {
-        fieldsReport.unverified(
-          'related_original',
-          job?.field_sources?.related_original || 'args',
-          args.relatedOriginal,
-          `write_not_implemented_in_r11（页面当前=${relatedOriginalObserved === null ? '未读到' : relatedOriginalObserved ? '开' : '关'}）`
-        );
-      } else fieldsReport.skippedUnset('related_original', 'unset');
+      // allow_clip / related_original 的写入与上报已在 9.0 完成（Wave 4C）。
+      void weiboVisResult;
+      void weiboCollResult;
     },
   });
 

@@ -6,6 +6,7 @@
   "content_type": "image-text",
   "legacy_slot": "zhihu",
   "label": "知乎",
+  "last_live_round": "Wave 4L-4 (r18-01-zhihu-pin-controls 20/20 PASS, 26.4s; --group r18 3/3 PASS)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -52,16 +53,35 @@
       "readback": true
     },
     "circle": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 4A offline implemented (R17-B div.css-uvu9rq → div.RingSetting-submenuBox), strict skip-unset, pending live verify."
     },
     "topics": {
       "status": "unsupported",
       "reason": "Appendix B column 3: explicit topic picker unsupported"
     },
-    "publish_settings": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3"
+    "comment_policy": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "all",
+        "filtered",
+        "followers_3d",
+        "following",
+        "none"
+      ],
+      "readback": true,
+      "note": "Wave 4L-3 live-verified (仅显示我筛选后的评论, R17-B button[aria-label=发布设置] → css-1qzaon3 → css-1w0tj8x ×5), strict skip-unset."
+    },
+    "schedule_at": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 4L-4 live-verified (r18-01 20/20 PASS, 26.4s) read-only verify via shared verifySchedule (cancel-only, never confirm), strict skip-unset."
     }
   },
   "page_controls": [
@@ -147,22 +167,24 @@
       "label": "发布设置·评论权限（5 枚举）",
       "type": "button[aria-label=\"发布设置\"] → button.css-1qzaon3 / css-1w0tj8x ×5",
       "location": "发布设置弹层",
-      "field": "fields.publish_settings",
-      "status": "unsupported",
-      "skip_unset": "—",
+      "field": "fields.comment_policy",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "skip_unset_verified": true,
       "verified_round": "R17-B",
-      "notes": "R17-B 清零缺口并全枚举：任何人都可以评论/仅显示我筛选后的评论/关注我3天及以上的人能评论/我关注的人能评论/不允许评论；选中含 svg.ZDI--Check24"
+      "notes": "Wave 4L-3 live-verified (仅显示我筛选后的评论); 全 5 枚举（任何人都可以评论/仅显示我筛选后的评论/关注我3天及以上的人能评论/我关注的人能评论/不允许评论），SVGAnimatedString 安全校验 svg.ZDI--Check24 与 .css-1gtde9q 回读"
     },
     {
       "id": "schedule_at",
-      "label": "发布设置·定时发布（30m~48h 弹窗）",
+      "label": "发布设置·定时发布（30m~48h 只读校验弹窗）",
       "type": "div.css-1er8cjk label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper",
       "location": "发布设置弹层",
-      "field": "",
-      "status": "unsupported",
-      "skip_unset": "—",
+      "field": "fields.schedule_at",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "skip_unset_verified": true,
       "verified_round": "R17-B",
-      "notes": "R17-B 全枚举（默认未勾；取消 button.css-e7n7wj / 确认 button.css-14y7lrs 禁点）"
+      "notes": "Wave 4L-4 live-verified (r18-01 20/20 PASS, 26.4s); 复用共享 verifySchedule 只读校验（必点取消 button.css-e7n7wj，绝不点确认 button.css-14y7lrs）"
     },
     {
       "id": "circle",
@@ -170,10 +192,11 @@
       "type": "div.css-uvu9rq → div.RingSetting-submenuBox",
       "location": "想法发布区",
       "field": "fields.circle",
-      "status": "unsupported",
-      "skip_unset": "—",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "skip_unset_verified": true,
       "verified_round": "R17-B",
-      "notes": "R17-B 补搜索框 input[placeholder=\"查找更多圈子\"]、仅圈子可见与列表项结构；业务字段未实现"
+      "notes": "Wave 4A offline implemented, pending live verify; 仅显式圈名触发（搜索 input[placeholder=\"查找更多圈子\"]，找不到如实 unverified）"
     },
     {
       "id": "publish_btn",

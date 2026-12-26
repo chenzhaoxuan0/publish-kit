@@ -6,6 +6,7 @@
   "content_type": "longform",
   "legacy_slot": "zhihu-article",
   "label": "知乎专栏文章",
+  "last_live_round": "Wave 4L-5 (r19-01 21/24: content_declaration & schedule_at live-verified; reward_setting and content_source/self_shot pending Wave 4P-2 probe & Wave 4C-5 fix)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -68,27 +69,77 @@
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "note": "Legacy compatibility field; prefer content_declaration."
+    },
+    "content_declaration": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "spoiler",
+        "medical",
+        "fiction",
+        "finance",
+        "ai",
+        "none"
+      ],
+      "readback": true,
+      "note": "Wave 4L-5 live-verified (r19-01 content_declaration PASS): 包含剧透 / 包含医疗建议 / 虚构创作 / 包含理财内容 / 包含 AI 辅助创作 作者对内容负责 / 无声明; strict skip-unset."
+    },
+    "reward_setting": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Wave 4C offline implemented (R18-probed): 送礼物设置, read-first default off; strict skip-unset, pending Wave 4P-2 probe & Wave 4C-5 fix (r19-01 21/24)."
+    },
+    "content_source": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "official",
+        "news",
+        "tv",
+        "print"
+      ],
+      "readback": true,
+      "note": "Wave 4C offline implemented (R18-probed): 官方网站 / 新闻报道 / 电视媒体 / 纸质媒体; strict skip-unset, pending Wave 4P-2 probe & Wave 4C-5 fix (r19-01 21/24: structured form)."
+    },
+    "self_shot": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Wave 4C offline implemented (R18-probed): optional 自行拍摄 inside 添加内容来源 modal; requires content_source."
+    },
+    "question_submit": {
+      "status": "optional",
+      "type": "string",
+      "readback": false,
+      "note": "R18-probed dynamic 投稿至问题 picker; not automated, explicit value reports unverified, unset is zero-touch skip."
     },
     "column": {
       "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "reason": "R18 live probe: current zhihu article editor has no 收录到专栏 control (platform_unavailable)"
     },
     "topics": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string[]",
+      "readback": false,
+      "note": "R18-probed dynamic 文章话题 picker; not automated, explicit value reports unverified, unset is zero-touch skip."
     },
     "schedule_at": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 4L-5 live-verified (r19-01 schedule_at PASS; R18-02 18/18 PASS) read-only verify via shared verifySchedule (cancel-only, never confirm), strict skip-unset."
     },
     "reprint_policy": {
       "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "reason": "R18 live probe: current zhihu article editor has no 转载规范 control (platform_unavailable)"
     },
     "comment_policy": {
       "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "reason": "R18 live probe: current zhihu article editor has no 评论权限 control (platform_unavailable)"
     }
   },
   "page_controls": [
@@ -138,14 +189,74 @@
     },
     {
       "id": "ai_generated",
-      "label": "创作声明（AI 辅助创作）",
+      "label": "创作声明（AI 辅助创作，legacy）",
       "type": "下拉选择器（空稿条件渲染）",
       "location": "发布设置面板",
       "field": "fields.ai_generated",
       "status": "supported",
-      "skip_unset": "❌ 常规模式 cfg.declareAi() 兜底（OP_STATELESS=1 已禁用）",
+      "skip_unset": "✅ 严格 skip-unset（OP_STATELESS=1 cfg.declareAi 禁用）",
       "verified_round": "R7",
-      "notes": "R7 已 live 验收；R17-B 核实空稿态不渲染（需带内容稿态显现）"
+      "notes": "R7 已 live 验收；legacy 兼容，优先使用 content_declaration"
+    },
+    {
+      "id": "content_declaration",
+      "label": "创作声明（R18 6 枚举）",
+      "type": "button[role=combobox] + div.Select-list[role=listbox] button.Select-option",
+      "location": "发布设置面板（带内容稿态）",
+      "field": "fields.content_declaration",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-5 live-verified (r19-01 content_declaration PASS); spoiler/medical/fiction/finance/ai/none"
+    },
+    {
+      "id": "reward_setting",
+      "label": "送礼物设置",
+      "type": "input#PublishPanel-RewardSetting-0 / -1",
+      "location": "发布设置面板（带内容稿态）",
+      "field": "fields.reward_setting",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4C offline implemented, pending Wave 4P-2 probe & Wave 4C-5 fix (r19-01 21/24); 先读默认关再按需写"
+    },
+    {
+      "id": "content_source",
+      "label": "内容来源（含自行拍摄）",
+      "type": "select + div.Modal 添加内容来源",
+      "location": "发布设置面板（带内容稿态）",
+      "field": "fields.content_source / fields.self_shot",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4C offline implemented, pending Wave 4P-2 probe & Wave 4C-5 fix (r19-01 21/24: structured form); official/news/tv/print + optional self_shot"
+    },
+    {
+      "id": "question_submit",
+      "label": "投稿至问题",
+      "type": "dynamic picker",
+      "location": "发布设置面板（带内容稿态）",
+      "field": "fields.question_submit",
+      "status": "partial",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "R18 实测动态推荐问题，未自动化；显式给值只报 unverified"
+    },
+    {
+      "id": "topics",
+      "label": "文章话题",
+      "type": "dynamic picker",
+      "location": "发布设置面板（带内容稿态）",
+      "field": "fields.topics",
+      "status": "partial",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "R18 实测动态话题搜索，未自动化；显式给值只报 unverified"
     },
     {
       "id": "toolbar_23",
@@ -171,69 +282,48 @@
     },
     {
       "id": "schedule_at",
-      "label": "定时发布（30m~48h 弹窗）",
-      "type": "label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper",
+      "label": "定时发布（30m~48h 只读校验弹窗）",
+      "type": "div.css-1c0wm40 label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper",
       "location": "内联「发布设置」区",
       "field": "fields.schedule_at",
-      "status": "unsupported",
-      "skip_unset": "—",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "skip_unset_verified": true,
       "verified_round": "R17-B",
-      "notes": "R17-B 实探开关默认未勾 + 弹窗日期/时/分 + 取消 button.css-e7n7wj / 确认 button.css-14y7lrs（禁点）；可升只读校验"
+      "notes": "Wave 4L-5 live-verified (r19-01 schedule_at PASS; r18-02 18/18 PASS); 复用共享 verifySchedule 只读校验（必点取消 button.css-e7n7wj，绝不点确认 button.css-14y7lrs）"
     },
     {
       "id": "column",
       "label": "专栏投稿（收录到专栏）",
-      "type": "picker（空稿条件渲染）",
+      "type": "picker（R18 实测不存在）",
       "location": "发布设置面板",
       "field": "fields.column",
       "status": "unsupported",
-      "skip_unset": "✅ 检测入口但不猜",
-      "verified_round": "R17-B",
-      "notes": "R17-B 空稿态 0 命中（条件渲染）；业务字段未实现"
-    },
-    {
-      "id": "topics",
-      "label": "话题绑定",
-      "type": "picker（空稿条件渲染）",
-      "location": "发布设置面板",
-      "field": "fields.topics",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R17-B",
-      "notes": "R17-B 空稿态 0 命中（条件渲染）；未实现"
+      "skip_unset": "✅ 严格 skip-unset",
+      "verified_round": "R18",
+      "notes": "R18 带内容稿态全页（含隐藏节点）0 命中，平台已无该控件"
     },
     {
       "id": "reprint_policy",
       "label": "转载规范（禁止转载/允许规范转载）",
-      "type": "radio / select（空稿条件渲染）",
+      "type": "radio / select（R18 实测不存在）",
       "location": "发布设置面板",
       "field": "fields.reprint_policy",
       "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R17-B",
-      "notes": "R17-B 空稿态 0 命中（条件渲染）；未实现"
+      "skip_unset": "✅ 严格 skip-unset",
+      "verified_round": "R18",
+      "notes": "R18 带内容稿态全页（含隐藏节点）0 命中，平台已无该控件"
     },
     {
       "id": "comment_policy",
       "label": "评论权限",
-      "type": "radio / select（空稿条件渲染）",
+      "type": "radio / select（R18 实测不存在）",
       "location": "发布设置面板",
       "field": "fields.comment_policy",
       "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R17-B",
-      "notes": "R17-B 空稿态 0 命中（条件渲染）；未实现"
-    },
-    {
-      "id": "conditional_settings_unprobed",
-      "label": "发布设置二级项（带内容稿态 DOM）",
-      "type": "条件渲染插槽",
-      "location": "发布设置面板（div.css-h01sv1 / css-688dbc）",
-      "field": "",
-      "status": "unprobed",
-      "skip_unset": "—",
-      "verified_round": "R17-B",
-      "notes": "R17-B 严守零输入红线，空稿态下专栏/话题/转载规范/评论权限/创作声明均 0 命中，待带内容稿环境补探精确选择器"
+      "skip_unset": "✅ 严格 skip-unset",
+      "verified_round": "R18",
+      "notes": "R18 带内容稿态全页（含隐藏节点）0 命中，平台已无该控件"
     },
     {
       "id": "publish_btn",

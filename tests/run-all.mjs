@@ -14,6 +14,7 @@ const SUITES = [
   'tests/stateless-submit.test.mjs',
   'tests/form-controls.test.mjs',
   'tests/zhihu-video.test.mjs',
+  'tests/scaffold-target.test.mjs',
 ];
 
 let failed = 0;

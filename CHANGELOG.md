@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-26
+
+### Added
+- **20 活跃目标 + 0 待建，自动化覆盖率 67.3%（144/214），`❓=0 / 275` 控件清零**：同步全部 Wave 4A–4C-4 实证控件与能力矩阵更新（知乎文章 6 枚举创作声明/送礼物/内容来源、B站视频 5 声明/定时取消校验/字幕/粉丝动态、头条视频话题/定时取消校验、微博视频可见范围/允许剪辑关闭确认/关联原视频/合集/字幕、知乎想法评论权限/定时取消校验/圈子）。
+- **`scaffold-target` CLI 子命令**：`publish-kit scaffold-target <platform>.<format>` 委托 `core/scaffold-target.mjs` 一键生成 schema + driver + test 骨架（支持 `--slot` / `--url` / `--out-dir` / `--dry-run` / `--force` / `--json`）。
+- **共享只读定时校验基座**：`lib/form-controls.mjs` 新增 `verifySchedule`（严格 cancel-only，绝不点确认）。
+- **新增 `tests/scaffold-target.test.mjs`**：临时目录隔离校验 `publish-kit` 布局骨架生成与安全守卫。
+
+### Live Milestones
+- `--group r17` **6/6 PASS** · `--group r18` **3/3 PASS** · `--group r19` **3/4 PASS**（`r19-02` 29/29、`r19-03` 22/22、`r19-04` 25/25；`r19-01` 21/24 持续推进）。
+
+### Fixed
+- **Clean-Runner CI 修复（`ecfa539`）**：修复无 `config.yaml` 环境下 `tests/stateless-submit.test.mjs` 退出清理时的 `cfg.reload()` 异常，并在 `tests/run-all.mjs` 打印完整失败输出。
+- **平台稳定性修复**：修复 `toutiao.video` tags 数组透传与 `bilibili`/`weibo` 字幕路径中转；修复微博视频关闭「允许剪辑」确认框（「仍要关闭」/「保持开启」）遮罩清理与知乎想法重开定时发布竞态。
+
 ## [2.0.0] - 2026-12-26
 
 ### Added

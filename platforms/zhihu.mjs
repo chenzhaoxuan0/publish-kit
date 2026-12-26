@@ -96,12 +96,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import {readArgs, requireArg, log, fail, warn, humanDelay, waitFor, shot, openSpaceAuto, getPage, closeStalePages, fillGuard, materialGuard, abs, slash, toPlainContent, spaceNameFor, pickFileWithRetry, result, runDriver, markSideEffect, createSlotFinisher } from '../lib/runtime.mjs';
+import {readArgs, requireArg, log, fail, warn, humanDelay, waitFor, shot, openSpaceAuto, getPage, closeStalePages, fillGuard, materialGuard, abs, slash, toPlainContent, spaceNameFor, pickFileWithRetry, result, runDriver, markSideEffect, createSlotFinisher, sleep } from '../lib/runtime.mjs';
 import * as cfg from '../lib/config.mjs';
 import { assertAutoAllowed } from '../lib/platforms.mjs';
 import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledger.mjs';
 import { commitPublish, commitEnabled, waitForCommitSlot } from '../lib/publish-commit.mjs';
 import { clickVerified } from '../lib/click.mjs';
+import { verifySchedule } from '../lib/form-controls.mjs';
 import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/driver-contract.mjs';
 
 const STEP = 'zhihu';
@@ -227,6 +228,9 @@ function matchStripToSources(items, srcDims) {
     if (!args.media && job.assets?.media_dir) args.media = job.assets.media_dir;
     if (!args.count && Array.isArray(job.assets?.images)) args.count = String(job.assets.images.length);
     if (args.title === undefined && job.fields?.title !== undefined) args.title = job.fields.title ?? '';
+    if (args.commentPolicy === undefined && job.fields?.comment_policy !== undefined) args.commentPolicy = job.fields.comment_policy;
+    if (args.scheduleAt === undefined && job.fields?.schedule_at !== undefined) args.scheduleAt = job.fields.schedule_at;
+    if (args.circle === undefined && job.fields?.circle !== undefined) args.circle = job.fields.circle;
     if (!args.bodyFile && job.fields?.body_file) {
       const bf = job.fields.body_file;
       args.bodyFile = path.isAbsolute(bf) ? bf : path.join(path.dirname(path.dirname(job.job_file)), bf);
@@ -1037,6 +1041,9 @@ function matchStripToSources(items, srcDims) {
       }
     }
   }
+  // ── 6.5 Wave 4A 扩展控件（R17-B：严格 skip-unset，未填零点击）──────
+  await applyZhihuPinSettings(page, { args, job, fieldsReport, step: STEP });
+
   await shot(page, `zhihu-${Date.now()}-body`);
 
   // ── 7. 契约：停「发布」前（坑位⑥）──────────────────────────────────
@@ -1078,7 +1085,7 @@ function matchStripToSources(items, srcDims) {
     job,
     fieldsReport,
     risks: args.risks || [],
-    expectedFields: ['title', 'body_file', 'images'],
+    expectedFields: ['title', 'body_file', 'images', 'comment_policy', 'schedule_at', 'circle'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {
@@ -1241,4 +1248,497 @@ export function isStalled(history, stallPolls = 6) {
   if (history.length < stallPolls) return false;
   const tail = history.slice(-stallPolls);
   return tail.every((v) => v === tail[0]);
+}
+
+// ── Wave 4A: zhihu.pin R17-B 精确选择器扩展控件（严格 skip-unset）────────
+
+export const ZHIHU_PIN_COMMENT_POLICIES = {
+  all: '任何人都可以评论',
+  filtered: '仅显示我筛选后的评论',
+  followers_3d: '关注我3天及以上的人能评论',
+  following: '我关注的人能评论',
+  none: '不允许评论',
+};
+
+async function openZhihuPinSettingsPopover(page, step = STEP) {
+  const locateTrig = () =>
+    page
+      .evaluate(() => {
+        const btns = [...document.querySelectorAll('button[aria-label="发布设置"]')].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        const btn = btns[0];
+        if (!btn) return null;
+        btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+        const r = btn.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+
+  return clickVerified(page, {
+    locate: locateTrig,
+    want: { attr: { 'aria-label': '发布设置' } },
+    center: true,
+    settleMs: 150,
+    label: '打开想法发布设置',
+    fallback: {
+      dom: () =>
+        page.evaluate(() => {
+          const btn = [...document.querySelectorAll('button[aria-label="发布设置"]')].find(
+            (b) => b.getBoundingClientRect().width > 0
+          );
+          if (btn) btn.click();
+        }),
+    },
+    log: (_t, m) => log(step, m),
+  });
+}
+
+export async function setZhihuPinCommentPolicy(page, policyKey, { step = STEP, timeoutMs = 3000 } = {}) {
+  const key = String(policyKey || '').trim().toLowerCase();
+  const label = ZHIHU_PIN_COMMENT_POLICIES[key];
+  if (!label) return { ok: false, status: 'unverified', reason: `unknown_comment_policy:${key}` };
+
+  const opened = await openZhihuPinSettingsPopover(page, step);
+  if (!opened.ok) return { ok: false, status: 'unverified', reason: `settings_popover_not_opened:${opened.why || 'unknown'}` };
+
+  const rowLoc = await waitFor(
+    async () =>
+      page
+        .evaluate(() => {
+          const popover = document.querySelector('div.css-1cfayde');
+          const scope = popover && popover.getBoundingClientRect().width > 0 ? popover : document;
+          const row = [...scope.querySelectorAll('button.Button.css-1qzaon3, div.css-1cfayde button')]
+            .find((b) => {
+              const r = b.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && /评论权限/.test(b.textContent || '');
+            });
+          if (!row) return null;
+          row.scrollIntoView && row.scrollIntoView({ block: 'center' });
+          const r = row.getBoundingClientRect();
+          const valEl = row.querySelector('.css-1gtde9q');
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, current: String(valEl?.textContent || '').trim() };
+        })
+        .catch(() => null),
+    { timeout: timeoutMs, interval: 150, step }
+  ).catch(() => null);
+  if (!rowLoc) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return {
+      ok: false,
+      status: 'unverified',
+      reason: 'comment_policy_row_not_found',
+      diag: { actual: null, optionClicked: false, menuVisible: false, optionsFound: 0 },
+    };
+  }
+
+  const compact = (s) => String(s || '').replace(/\s+/g, '');
+  if (compact(rowLoc.current) === compact(label)) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return { ok: true, status: 'already_matched', label, actual: rowLoc.current };
+  }
+
+  const expandCk = await clickVerified(page, {
+    locate: async () => rowLoc,
+    want: { texts: ['评论权限'], contains: true },
+    center: true,
+    settleMs: 120,
+    label: '展开想法评论权限',
+    fallback: {
+      dom: () =>
+        page.evaluate(() => {
+          const row = [...document.querySelectorAll('button.Button.css-1qzaon3, div.css-1cfayde button')]
+            .find((b) => /评论权限/.test(b.textContent || ''));
+          if (row) row.click();
+        }),
+    },
+    log: (_t, m) => log(step, m),
+  });
+  if (!expandCk.ok) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return {
+      ok: false,
+      status: 'unverified',
+      reason: `comment_policy_expand_failed:${expandCk.why || 'unknown'}`,
+      diag: { actual: rowLoc.current || null, optionClicked: false, menuVisible: false, optionsFound: 0 },
+    };
+  }
+
+  // R19-A1：等 5 个可见选项挂载后再定位目标（兼容精简 mock：超时前若已有目标项也兜底放行）
+  let optLoc = null;
+  let optionsCount = 0;
+  const optDeadline = Date.now() + timeoutMs;
+  while (Date.now() < optDeadline) {
+    const snap = await page
+      .evaluate((want) => {
+        const opts = [...document.querySelectorAll('button.Button.css-1w0tj8x')].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        const hit = opts.find((b) => String(b.textContent || '').replace(/\s+/g, '').includes(want));
+        if (!hit) return { count: opts.length, hit: null };
+        hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+        const r = hit.getBoundingClientRect();
+        return { count: opts.length, hit: { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } };
+      }, compact(label))
+      .catch(() => ({ count: 0, hit: null }));
+    optionsCount = snap.count || 0;
+    if (snap.hit) {
+      optLoc = snap.hit;
+      if (snap.count >= 5 || Date.now() + 300 >= optDeadline) break;
+    }
+    await sleep(150);
+  }
+  if (!optLoc) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return {
+      ok: false,
+      status: 'unverified',
+      reason: `comment_option_not_found:${label}`,
+      diag: { actual: rowLoc.current || null, optionClicked: false, menuVisible: optionsCount > 0, optionsFound: optionsCount },
+    };
+  }
+
+  const pickCk = await clickVerified(page, {
+    locate: async () => optLoc,
+    want: { texts: [label], contains: true },
+    center: true,
+    settleMs: 120,
+    label: `选择评论权限:${label}`,
+    fallback: {
+      dom: () =>
+        page.evaluate((want) => {
+          const hit = [...document.querySelectorAll('button.Button.css-1w0tj8x')].find((b) =>
+            String(b.textContent || '').replace(/\s+/g, '').includes(want)
+          );
+          if (hit) hit.click();
+        }, compact(label)),
+    },
+    log: (_t, m) => log(step, m),
+  });
+  if (!pickCk.ok) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    const diag = { actual: null, optionClicked: false, menuVisible: optionsCount > 0, optionsFound: optionsCount };
+    return { ok: false, status: 'unverified', reason: `comment_option_click_failed:${pickCk.why || 'unknown'}`, diag };
+  }
+
+  // R18-D1 / R19-A1：弹层可能自动关闭 → 回读必须脱离弹层轮询到 timeoutMs（≤3000ms）；
+  // 若弹层关闭导致 .css-1gtde9q 不在 DOM 中，重开一次「发布设置」核验持久化值；
+  // 选中标记兼容 SVGAnimatedString（getAttribute/className.baseVal），summary 文本为兜底。
+  const readCommentState = () =>
+    page
+      .evaluate((want) => {
+        const svgCls = (s) => {
+          const attr = typeof s.getAttribute === 'function' ? s.getAttribute('class') : null;
+          if (typeof attr === 'string' && attr) return attr;
+          if (typeof s.className === 'string') return s.className;
+          if (s.className && typeof s.className.baseVal === 'string') return s.className.baseVal;
+          return '';
+        };
+        const options = [...document.querySelectorAll('button.Button.css-1w0tj8x')].filter(
+          (b) => b.getBoundingClientRect().width > 0 && b.getBoundingClientRect().height > 0
+        );
+        const opt = options.find((b) => String(b.textContent || '').replace(/\s+/g, '').includes(want));
+        const hasCheck = Boolean(opt) && [...opt.querySelectorAll('svg')].some((s) => /ZDI--Check24/i.test(svgCls(s)));
+        const summaryEl = document.querySelector('button.Button.css-1qzaon3 .css-1gtde9q, .css-1gtde9q');
+        const summary = String(summaryEl?.textContent || '').trim();
+        const summaryMatch = summary.replace(/\s+/g, '') === want;
+        const menuVisible = options.length > 0;
+        const diag = { actual: summary || null, optionClicked: true, menuVisible, optionsFound: options.length };
+        if (hasCheck || summaryMatch) return { ok: true, hasCheck, summary, diag };
+        return { ok: false, diag };
+      }, compact(label))
+      .catch(() => null);
+
+  const deadline = Date.now() + timeoutMs;
+  let verified = null;
+  let reopened = false;
+  let diag = { actual: null, optionClicked: true, menuVisible: false, optionsFound: 0 };
+  const startedAt = Date.now();
+  while (Date.now() < deadline) {
+    const probe = await readCommentState();
+    if (probe) {
+      diag = probe.diag || diag;
+      if (probe.ok) {
+        verified = probe;
+        break;
+      }
+      if (!reopened && !diag.menuVisible && !diag.actual && Date.now() - startedAt >= 450) {
+        reopened = true;
+        const re = await openZhihuPinSettingsPopover(page, step).catch(() => ({ ok: false }));
+        if (re?.ok) {
+          await sleep(250);
+          const probe2 = await readCommentState();
+          if (probe2) {
+            diag = { ...(probe2.diag || diag), reopened: true };
+            if (probe2.ok) {
+              verified = probe2;
+              break;
+            }
+          }
+        }
+      }
+    }
+    await sleep(150);
+  }
+
+  await page.keyboard?.press?.('Escape').catch(() => {});
+  if (!verified?.ok) {
+    return {
+      ok: false,
+      status: 'unverified',
+      reason: 'comment_policy_readback_mismatch',
+      label,
+      diag,
+    };
+  }
+  log(step, `想法评论权限：${label}（check=${verified.hasCheck} summary="${verified.summary}"）✓`);
+  return { ok: true, status: 'applied', label, actual: verified.summary || label, hasCheck: verified.hasCheck, diag };
+}
+
+export async function setZhihuPinCircle(page, circleName, { step = STEP, timeoutMs = 3000 } = {}) {
+  const want = String(circleName || '').trim();
+  if (!want) return { ok: false, status: 'unverified', reason: 'circle_empty' };
+
+  const compact = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+  const locateTrig = () =>
+    page
+      .evaluate(() => {
+        const hit = [...document.querySelectorAll('div.css-uvu9rq')].find((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && /同步到圈子/.test(el.textContent || '');
+        });
+        if (!hit) return null;
+        hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+        const r = hit.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+
+  const openCk = await clickVerified(page, {
+    locate: locateTrig,
+    want: { texts: ['同步到圈子'], contains: true },
+    center: true,
+    settleMs: 120,
+    label: '打开同步到圈子',
+    fallback: {
+      dom: () =>
+        page.evaluate(() => {
+          const el = [...document.querySelectorAll('div.css-uvu9rq')].find((x) => x.getBoundingClientRect().width > 0);
+          if (el) el.click();
+        }),
+    },
+    log: (_t, m) => log(step, m),
+  });
+  if (!openCk.ok) return { ok: false, status: 'unverified', reason: `circle_trigger_not_found:${openCk.why || 'unknown'}` };
+
+  const boxReady = await waitFor(
+    async () => page.evaluate(() => Boolean(document.querySelector('div.RingSetting-submenuBox'))).catch(() => false),
+    { timeout: timeoutMs, interval: 150, step }
+  ).catch(() => false);
+  if (!boxReady) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return { ok: false, status: 'unverified', reason: 'circle_popover_not_opened' };
+  }
+
+  const findCircleChoice = () =>
+    page
+      .evaluate((target) => {
+        const box = document.querySelector('div.RingSetting-submenuBox');
+        if (!box) return null;
+        const items = [...box.querySelectorAll('div.css-1uoyhde')];
+        const hit = items.find((item) => {
+          const nm = item.querySelector('.css-2zu1e2');
+          return nm && String(nm.textContent || '').replace(/\s+/g, '').toLowerCase() === target;
+        });
+        if (!hit) return null;
+        const choose = hit.querySelector('div.css-185m2h5') || hit;
+        choose.scrollIntoView && choose.scrollIntoView({ block: 'center' });
+        const r = choose.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return null;
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, name: String(hit.querySelector('.css-2zu1e2')?.textContent || '').trim() };
+      }, compact(want))
+      .catch(() => null);
+
+  let choice = await findCircleChoice();
+  if (!choice) {
+    // Search via input.Input[placeholder="查找更多圈子"]
+    const searched = await page
+      .evaluate((q) => {
+        const inp = document.querySelector('div.RingSetting-submenuBox input.Input[placeholder="查找更多圈子"]');
+        if (!inp) return false;
+        inp.focus && inp.focus();
+        inp.value = q;
+        inp.dispatchEvent && inp.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      }, want)
+      .catch(() => false);
+    if (searched) {
+      choice = await waitFor(findCircleChoice, { timeout: timeoutMs, interval: 200, step }).catch(() => null);
+    }
+  }
+
+  if (!choice) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return { ok: false, status: 'unverified', reason: `circle_not_found:${want}` };
+  }
+
+  const pickCk = await clickVerified(page, {
+    locate: async () => choice,
+    want: { texts: ['选择'], contains: true },
+    center: true,
+    settleMs: 120,
+    label: `选择圈子:${want}`,
+    fallback: {
+      dom: () =>
+        page.evaluate((target) => {
+          const box = document.querySelector('div.RingSetting-submenuBox');
+          if (!box) return;
+          const hit = [...box.querySelectorAll('div.css-1uoyhde')].find((item) => {
+            const nm = item.querySelector('.css-2zu1e2');
+            return nm && String(nm.textContent || '').replace(/\s+/g, '').toLowerCase() === target;
+          });
+          const choose = hit && (hit.querySelector('div.css-185m2h5') || hit);
+          if (choose) choose.click();
+        }, compact(want)),
+    },
+    log: (_t, m) => log(step, m),
+  });
+  if (!pickCk.ok) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return { ok: false, status: 'unverified', reason: `circle_select_failed:${pickCk.why || 'unknown'}` };
+  }
+  log(step, `同步到圈子：${choice.name || want} ✓`);
+  return { ok: true, status: 'applied', circle: choice.name || want };
+}
+
+async function isZhihuPinScheduleToggleVisible(page) {
+  return page
+    .evaluate(() => {
+      const el = document.querySelector('div.css-1er8cjk label.css-cebez9');
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    })
+    .catch(() => false);
+}
+
+async function ensureZhihuPinScheduleToggleVisible(page, step = STEP, timeoutMs = 2500) {
+  // 给 comment_policy 收尾的 Escape 留出 React 提交时间，避免误把已开弹层点关
+  await sleep(250);
+  if (await isZhihuPinScheduleToggleVisible(page)) return { ok: true };
+
+  // 最多尝试 2 轮：优先检查弹层是否已开但被评论子菜单展开遮挡，再按需重开「发布设置」
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const state = await page
+      .evaluate(() => {
+        const pop = document.querySelector('div.css-1cfayde');
+        const popOpen = Boolean(pop && pop.getBoundingClientRect().width > 0);
+        const optsOpen = [...document.querySelectorAll('button.Button.css-1w0tj8x')].some((b) => {
+          const r = b.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        return { popOpen, optsOpen };
+      })
+      .catch(() => ({ popOpen: false, optsOpen: false }));
+
+    if (state.popOpen && state.optsOpen) {
+      await clickVerified(page, {
+        locate: () =>
+          page
+            .evaluate(() => {
+              const row = [...document.querySelectorAll('button.Button.css-1qzaon3')].find((b) => {
+                const r = b.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && /评论权限/.test(b.textContent || '');
+              });
+              if (!row) return null;
+              const r = row.getBoundingClientRect();
+              return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+            })
+            .catch(() => null),
+        want: { texts: ['评论权限'], contains: true },
+        center: true,
+        settleMs: 150,
+        label: '收起评论权限子菜单',
+        fallback: {
+          dom: () =>
+            page.evaluate(() => {
+              const row = [...document.querySelectorAll('button.Button.css-1qzaon3')].find((b) => /评论权限/.test(b.textContent || ''));
+              if (row) row.click();
+            }),
+        },
+        log: (_t, m) => log(step, m),
+      }).catch(() => {});
+    } else if (!state.popOpen) {
+      const opened = await openZhihuPinSettingsPopover(page, step);
+      if (!opened?.ok && attempt === 1) {
+        return { ok: false, reason: `settings_popover_not_opened:${opened?.why || 'unknown'}` };
+      }
+    }
+
+    const deadline = Date.now() + Math.max(800, Math.floor(timeoutMs / 2));
+    while (Date.now() < deadline) {
+      if (await isZhihuPinScheduleToggleVisible(page)) return { ok: true };
+      await sleep(150);
+    }
+  }
+  return { ok: false, reason: 'schedule_toggle_not_found' };
+}
+
+export async function applyZhihuPinSettings(page, { args = {}, job = null, fieldsReport = null, step = STEP } = {}) {
+  const wantPolicy = args.commentPolicy !== undefined ? String(args.commentPolicy).trim() : '';
+  if (!wantPolicy) {
+    if (fieldsReport) fieldsReport.skippedUnset('comment_policy', 'unset');
+  } else {
+    const r = await setZhihuPinCommentPolicy(page, wantPolicy, { step });
+    if (r.ok) {
+      if (fieldsReport) fieldsReport.applied('comment_policy', job?.field_sources?.comment_policy || 'args', wantPolicy, r.actual || r.label);
+    } else {
+      const diagStr = r.diag ? ` diag=${JSON.stringify(r.diag)}` : '';
+      warn(step, `想法评论权限未确认（${r.reason}${diagStr}）`);
+      if (fieldsReport) fieldsReport.unverified('comment_policy', job?.field_sources?.comment_policy || 'args', wantPolicy, `${r.reason}${diagStr}`);
+    }
+  }
+
+  const wantSchedule = args.scheduleAt !== undefined ? String(args.scheduleAt).trim() : '';
+  if (!wantSchedule) {
+    if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
+  } else {
+    const ready = await ensureZhihuPinScheduleToggleVisible(page, step);
+    if (!ready.ok) {
+      warn(step, `想法定时发布设置未打开（${ready.reason || 'unknown'}）`);
+      if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', wantSchedule, ready.reason || 'schedule_toggle_not_found');
+    } else {
+      const sr = await verifySchedule(page, {
+        toggleSelector: 'div.css-1er8cjk label.css-cebez9',
+        checkboxSelector: 'div.css-1er8cjk input[type="checkbox"].css-1i5t6yb',
+        modalSelector: 'div.Modal-wrapper',
+        modalHeading: '开启定时发布',
+        cancelSelector: 'button.css-e7n7wj',
+        cancelText: '取消',
+        step,
+      });
+      await page.keyboard?.press?.('Escape').catch(() => {});
+      if (sr.ok) {
+        if (fieldsReport) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', wantSchedule, 'verified_readonly', sr.pickers);
+      } else {
+        warn(step, `想法定时发布只读校验未完成（${sr.reason}）`);
+        if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', wantSchedule, sr.reason);
+      }
+    }
+  }
+
+  const wantCircle = args.circle !== undefined ? String(args.circle).trim() : '';
+  if (!wantCircle) {
+    if (fieldsReport) fieldsReport.skippedUnset('circle', 'unset');
+  } else {
+    const cr = await setZhihuPinCircle(page, wantCircle, { step });
+    if (cr.ok) {
+      if (fieldsReport) fieldsReport.applied('circle', job?.field_sources?.circle || 'args', wantCircle, cr.circle);
+    } else {
+      warn(step, `想法同步到圈子未确认（${cr.reason}）`);
+      if (fieldsReport) fieldsReport.unverified('circle', job?.field_sources?.circle || 'args', wantCircle, cr.reason);
+    }
+  }
 }

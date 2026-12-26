@@ -55,7 +55,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   readArgs, requireArg, log, warn, humanDelay, waitFor, shot, openSpaceAuto,
-  materialGuard, abs, slash, result, runDriver, markSideEffect, createSlotFinisher,
+  materialGuard, abs, slash, result, runDriver, markSideEffect, createSlotFinisher, sleep,
 } from '../lib/runtime.mjs';
 import * as cfg from '../lib/config.mjs';
 import { assertAutoAllowed } from '../lib/platforms.mjs';
@@ -173,6 +173,13 @@ export function readDeclarationsState(page) {
 export async function applyDeclarations(page, wanted, { fieldsReport, srcOf, warnFn = () => {}, logFn = () => {} } = {}) {
   const src = srcOf('declarations');
   const { known, unknown, all } = normalizeDeclarations(wanted);
+  let state = await readDeclarationsState(page);
+  // W-4: 只读记录 7 项声明当前勾选态（未传值零点击）
+  const snapSummary = TOUTIAO_VIDEO_DECLARATIONS.map((name) => {
+    const hit = state.find((x) => x.text === name);
+    return `${name}=${hit ? (hit.checked ? 'on' : 'off') : 'missing'}`;
+  }).join(', ');
+  logFn(STEP, `[W-4] 作品声明7项只读快照：${snapSummary}`);
   if (!all.length) {
     if (fieldsReport) fieldsReport.skippedUnset('declarations', 'unset');
     return { applied: [], unconfirmed: [] };
@@ -186,7 +193,6 @@ export async function applyDeclarations(page, wanted, { fieldsReport, srcOf, war
     return { applied: [], unconfirmed: all };
   }
 
-  let state = await readDeclarationsState(page);
   const applied = [];
   const unconfirmed = [];
   for (const text of known) {
@@ -481,6 +487,183 @@ function dismissGenerateGuide(page) {
       if (leaf) (leaf.closest('.mp-func-guide-dismiss').querySelector('span, div') || leaf).click();
     })
     .catch(() => {});
+}
+
+/** Wave 4C：话题（arco-input-tag；# 输入、Enter 确认、上限 10） */
+export async function applyToutiaoVideoTags(page, wanted, { fieldsReport, srcOf = (f) => f, warnFn = () => {}, logFn = () => {} } = {}) {
+  const readChips = () =>
+    page
+      .evaluate(() => ({
+        chips: [...document.querySelectorAll('.hash-tag-editor .arco-tag-content')].map((e) => String(e.textContent || '').trim()),
+        suffix: String(document.querySelector('.arco-input-tag-suffix')?.textContent || '').trim(),
+      }))
+      .catch(() => ({ chips: [], suffix: '' }));
+  if (wanted === undefined || wanted === null || (Array.isArray(wanted) && wanted.length === 0)) {
+    if (fieldsReport) fieldsReport.skippedUnset('tags', 'unset');
+    return { ok: true, skipped: true };
+  }
+  // R19-A4：若上游误传入 tags 文件路径（.txt），读取文件逐行作为话题列表
+  let rawItems = Array.isArray(wanted) ? wanted : [wanted];
+  if (!Array.isArray(wanted) && typeof wanted === 'string' && /\.txt$/i.test(wanted.trim()) && fs.existsSync(wanted.trim())) {
+    rawItems = fs.readFileSync(wanted.trim(), 'utf8').split(/\r?\n/);
+  }
+  const list = rawItems.map((t) => String(t || '').trim().replace(/^#+/, '')).filter(Boolean);
+  if (!list.length) {
+    if (fieldsReport) fieldsReport.skippedUnset('tags', 'unset');
+    return { ok: true, skipped: true };
+  }
+  logFn(STEP, `准备添加话题（${list.length} 个）：${list.join('、')}`);
+  if (list.length > 10) {
+    warnFn(`话题超过上限 10 个（收到 ${list.length} 个）`);
+    if (fieldsReport) fieldsReport.failed('tags', srcOf('tags'), list.join(','), null, 'tags_max_10_exceeded');
+    return { ok: false, why: 'tags_max_10_exceeded' };
+  }
+  const cur = await readChips();
+  const have = new Set(cur.chips.map((c) => c.replace(/^#+/, '')));
+  const missing = list.filter((t) => !have.has(t));
+  if (!missing.length) {
+    logFn(STEP, `话题已全部存在，免填 ✓（${cur.chips.join('、')}）`);
+    if (fieldsReport) fieldsReport.applied('tags', srcOf('tags'), list.join(','), cur.chips.join(','), 'already_at_target');
+    return { ok: true, already: true, chips: cur.chips };
+  }
+  if (cur.chips.length + missing.length > 10) {
+    warnFn(`已有 ${cur.chips.length} 个话题，再加 ${missing.length} 个会超上限 10`);
+    if (fieldsReport) fieldsReport.failed('tags', srcOf('tags'), list.join(','), cur.chips.join(','), 'tags_capacity_exceeded');
+    return { ok: false, why: 'tags_capacity_exceeded' };
+  }
+  for (const tag of missing) {
+    const input = await page
+      .evaluate(() => {
+        const inp = document.querySelector('.form-item-hash_tag input.arco-input-tag-input, .hash-tag-editor input.arco-input-tag-input');
+        if (!inp) return null;
+        inp.scrollIntoView && inp.scrollIntoView({ block: 'center' });
+        const r = inp.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+    if (!input) {
+      warnFn('未找到话题输入框（.form-item-hash_tag input.arco-input-tag-input）');
+      if (fieldsReport) fieldsReport.unverified('tags', srcOf('tags'), list.join(','), 'tags_input_not_found');
+      return { ok: false, why: 'tags_input_not_found' };
+    }
+    await clickVerified(page, {
+      locate: async () => input,
+      want: {},
+      center: true,
+      settleMs: 60,
+      label: `聚焦话题输入框:${tag}`,
+      log: (_t, m) => logFn(STEP, m),
+    }).catch(() => {});
+    await humanDelay(250, 500, STEP);
+    if (typeof page.keyboard.insertText === 'function') await page.keyboard.insertText(tag).catch(() => {});
+    else await page.keyboard.type(tag).catch(() => {});
+    await humanDelay(700, 1200, STEP);
+    await page.keyboard.press('Enter').catch(() => {});
+    await humanDelay(500, 900, STEP);
+    const afterOne = await readChips();
+    if (!afterOne.chips.some((c) => c.replace(/^#+/, '') === tag)) {
+      warnFn(`话题「${tag}」按 Enter 后未生成 chip（当前：${afterOne.chips.join('、') || '空'}）`);
+      // 兜底清空输入，避免脏值影响后续话题
+      await page.keyboard.press('Control+A').catch(() => {});
+      await page.keyboard.press('Backspace').catch(() => {});
+      if (fieldsReport) fieldsReport.unverified('tags', srcOf('tags'), tag, `tag_not_confirmed:${tag}`);
+      return { ok: false, why: `tag_not_confirmed:${tag}` };
+    }
+    logFn(STEP, `话题 chip 已确认：#${tag}（${afterOne.suffix}）`);
+  }
+  const after = await readChips();
+  const afterSet = new Set(after.chips.map((c) => c.replace(/^#+/, '')));
+  const ok = list.every((t) => afterSet.has(t));
+  if (ok) {
+    logFn(STEP, `话题已添加并回读：${after.chips.join('、')}（${after.suffix}）`);
+    if (fieldsReport) fieldsReport.applied('tags', srcOf('tags'), list.join(','), after.chips.join(','), 'typed_enter_verified');
+    return { ok: true, chips: after.chips };
+  }
+  if (fieldsReport) fieldsReport.unverified('tags', srcOf('tags'), list.join(','), `tags_readback_mismatch:${after.chips.join(',')}`);
+  return { ok: false, why: 'tags_readback_mismatch', chips: after.chips };
+}
+
+/** Wave 4C：定时发布取消式只读校验（仅在封面已设后点开弹窗，核对后只点“取消”） */
+export async function verifyToutiaoVideoScheduleCancel(page, { fieldsReport, srcOf = (f) => f, warnFn = () => {}, logFn = () => {}, timeoutMs = 3000 } = {}) {
+  const btn = await page
+    .evaluate(() => {
+      const b = document.querySelector('button.action-footer-btn.timer');
+      if (!b) return null;
+      b.scrollIntoView && b.scrollIntoView({ block: 'center' });
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })
+    .catch(() => null);
+  if (!btn) {
+    if (fieldsReport) fieldsReport.unverified('schedule_at', srcOf('schedule_at'), 'set', 'timer_button_not_found');
+    return { ok: false, why: 'timer_button_not_found' };
+  }
+  await clickVerified(page, {
+    locate: async () => ({ x: btn.x, y: btn.y, w: Math.max(btn.w || 60, 20), h: Math.max(btn.h || 28, 20) }),
+    want: {},
+    center: true,
+    settleMs: 60,
+    label: '打开定时弹窗（只读核对后取消）',
+    log: (_t, m) => logFn(STEP, m),
+  }).catch(() => {});
+  const deadline = Date.now() + timeoutMs;
+  let info = null;
+  while (Date.now() < deadline) {
+    await sleep(150);
+    info = await page
+      .evaluate(() => {
+        const m = document.querySelector('.byte-modal.common-timing-picker.video-publish-timer-picker');
+        if (!m || m.getBoundingClientRect().width <= 0) return null;
+        return {
+          day: Boolean(m.querySelector('.day-select')),
+          hour: Boolean(m.querySelector('.hour-select')),
+          minute: Boolean(m.querySelector('.minute-select')),
+          timerTime: String(m.querySelector('span.timer-time')?.textContent || '').trim(),
+        };
+      })
+      .catch(() => null);
+    if (info) break;
+  }
+  if (!info) {
+    if (fieldsReport) fieldsReport.unverified('schedule_at', srcOf('schedule_at'), 'set', 'schedule_modal_not_opened（封面未上传或按钮门控）');
+    return { ok: false, why: 'schedule_modal_not_opened' };
+  }
+  if (!info.day || !info.hour || !info.minute) {
+    if (fieldsReport) fieldsReport.unverified('schedule_at', srcOf('schedule_at'), 'set', 'schedule_picker_controls_missing');
+    return { ok: false, why: 'schedule_picker_controls_missing' };
+  }
+  const cancel = await page
+    .evaluate(() => {
+      const m = document.querySelector('.byte-modal.common-timing-picker.video-publish-timer-picker');
+      const b = [...(m?.querySelectorAll('button') || [])].find((x) => String(x.textContent || '').trim() === '取消');
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })
+    .catch(() => null);
+  if (!cancel) {
+    if (fieldsReport) fieldsReport.unverified('schedule_at', srcOf('schedule_at'), 'set', 'schedule_cancel_button_not_found');
+    return { ok: false, why: 'schedule_cancel_button_not_found' };
+  }
+  await clickVerified(page, {
+    locate: async () => ({ x: cancel.x, y: cancel.y, w: Math.max(cancel.w || 60, 20), h: Math.max(cancel.h || 28, 20) }),
+    want: {},
+    center: true,
+    settleMs: 60,
+    label: '取消定时弹窗',
+    log: (_t, m) => logFn(STEP, m),
+  }).catch(() => {});
+  await humanDelay(500, 900, STEP);
+  const closed = await page
+    .evaluate(() => ![...document.querySelectorAll('.byte-modal.common-timing-picker.video-publish-timer-picker')].some((m) => m.getBoundingClientRect().width > 0))
+    .catch(() => false);
+  if (!closed) {
+    if (fieldsReport) fieldsReport.unverified('schedule_at', srcOf('schedule_at'), 'set', 'schedule_modal_not_closed');
+    return { ok: false, why: 'schedule_modal_not_closed' };
+  }
+  logFn(STEP, `定时发布取消式只读校验通过（time=${info.timerTime || 'n/a'}）✓`);
+  if (fieldsReport) fieldsReport.applied('schedule_at', srcOf('schedule_at'), 'set', 'verified_readonly', info.timerTime || 'verified_readonly');
+  return { ok: true, timerTime: info.timerTime };
 }
 
 /** 上传 mp4（探针同款通道：隐藏 input 直接 setInputFiles）并等表单就绪。返回标题框预填值。 */
@@ -939,6 +1122,8 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
     if (args.title === undefined && job.fields?.title !== undefined) args.title = job.fields.title ?? '';
     if (args.declarations === undefined && job.fields?.declarations !== undefined) args.declarations = job.fields.declarations;
     if (args.visibility === undefined && job.fields?.visibility !== undefined) args.visibility = job.fields.visibility;
+    if (args.tags === undefined && job.fields?.tags !== undefined) args.tags = job.fields.tags;
+    if (args.scheduleAt === undefined && job.fields?.schedule_at !== undefined) args.scheduleAt = job.fields.schedule_at;
     if (args.cover === undefined && job.fields?.cover) {
       const cf = String(job.fields.cover);
       args.cover = path.isAbsolute(cf) ? cf : path.join(path.dirname(path.dirname(job.job_file)), cf);
@@ -990,6 +1175,8 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
   }
   const declarations = args.declarations !== undefined ? args.declarations : job?.fields?.declarations;
   const visibility = args.visibility !== undefined ? args.visibility : job?.fields?.visibility;
+  const tagsWanted = args.tags !== undefined ? args.tags : job?.fields?.tags;
+  const scheduleWanted = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
   // 封面（R14-B 起 optional）：args.cover（publish-all 把投递单 covers[0] 落到这）/ bundle fields.cover 均可
   const coverFile = args.cover ? abs(String(args.cover)) : '';
   if (coverFile && !fs.existsSync(coverFile)) {
@@ -1066,6 +1253,7 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
     fieldsReport,
     srcOf,
     warnFn: (m) => warn(STEP, m),
+    logFn: (_t, m) => log(STEP, m),
   });
   if (declRes.applied.length) log(STEP, `作品声明已勾：${declRes.applied.join('、')} ✓`);
   if (declRes.unconfirmed.length) warn(STEP, `作品声明未确认：${declRes.unconfirmed.join('、')} —— 请人工核对`);
@@ -1089,6 +1277,26 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
     log(STEP, `封面已设 ✓${coverRes.already ? '（已在表单态，免点）' : '（弹层四点击 + bg 回读）'}`);
   } else if (!coverRes.skipped) {
     warn(STEP, `封面没落成（${coverRes.why}）—— 请人工在页面核对/补选封面${coverRes.shot ? `，截图 ${coverRes.shot}` : ''}`);
+  }
+
+  // ── 9.5 话题（Wave 4C：arco-input-tag，Enter 确认，最多 10 个）──────
+  await applyToutiaoVideoTags(page, tagsWanted, {
+    fieldsReport,
+    srcOf,
+    warnFn: (m) => warn(STEP, m),
+    logFn: (_step, msg) => log(STEP, msg),
+  });
+
+  // ── 9.6 定时发布（Wave 4C：封面就绪后取消式只读校验，绝不点确认）──
+  if (scheduleWanted === undefined || scheduleWanted === null || String(scheduleWanted).trim() === '') {
+    fieldsReport.skippedUnset('schedule_at', 'unset');
+  } else {
+    await verifyToutiaoVideoScheduleCancel(page, {
+      fieldsReport,
+      srcOf,
+      warnFn: (m) => warn(STEP, m),
+      logFn: (_step, msg) => log(STEP, msg),
+    });
   }
 
   // ── 10. 「生成图文」只读观察（激励类，绝不能写）────────────────────
@@ -1120,16 +1328,11 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
           (el) => el.childElementCount === 0 && (el.textContent || '').trim() === t && visible(el)
         );
       return {
-        tags: leaf('话题') || Boolean(document.querySelector('.hash-tag-editor, [class*="hash-tag"]')),
         collection: leaf('选择合集'),
         expandLink: leaf('扩展链接'),
       };
     })
-    .catch(() => ({ tags: false, collection: false, expandLink: false }));
-  if (biz.tags) {
-    warn(STEP, '检测到「话题」入口 → 不替你选（话题是业务判断，红线#3），请人工添加');
-    fieldsReport.skippedUnset('tags', 'unset');
-  }
+    .catch(() => ({ collection: false, expandLink: false }));
   if (biz.collection) {
     warn(STEP, '检测到「选择合集」入口 → 不替你选（合集归属是业务判断），请人工选择');
     fieldsReport.skippedUnset('collection', 'unset');
@@ -1177,7 +1380,7 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
     job,
     fieldsReport,
     risks,
-    expectedFields: ['title', 'body_file', 'video', 'declarations', 'visibility', 'cover'],
+    expectedFields: ['title', 'body_file', 'video', 'declarations', 'visibility', 'cover', 'tags', 'schedule_at'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {

@@ -6,6 +6,7 @@
   "content_type": "longform",
   "legacy_slot": "weibo-article",
   "label": "微博长文",
+  "last_live_round": "R18",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -87,12 +88,23 @@
       "note": "R17-B O-1 结论：当前编辑器与发布设置区已无声明入口（平台下线）；未显式传值时不再兜底探测或误告警。"
     },
     "column": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 4A offline implemented (R17-B div.column-add → div.n-dialog), explicit only, strict skip-unset, pending live verify."
+    },
+    "fans_only_read": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Wave 4A offline implemented (R17-B div.n-checkbox[role=checkbox] read-first via aria-checked), strict skip-unset, pending live verify."
     },
     "recommend_article": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Wave 4A offline implemented (R17-B 设置推荐文章 → div.n-dialog 开启/关闭), strict skip-unset, pending live verify."
     },
     "linked_weibo_text": {
       "status": "unsupported",
@@ -172,21 +184,23 @@
       "type": "div.column-add + div.n-dialog（div.n-checkbox[aria-checked]）",
       "location": "发布设置区",
       "field": "fields.column",
-      "status": "unsupported",
-      "skip_unset": "—",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "skip_unset_verified": true,
       "verified_round": "R17-B",
-      "notes": "R17-B 补精确选择器与弹窗结构；业务字段未实现"
+      "notes": "Wave 4A offline implemented, pending live verify; 仅显式专栏名触发，缺失则点取消并如实 unverified"
     },
     {
       "id": "fans_only_read",
       "label": "仅粉丝阅读全文",
       "type": "div.n-checkbox[role=\"checkbox\"][aria-checked]",
       "location": "发布设置区·其他设置",
-      "field": "",
-      "status": "unsupported",
-      "skip_unset": "—",
+      "field": "fields.fans_only_read",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "skip_unset_verified": true,
       "verified_round": "R17-B",
-      "notes": "R17-B 补选择器（非认证限 1 篇/日；既有草稿 aria-checked=true）；未实现"
+      "notes": "Wave 4A offline implemented, pending live verify; read-first 校验 aria-checked（一致零点击，非认证限 1 篇/日）"
     },
     {
       "id": "recommend_article",
@@ -194,10 +208,11 @@
       "type": "div.cursor-pointer.mb-5 + div.n-dialog",
       "location": "发布设置区·其他设置",
       "field": "fields.recommend_article",
-      "status": "unsupported",
-      "skip_unset": "—",
+      "status": "supported",
+      "skip_unset": "✅ 零触碰",
+      "skip_unset_verified": true,
       "verified_round": "R17-B",
-      "notes": "R17-B 补弹窗结构（开启按钮 + em.icon_rederrorB 空态）；未实现"
+      "notes": "Wave 4A offline implemented, pending live verify; 弹窗开启/关闭切换与回读"
     },
     {
       "id": "linked_weibo_text",

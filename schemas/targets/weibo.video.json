@@ -6,6 +6,7 @@
   "content_type": "video",
   "legacy_slot": "weibo-video",
   "label": "微博",
+  "last_live_round": "Wave 4L-5 (r19-04-weibo-video-controls 25/25 PASS, 52.0s; --group r19 3/4 PASS)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -127,21 +128,38 @@
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "页面「允许剪辑」switch，默认开（R10 实测）。R11 驱动只读回读；显式给值暂记 unverified（写值待 live 验证）。"
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 页面「允许剪辑」switch, 默认开, read-first write; allow_clip=false confirms 「仍要关闭」 and waits for mask clear; strict skip-unset."
     },
     "related_original": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "页面「关联原视频」switch，默认关（二创视频关联原始完整视频）。R11 驱动只读回读。"
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 页面「关联原视频」switch, 默认关, read-first write; strict skip-unset."
     },
     "visibility": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "public",
+        "fans",
+        "friends",
+        "self",
+        "group"
+      ],
+      "readback": true,
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): public=公开 / fans=粉丝 / friends=好友圈 / self=仅自己可见 / group=群可见; strict skip-unset."
     },
     "collection": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 合集 toggle + inline picker; missing option toggles OFF cleanly and reports collection_not_found; strict skip-unset."
+    },
+    "subtitles": {
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 上传字幕 .srt via lazy input#uploadsrt; strict skip-unset."
     },
     "schedule_at": {
       "status": "unsupported",
@@ -251,46 +269,50 @@
     {
       "id": "allow_clip",
       "label": "允许剪辑 / 关联原视频",
-      "type": "switch ×2（允许剪辑默认开）",
+      "type": "label.woo-switch-main > input.woo-switch-input ×2",
       "location": "设置区",
       "field": "fields.allow_clip / related_original",
-      "status": "partial",
-      "skip_unset": "⚠️ 无条件只读扫描",
-      "verified_round": "R11",
-      "notes": "仅只读回读；写值待 WB-SW 决策"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s); read-first default allow_clip=on (false clicks 仍要关闭), related_original=off"
     },
     {
       "id": "visibility",
-      "label": "可见范围（公开等）",
-      "type": "下拉选择器",
+      "label": "可见范围（公开/粉丝/好友圈/仅自己/群）",
+      "type": "._limits_1oo0f_2 ._text_1oo0f_5 + .woo-pop-main .woo-pop-item-main",
       "location": "微博内容区",
       "field": "fields.visibility",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R10 探明；未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s); popover closed by re-clicking trigger"
     },
     {
       "id": "collection",
       "label": "合集",
-      "type": "switch + picker",
+      "type": "switch + inline picker div._gap1_hqe7u_163",
       "location": "设置区",
       "field": "fields.collection",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R10 探明；未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s); missing option toggles OFF cleanly and reports collection_not_found"
     },
     {
       "id": "subtitles",
       "label": "上传字幕",
-      "type": "link + 文件上传",
+      "type": "上传字幕 + .woo-modal-main input#uploadsrt[type=file][accept=\".srt\"]",
       "location": "已上传视频区",
-      "field": "",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R10 探明；未实现"
+      "field": "fields.subtitles",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s); lazy input then setInputFiles + 确认"
     },
     {
       "id": "highlights",

@@ -718,6 +718,29 @@ export async function publishAll(opts = {}) {
       ...(p.comment_enabled !== undefined ? { commentEnabled: p.comment_enabled } : {}),
       ...(p.featured_comment !== undefined ? { featuredComment: p.featured_comment } : {}),
       ...(p.hide_in_space !== undefined ? { hideInSpace: p.hide_in_space } : {}),
+      ...(p.fans_dynamic !== undefined ? { fansDynamic: p.fans_dynamic } : {}),
+      ...(p.subtitles !== undefined
+        ? {
+            subtitles:
+              typeof p.subtitles === 'object' && p.subtitles !== null
+                ? {
+                    ...p.subtitles,
+                    path: (() => {
+                      const sp = String(p.subtitles.path || p.subtitles.file || '').trim();
+                      return sp && !path.isAbsolute(sp) ? path.join(deliveryDir, sp) : sp;
+                    })(),
+                  }
+                : (() => {
+                    const sp = String(p.subtitles || '').trim();
+                    return sp && !path.isAbsolute(sp) ? path.join(deliveryDir, sp) : sp;
+                  })(),
+          }
+        : {}),
+      ...(p.reward_setting !== undefined ? { rewardSetting: p.reward_setting } : {}),
+      ...(p.content_source !== undefined ? { contentSource: p.content_source } : {}),
+      ...(p.self_shot !== undefined ? { selfShot: p.self_shot } : {}),
+      ...(p.question_submit !== undefined ? { questionSubmit: p.question_submit } : {}),
+      ...(p.collection !== undefined ? { collection: p.collection } : {}),
       ...(p.allow_clip !== undefined ? { allowClip: p.allow_clip } : {}),
       ...(p.related_original !== undefined ? { relatedOriginal: p.related_original } : {}),
       ...(p.link !== undefined ? { link: p.link } : {}),
@@ -727,6 +750,10 @@ export async function publishAll(opts = {}) {
       ...(p.declarations !== undefined ? { declarations: p.declarations } : {}),
       ...(p.topics !== undefined ? { topics: p.topics } : {}),
       ...(p.schedule_at !== undefined ? { scheduleAt: p.schedule_at } : {}),
+      ...(p.circle !== undefined ? { circle: p.circle } : {}),
+      ...(p.column !== undefined ? { column: p.column } : {}),
+      ...(p.fans_only_read !== undefined ? { fansOnlyRead: p.fans_only_read } : {}),
+      ...(p.recommend_article !== undefined ? { recommendArticle: p.recommend_article } : {}),
       ...(p.cover_mode !== undefined ? { coverMode: p.cover_mode } : {}),
       // 编排层预算好的内容风险 → 驱动并进自己的核验清单
       risks: contentRisks,
@@ -764,7 +791,9 @@ export async function publishAll(opts = {}) {
       if (title) a.title = title;
       if (covers[0]) a.cover = covers[0];
       if (covers[1]) a.coverAlt = covers[1];
-      if (p.tags) a.tags = path.join(deliveryDir, p.tags);
+      if (p.tags !== undefined && p.tags !== null) {
+        a.tags = Array.isArray(p.tags) ? p.tags : path.join(deliveryDir, p.tags);
+      }
       if (p.schedule_at) a.scheduleAt = p.schedule_at;
       if (p.auto_publish) a.autoPublish = true;
       a.space = `${prefix}-${key}-video-${safeId}`;

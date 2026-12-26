@@ -89,7 +89,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import {readArgs, requireArg, log, fail, warn, humanDelay, waitFor, shot, openSpaceAuto, getPage, closeStalePages, materialGuard, abs, slash, result, runDriver, markSideEffect, createSlotFinisher, decideHandoffGuard } from '../lib/runtime.mjs';
+import {readArgs, requireArg, log, fail, warn, humanDelay, waitFor, shot, openSpaceAuto, getPage, closeStalePages, materialGuard, abs, slash, result, runDriver, markSideEffect, createSlotFinisher, decideHandoffGuard, sleep } from '../lib/runtime.mjs';
 import * as cfg from '../lib/config.mjs';
 import { assertAutoAllowed } from '../lib/platforms.mjs';
 import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledger.mjs';
@@ -197,6 +197,20 @@ const coverDialogOpen = (page) =>
     if (args.commentEnabled === undefined && job.fields?.comment_enabled !== undefined) args.commentEnabled = job.fields.comment_enabled;
     if (args.featuredComment === undefined && job.fields?.featured_comment !== undefined) args.featuredComment = job.fields.featured_comment;
     if (args.hideInSpace === undefined && job.fields?.hide_in_space !== undefined) args.hideInSpace = job.fields.hide_in_space;
+    if (args.contentDeclaration === undefined && job.fields?.content_declaration !== undefined) args.contentDeclaration = job.fields.content_declaration;
+    if (args.scheduleAt === undefined && job.fields?.schedule_at !== undefined) args.scheduleAt = job.fields.schedule_at;
+    if (args.subtitles === undefined && job.fields?.subtitles !== undefined) {
+      const baseDir = job.job_file ? path.dirname(path.dirname(job.job_file)) : '';
+      const raw = job.fields.subtitles;
+      if (typeof raw === 'object' && raw !== null) {
+        const sp = String(raw.path || raw.file || '').trim();
+        args.subtitles = { ...raw, path: sp && !path.isAbsolute(sp) && baseDir ? path.join(baseDir, sp) : sp };
+      } else {
+        const sp = String(raw || '').trim();
+        args.subtitles = sp && !path.isAbsolute(sp) && baseDir ? path.join(baseDir, sp) : sp;
+      }
+    }
+    if (args.fansDynamic === undefined && job.fields?.fans_dynamic !== undefined) args.fansDynamic = job.fields.fans_dynamic;
     if (args.autoPublish === undefined && args['auto-publish'] === undefined) {
       args.autoPublish = job.allowed_endpoint === 'auto_publish';
     }
@@ -514,13 +528,50 @@ const coverDialogOpen = (page) =>
     fieldsReport.skippedUnset('collection', 'unset');
   }
 
-  // ── 10. 创作声明「含AI生成内容」（坑位⑥⑦）──────────────────────────
-  if (wantDeclare) {
+  // ── 10. 创作声明（Wave 4C：5 个安全枚举 + 兼容 legacy ai_generated）──────
+  const wantContentDecl = args.contentDeclaration ?? job?.fields?.content_declaration;
+  if (wantContentDecl !== undefined && wantContentDecl !== null && String(wantContentDecl).trim() !== '') {
+    const rawDecl = String(wantContentDecl).trim();
+    if (BILIBILI_FORBIDDEN_DECLARATIONS.has(rawDecl)) {
+      warn(STEP, `创作声明命中红线禁止项（${rawDecl}）→ 拒绝写入`);
+      fieldsReport.failed('content_declaration', job?.field_sources?.content_declaration || 'args', rawDecl, 'blocked', 'forbidden_declaration');
+    } else {
+      const dr = await setBilibiliVideoContentDeclaration(page, rawDecl, { step: STEP });
+      if (dr.ok) {
+        log(STEP, `创作声明：${dr.label} ✓`);
+        fieldsReport.applied('content_declaration', job?.field_sources?.content_declaration || 'args', rawDecl, dr.status || 'applied', dr.label);
+      } else if (dr.status === 'failed') {
+        warn(STEP, `创作声明失败（${dr.reason}）`);
+        fieldsReport.failed('content_declaration', job?.field_sources?.content_declaration || 'args', rawDecl, 'failed', dr.reason);
+      } else {
+        const diagStr = dr.diag ? ` diag=${JSON.stringify(dr.diag)}` : '';
+        warn(STEP, `创作声明未确认（${dr.reason}${diagStr}）`);
+        fieldsReport.unverified('content_declaration', job?.field_sources?.content_declaration || 'args', rawDecl, `${dr.reason}${diagStr}`);
+      }
+    }
+    fieldsReport.skippedUnset('ai_generated', 'legacy_superseded');
+  } else if (wantDeclare) {
     await setDeclaration(page);
     fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'args', true, true, '含AI生成内容');
+    fieldsReport.skippedUnset('content_declaration', 'legacy_ai_generated_used');
   } else {
     log(STEP, 'ai_generated = false 或传了 noDeclare → 跳过创作声明（未碰声明控件）');
     fieldsReport.skippedUnset('ai_generated', job?.field_sources?.ai_generated || 'unset');
+    fieldsReport.skippedUnset('content_declaration', 'unset');
+  }
+
+  // ── 10.2 定时发布只读校验（toggle ON → 核对 picker → 立刻还原 OFF，绝不设时间）──
+  const wantBiliSchedule = args.scheduleAt ?? job?.fields?.schedule_at;
+  if (wantBiliSchedule === undefined || wantBiliSchedule === null || String(wantBiliSchedule).trim() === '') {
+    fieldsReport.skippedUnset('schedule_at', 'unset');
+  } else {
+    const sr = await verifyBilibiliVideoSchedule(page, { step: STEP });
+    if (sr.ok) {
+      fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantBiliSchedule), 'verified_readonly', sr.dates?.join(' ') || '');
+    } else {
+      warn(STEP, `B站定时发布只读校验未完成（${sr.reason}）`);
+      fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantBiliSchedule), sr.reason);
+    }
   }
 
   // ── 10.5 更多设置（R11-04）：展开 → 14 项读状态 → 显式给值的安全项按需点击 ──
@@ -595,7 +646,7 @@ const coverDialogOpen = (page) =>
     job,
     fieldsReport,
     risks: args.risks || [],
-    expectedFields: ['title', 'body_file', 'video', 'tags', 'cover', 'collection', 'category', 'source_type', 'ai_generated', 'watermark', 'video_visibility', 'recreate_allowed', 'close_danmaku', 'comment_enabled', 'featured_comment', 'hide_in_space'],
+    expectedFields: ['title', 'body_file', 'video', 'tags', 'cover', 'collection', 'category', 'source_type', 'content_declaration', 'ai_generated', 'schedule_at', 'watermark', 'video_visibility', 'recreate_allowed', 'close_danmaku', 'comment_enabled', 'featured_comment', 'hide_in_space', 'fans_dynamic', 'subtitles'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {
@@ -1469,6 +1520,210 @@ function readMoreSettingsState(page) {
   });
 }
 
+export const BILIBILI_VIDEO_DECLARATIONS = {
+  none: '内容无需标注',
+  ai: '含AI生成内容',
+  fiction: '含虚构演绎内容',
+  personal_view: '个人观点，仅供参考',
+  reprint: '内容为转载',
+};
+export const BILIBILI_FORBIDDEN_DECLARATIONS = new Set(['内容含营销信息', '内容为自制：未经作者允许，禁止转载', 'marketing', 'self_made', 'original_auth']);
+
+const biliClickAt = (page, pt, label, step = STEP, want = {}) =>
+  clickVerified(page, {
+    locate: async () => (pt ? { x: pt.x, y: pt.y, w: Math.max(pt.w || 24, 16), h: Math.max(pt.h || 24, 16) } : null),
+    want,
+    center: true,
+    settleMs: 80,
+    label,
+    log: (_t, m) => log(step, m),
+  }).catch(() => ({ ok: false, why: 'click_error' }));
+
+export async function setBilibiliVideoContentDeclaration(page, value, { step = STEP, timeoutMs = 3000 } = {}) {
+  const raw = String(value || '').trim();
+  const label = BILIBILI_VIDEO_DECLARATIONS[raw] || (raw === 'ai_generated' ? BILIBILI_VIDEO_DECLARATIONS.ai : '');
+  if (!label || BILIBILI_FORBIDDEN_DECLARATIONS.has(raw)) {
+    return { ok: false, status: 'failed', reason: `forbidden_or_unknown_content_declaration:${raw}` };
+  }
+  const read = () =>
+    page
+      .evaluate(() => {
+        const inp = document.querySelector('.statement-main .bcc-select input.bcc-select-input-inner, .statement-main input.bcc-select-input-inner');
+        if (!inp) return null;
+        const r = inp.getBoundingClientRect();
+        return { value: String(inp.value || '').trim(), x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+  const cur = await read();
+  if (!cur) return { ok: false, status: 'unverified', reason: 'statement_select_not_found' };
+  if (cur.value === label) return { ok: true, status: 'already_matched', actual: cur.value, label };
+  await biliClickAt(page, cur, '打开创作声明下拉', step);
+  await humanDelay(500, 900, step);
+  const opt = await page
+    .evaluate((want) => {
+      const opts = [...document.querySelectorAll('.statement-main li.bcc-option, .bcc-select-list-wrap li.bcc-option')];
+      const hit = opts.find((li) => String(li.textContent || '').replace(/\s+/g, '') === want.replace(/\s+/g, ''));
+      if (!hit) return null;
+      hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+      const r = hit.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, n: opts.length };
+    }, label)
+    .catch(() => null);
+  if (!opt) {
+    await page.evaluate(() => document.querySelector('.statement-main .section-title-content-main')?.click()).catch(() => {});
+    return { ok: false, status: 'unverified', reason: `content_declaration_option_not_found:${label}` };
+  }
+  await biliClickAt(page, opt, `选择创作声明:${label}`, step);
+  await humanDelay(500, 900, step);
+  const deadline = Date.now() + timeoutMs;
+  let after = null;
+  while (Date.now() < deadline) {
+    after = await read();
+    if (after && after.value === label) {
+      return { ok: true, status: 'applied', actual: after.value, label, diag: { actual: after.value, optionClicked: true, menuVisible: false, optionsFound: opt.n } };
+    }
+    await sleep(150);
+  }
+  return { ok: false, status: 'unverified', reason: 'content_declaration_readback_mismatch', diag: { actual: after?.value || null, optionClicked: true, menuVisible: false, optionsFound: opt.n } };
+}
+
+export async function verifyBilibiliVideoSchedule(page, { step = STEP, timeoutMs = 3000 } = {}) {
+  const read = () =>
+    page
+      .evaluate(() => {
+        const sw = document.querySelector('.time-container .switch-container, .time-switch-wrp .switch-container');
+        if (!sw) return null;
+        const r = sw.getBoundingClientRect();
+        const boxes = [...document.querySelectorAll('.time-picker .bcc-select-input-inner')].map((i) => String(i.value || '').trim());
+        const shows = [...document.querySelectorAll('.time-picker p.date-show')].map((p) => String(p.textContent || '').trim());
+        return {
+          active: /switch-container-active/.test(String(sw.className || '')),
+          picker: Boolean(document.querySelector('.time-picker')),
+          x: r.x + r.width / 2,
+          y: r.y + r.height / 2,
+          timezone: boxes[0] || null,
+          dates: shows,
+        };
+      })
+      .catch(() => null);
+  const before = await read();
+  if (!before) return { ok: false, status: 'unverified', reason: 'schedule_switch_not_found' };
+  if (before.active) return { ok: false, status: 'unverified', reason: 'schedule_already_active_not_toggled', diag: before };
+  await biliClickAt(page, before, '开启定时开关(只读核对)', step);
+  await humanDelay(500, 900, step);
+  let on = null;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    on = await read();
+    if (on && on.active && on.picker && on.dates.length >= 2) break;
+    await sleep(150);
+  }
+  if (!on || !on.active || !on.picker || on.dates.length < 2) {
+    if (on?.active) await biliClickAt(page, on, '关闭定时开关复原', step);
+    return { ok: false, status: 'unverified', reason: 'schedule_picker_not_ready', diag: on };
+  }
+  await biliClickAt(page, on, '关闭定时开关复原(只读)', step);
+  await humanDelay(500, 900, step);
+  let off = null;
+  const deadline2 = Date.now() + timeoutMs;
+  while (Date.now() < deadline2) {
+    off = await read();
+    if (off && !off.active && !off.picker) break;
+    await sleep(150);
+  }
+  if (!off || off.active || off.picker) {
+    return { ok: false, status: 'unverified', reason: 'schedule_toggle_not_restored', diag: off };
+  }
+  return { ok: true, status: 'verified_readonly', timezone: on.timezone, dates: on.dates };
+}
+
+export async function uploadBilibiliVideoSubtitle(page, file, language = '中文', { step = STEP } = {}) {
+  const f = abs(String(file || '').trim());
+  if (!f || !/\.srt$/i.test(f)) {
+    warn(step, `字幕文件校验失败（必须是 .srt）：${file}`);
+    return { ok: false, status: 'failed', reason: 'subtitle_must_be_srt' };
+  }
+  if (!fs.existsSync(f)) {
+    warn(step, `字幕文件不存在：${f}`);
+    return { ok: false, status: 'failed', reason: 'subtitle_file_missing' };
+  }
+  log(step, `准备上传字幕：${path.basename(f)}（语言=${language || '中文'}）`);
+  const btn = await page
+    .evaluate(() => {
+      const row = document.querySelector('.setting-label.subtitle-setting-wrp');
+      const b = [...(row?.querySelectorAll('button') || [])].find((x) => /上传字幕/.test(x.textContent || '') && x.getBoundingClientRect().width > 0);
+      if (!b) return null;
+      b.scrollIntoView && b.scrollIntoView({ block: 'center' });
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })
+    .catch(() => null);
+  if (!btn) return { ok: false, status: 'unverified', reason: 'subtitle_upload_button_not_found' };
+  await biliClickAt(page, btn, '打开上传字幕弹窗', step);
+  await humanDelay(500, 900, step);
+  const dialog = await page
+    .evaluate(() => {
+      const d = [...document.querySelectorAll('.bcc-dialog')].find((x) => x.getBoundingClientRect().width > 0 && /上传字幕/.test(x.textContent || ''));
+      if (!d) return null;
+      const inp = d.querySelector('.modal-content-upload-select input.bcc-select-input-inner');
+      const r = inp?.getBoundingClientRect();
+      return inp ? { lang: String(inp.value || '').trim(), x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null;
+    })
+    .catch(() => null);
+  if (!dialog) return { ok: false, status: 'unverified', reason: 'subtitle_dialog_not_opened' };
+  const wantLang = String(language || '中文').trim() || '中文';
+  if (dialog.lang && dialog.lang !== wantLang) {
+    await biliClickAt(page, dialog, '打开字幕语言列表', step);
+    await humanDelay(400, 700, step);
+    const li = await page
+      .evaluate((want) => {
+        const d = [...document.querySelectorAll('.bcc-dialog')].find((x) => /上传字幕/.test(x.textContent || ''));
+        const opts = [...(d?.querySelectorAll('li.bcc-option') || [])];
+        const hit = opts.find((o) => String(o.textContent || '').replace(/\s+/g, '') === want.replace(/\s+/g, ''));
+        if (!hit) return null;
+        hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+        const r = hit.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      }, wantLang)
+      .catch(() => null);
+    if (!li) return { ok: false, status: 'unverified', reason: `subtitle_language_not_found:${wantLang}` };
+    await biliClickAt(page, li, `选择字幕语言:${wantLang}`, step);
+    await humanDelay(400, 700, step);
+  }
+  const uploadBtn = await page
+    .evaluate(() => {
+      const d = [...document.querySelectorAll('.bcc-dialog')].find((x) => /上传字幕/.test(x.textContent || ''));
+      const b = [...(d?.querySelectorAll('button') || [])].find((x) => /上传文件/.test(x.textContent || ''));
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (!uploadBtn) return { ok: false, status: 'unverified', reason: 'subtitle_upload_file_button_not_found' };
+  const chooserP = page.waitForFileChooser({ timeout: 8000 }).catch(() => null);
+  await biliClickAt(page, uploadBtn, '选择字幕文件', step);
+  const chooser = await chooserP;
+  if (!chooser) return { ok: false, status: 'unverified', reason: 'subtitle_filechooser_not_triggered' };
+  await chooser.setFiles([slash(f)]);
+  await humanDelay(800, 1400, step);
+  const confirm = await page
+    .evaluate(() => {
+      const d = [...document.querySelectorAll('.bcc-dialog')].find((x) => /上传字幕/.test(x.textContent || ''));
+      const b = d?.querySelector('.bcc-dialog__footer button.bcc-button--primary');
+      if (!b) return null;
+      if (b.disabled || /is-disabled/.test(String(b.className || ''))) return { disabled: true };
+      const r = b.getBoundingClientRect();
+      return { disabled: false, x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (!confirm || confirm.disabled) return { ok: false, status: 'unverified', reason: 'subtitle_confirm_disabled' };
+  await biliClickAt(page, confirm, '确认上传字幕', step);
+  await humanDelay(800, 1400, step);
+  const closed = await page.evaluate(() => ![...document.querySelectorAll('.bcc-dialog')].some((x) => x.getBoundingClientRect().width > 0)).catch(() => false);
+  if (!closed) return { ok: false, status: 'unverified', reason: 'subtitle_dialog_not_closed' };
+  return { ok: true, status: 'applied', actual: `${path.basename(f)}@${wantLang}`, language: wantLang };
+}
+
 /**
  * 更多设置整组：展开 → 读 → 显式给值的安全项按需点击（读状态不同才点）→ 复核 → 清单。
  * 只读项：粉丝动态（脏值不写）、杜比/Hi-Res（P2 且可能 disabled）、商业推广/必火推广（红线只读）。
@@ -1490,6 +1745,8 @@ export async function applyVideoMoreSettings(page, args, { job, fieldsReport, wa
     comment_enabled: args.commentEnabled,
     featured_comment: args.featuredComment,
     hide_in_space: args.hideInSpace,
+    fans_dynamic: args.fansDynamic,
+    subtitles: args.subtitles,
   };
   const moreKeys = Object.keys(MORE_SETTINGS_ARGS);
   const anyMoreSet = moreKeys.some((k) => MORE_SETTINGS_ARGS[k] !== undefined && MORE_SETTINGS_ARGS[k] !== null);
@@ -1502,7 +1759,7 @@ export async function applyVideoMoreSettings(page, args, { job, fieldsReport, wa
   report.open = await ensureMoreSettingsOpen(page, { waitMs });
   if (!report.open) {
     warn(STEP, '「更多设置」折叠区未展开（页面上既没有「添加水印」也没有「更多设置」入口）—— 14 项设置本轮不可读，请人工确认表单');
-    for (const f of ['watermark', 'video_visibility', 'recreate_allowed', 'close_danmaku', 'comment_enabled', 'featured_comment', 'hide_in_space']) {
+    for (const f of moreKeys) {
       fieldsReport.skippedUnset(f, 'unset');
     }
     return report;
@@ -1903,6 +2160,92 @@ export async function applyVideoMoreSettings(page, args, { job, fieldsReport, wa
     await applyCheckbox('featured_comment', '开启精选评论', args.featuredComment === undefined ? undefined : Boolean(args.featuredComment), st.featuredComment);
   }
   await applySwitch(args.hideInSpace);
+
+  // Wave 4C 粉丝动态（最多 233 字；先读后写，严格 skip-unset）
+  const wantFans = args.fansDynamic ?? job?.fields?.fans_dynamic;
+  if (wantFans === undefined || wantFans === null || String(wantFans) === '') {
+    fieldsReport.skippedUnset('fans_dynamic', 'unset');
+  } else if (typeof wantFans !== 'string' || wantFans.length > 233) {
+    fieldsReport.failed('fans_dynamic', src('fans_dynamic'), wantFans, st.fanDynamicValue ?? null, 'fans_dynamic_must_be_string_max_233');
+  } else {
+    const readFans = (scroll = false) =>
+      page
+        .evaluate((doScroll) => {
+          const ed = document.querySelector('.archive-info-editor[editor_id="dynamic_at_editor"] .ql-editor');
+          if (!ed) return null;
+          if (doScroll && ed.scrollIntoView) ed.scrollIntoView({ block: 'center' });
+          const r = ed.getBoundingClientRect();
+          return { value: String(ed.innerText ?? ed.textContent ?? '').trim(), x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+        }, scroll)
+        .catch(() => null);
+    const fanCur = await readFans(true);
+    if (!fanCur) {
+      warn(STEP, '未找到粉丝动态编辑器（dynamic_at_editor .ql-editor）');
+      fieldsReport.unverified('fans_dynamic', src('fans_dynamic'), wantFans, 'fans_dynamic_editor_not_found');
+    } else if (fanCur.value === wantFans.trim()) {
+      log(STEP, `粉丝动态已一致，免写 ✓（${fanCur.value.length} 字）`);
+      fieldsReport.applied('fans_dynamic', src('fans_dynamic'), wantFans, fanCur.value, 'already_at_target（先读后免写）');
+    } else {
+      if (fanCur.value) {
+        log(STEP, `粉丝动态含预填值 ${JSON.stringify(fanCur.value.slice(0, 24))} → 清空后写入目标值`);
+      }
+      await biliClickAt(page, fanCur, '聚焦粉丝动态编辑器', STEP);
+      await humanDelay(300, 600, STEP);
+      // R19-A3：Quill 编辑器优先 Control+A + Backspace 清空预填脏值（如 "aaaaaaaa"），并用 insertText 写入中文
+      await page.keyboard.press('Control+A').catch(() => {});
+      await page.keyboard.press('Backspace').catch(() => {});
+      await page.keyboard.press('Delete').catch(() => {});
+      if (typeof page.keyboard.insertText === 'function') {
+        await page.keyboard.insertText(wantFans).catch(() => {});
+      } else {
+        await page.keyboard.type(wantFans).catch(() => {});
+      }
+      await humanDelay(500, 900, STEP);
+      let fanAfter = await readFans();
+      if (!fanAfter || fanAfter.value !== wantFans.trim()) {
+        // 兜底：DOM 聚焦 + 全选删除后重试 type
+        await page
+          .evaluate(() => {
+            const ed = document.querySelector('.archive-info-editor[editor_id="dynamic_at_editor"] .ql-editor');
+            if (ed) ed.focus();
+          })
+          .catch(() => {});
+        await page.keyboard.press('Control+A').catch(() => {});
+        await page.keyboard.press('Backspace').catch(() => {});
+        await page.keyboard.type(wantFans).catch(() => {});
+        await humanDelay(500, 900, STEP);
+        fanAfter = await readFans();
+      }
+      if (fanAfter && fanAfter.value === wantFans.trim()) {
+        log(STEP, `粉丝动态已写入并回读 ✓（${fanAfter.value.length} 字）`);
+        fieldsReport.applied('fans_dynamic', src('fans_dynamic'), wantFans, fanAfter.value, 'typed_and_verified');
+      } else {
+        warn(STEP, `粉丝动态回读不一致（actual=${JSON.stringify((fanAfter?.value || '').slice(0, 60))}）`);
+        fieldsReport.unverified('fans_dynamic', src('fans_dynamic'), wantFans, `fans_dynamic_readback_mismatch:${JSON.stringify((fanAfter?.value || '').slice(0, 60))}`);
+      }
+    }
+  }
+
+  // Wave 4C 字幕（.srt 上传；严格 skip-unset）
+  const wantSubs = args.subtitles ?? job?.fields?.subtitles;
+  if (wantSubs === undefined || wantSubs === null || String(wantSubs).trim() === '') {
+    fieldsReport.skippedUnset('subtitles', 'unset');
+  } else {
+    const rawSubs = typeof wantSubs === 'object' ? wantSubs : { path: String(wantSubs) };
+    const subFile = rawSubs.path || rawSubs.file || '';
+    const subLang = rawSubs.language || rawSubs.lang || '中文';
+    const sr = await uploadBilibiliVideoSubtitle(page, subFile, subLang, { step: STEP });
+    if (sr.ok) {
+      log(STEP, `字幕上传完成并回读 ✓：${sr.actual}`);
+      fieldsReport.applied('subtitles', src('subtitles'), typeof wantSubs === 'object' ? wantSubs : String(wantSubs), sr.actual, sr.language || subLang);
+    } else if (sr.status === 'failed') {
+      warn(STEP, `字幕上传失败（${sr.reason}）`);
+      fieldsReport.failed('subtitles', src('subtitles'), typeof wantSubs === 'object' ? wantSubs : String(wantSubs), 'failed', sr.reason);
+    } else {
+      warn(STEP, `字幕上传未确认（${sr.reason}）`);
+      fieldsReport.unverified('subtitles', src('subtitles'), typeof wantSubs === 'object' ? wantSubs : String(wantSubs), sr.reason);
+    }
+  }
   return report;
 }
 

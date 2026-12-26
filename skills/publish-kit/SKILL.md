@@ -1,11 +1,11 @@
 ---
 name: publish-kit
 description: |
-  单文件 publish.json v2 多平台自动填单工具（publish-kit v2.0.0，纯 ESM）。
-  20 个 SSOT 目标（17 自动 + 3 小红书人工），默认 --stateless 无状态直跑，停在发布按钮前交人点。
+  单文件 publish.json v2 多平台自动填单工具（publish-kit v2.1.0，纯 ESM）。
+  20 活跃 + 0 待建（17 自动 + 3 小红书人工），67.3% (144/214) 自动化覆盖率，?=0 / 275 控件；默认 --stateless 无状态直跑，停在发布按钮前交人点。
 ---
 
-# publish-kit v2.0.0
+# publish-kit v2.1.0
 
 > **单份 `publish.json` v2：有的就操作，没有的就跳过。** 默认 `--stateless`（无需 `config.yaml` 与 `assets.json`，支持内联 `fields.body`，零台账写入，禁用隐式 AI / 位置默认勾选），**绝不点击发布**。
 
@@ -14,6 +14,7 @@ description: |
 ```bash
 node bin/publish-kit.mjs schema list --json
 node bin/publish-kit.mjs doctor --json
+node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 node bin/publish-kit.mjs validate <path/to/publish.json> --json
 node bin/publish-kit.mjs submit <path/to/publish.json> --dry-run --json
 node bin/publish-kit.mjs submit <path/to/publish.json> --mode review --json

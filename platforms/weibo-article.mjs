@@ -39,7 +39,8 @@ import path from 'node:path';
 import { runLongformBrowser } from '../lib/longform-browser.mjs';
 import { pasteLongformBody, findLeafByText, findSmallestByText, setAiDeclarationByText, detectBusinessField } from '../lib/longform-images.mjs';
 import { findInput, fillTitle } from '../lib/paste-html.mjs';
-import { log, warn, humanDelay, abs, pickFileWithRetry, slash } from '../lib/runtime.mjs';
+import { log, warn, humanDelay, abs, pickFileWithRetry, slash, waitFor } from '../lib/runtime.mjs';
+import { clickVerified } from '../lib/click.mjs';
 import * as cfg from '../lib/config.mjs';
 
 const PLATFORM = 'weibo-article';
@@ -427,6 +428,417 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     if (explicitAi === false) fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'args', false, false);
     else fieldsReport.skippedUnset('ai_generated', 'platform_unavailable_o1');
   }
+
+  // ── Wave 4A: 专栏 / 仅粉丝阅读全文 / 设置推荐文章（R17-B：严格 skip-unset）───
+  const wantColumn = args.column !== undefined ? args.column : job?.fields?.column;
+  if (wantColumn === undefined || wantColumn === null || (Array.isArray(wantColumn) ? wantColumn.length === 0 : String(wantColumn).trim() === '')) {
+    if (fieldsReport) fieldsReport.skippedUnset('column', 'unset');
+  } else {
+    const cr = await setWeiboArticleColumns(page, wantColumn, { step: STEP });
+    if (cr.ok) {
+      if (fieldsReport) fieldsReport.applied('column', job?.field_sources?.column || 'args', wantColumn, cr.selected);
+    } else {
+      warn(STEP, `微博长文加入专栏未确认（${cr.reason}）`);
+      if (fieldsReport) fieldsReport.unverified('column', job?.field_sources?.column || 'args', wantColumn, cr.reason);
+    }
+  }
+
+  const wantFansOnly = args.fansOnlyRead !== undefined ? args.fansOnlyRead : job?.fields?.fans_only_read;
+  if (wantFansOnly === undefined || wantFansOnly === null) {
+    if (fieldsReport) fieldsReport.skippedUnset('fans_only_read', 'unset');
+  } else {
+    const fr = await setWeiboArticleFansOnlyRead(page, Boolean(wantFansOnly), { step: STEP });
+    if (fr.ok) {
+      if (fieldsReport) fieldsReport.applied('fans_only_read', job?.field_sources?.fans_only_read || 'args', Boolean(wantFansOnly), fr.checked, fr.status);
+    } else {
+      warn(STEP, `微博长文仅粉丝阅读全文未确认（${fr.reason}）`);
+      if (fieldsReport) fieldsReport.unverified('fans_only_read', job?.field_sources?.fans_only_read || 'args', Boolean(wantFansOnly), fr.reason);
+    }
+  }
+
+  const wantRec = args.recommendArticle !== undefined ? args.recommendArticle : job?.fields?.recommend_article;
+  if (wantRec === undefined || wantRec === null) {
+    if (fieldsReport) fieldsReport.skippedUnset('recommend_article', 'unset');
+  } else {
+    const rr = await setWeiboArticleRecommend(page, Boolean(wantRec), { step: STEP });
+    if (rr.ok) {
+      if (fieldsReport) fieldsReport.applied('recommend_article', job?.field_sources?.recommend_article || 'args', Boolean(wantRec), rr.enabled, rr.status);
+    } else {
+      warn(STEP, `微博长文推荐文章未确认（${rr.reason}）`);
+      if (fieldsReport) fieldsReport.unverified('recommend_article', job?.field_sources?.recommend_article || 'args', Boolean(wantRec), rr.reason);
+    }
+  }
+}
+
+export async function setWeiboArticleColumns(page, columnInput, { step = PLATFORM, timeoutMs = 3000 } = {}) {
+  const wantedList = (Array.isArray(columnInput) ? columnInput : [columnInput])
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+  if (!wantedList.length) return { ok: false, status: 'unverified', reason: 'column_empty', selected: [] };
+
+  const locateAdd = () =>
+    page
+      .evaluate(() => {
+        const el = [...document.querySelectorAll('div.column-add')].find((x) => {
+          const r = x.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        if (!el) return null;
+        el.scrollIntoView && el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+
+  const openCk = await clickVerified(page, {
+    locate: locateAdd,
+    want: { texts: ['加入专栏'], contains: true },
+    center: true,
+    settleMs: 120,
+    label: '打开微博加入专栏弹窗',
+    fallback: {
+      dom: () =>
+        page.evaluate(() => {
+          const el = document.querySelector('div.column-add');
+          if (el) el.click();
+        }),
+    },
+    log: (_t, m) => log(step, m),
+  });
+  if (!openCk.ok) return { ok: false, status: 'unverified', reason: `column_trigger_not_found:${openCk.why || 'unknown'}`, selected: [] };
+
+  const dialogOpen = await waitFor(
+    async () =>
+      page
+        .evaluate(() =>
+          [...document.querySelectorAll('div.n-dialog')].some((d) => {
+            const r = d.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && /加入专栏/.test(d.textContent || '');
+          })
+        )
+        .catch(() => false),
+    { timeout: timeoutMs, interval: 150, step }
+  ).catch(() => false);
+  if (!dialogOpen) return { ok: false, status: 'unverified', reason: 'column_dialog_not_opened', selected: [] };
+
+  const closeDialogBtn = async (btnText) =>
+    clickVerified(page, {
+      locate: () =>
+        page
+          .evaluate((txt) => {
+            const dlg = [...document.querySelectorAll('div.n-dialog')].find(
+              (d) => d.getBoundingClientRect().width > 0 && /加入专栏/.test(d.textContent || '')
+            );
+            if (!dlg) return null;
+            const btn = [...dlg.querySelectorAll('button')].find(
+              (b) => b.getBoundingClientRect().width > 0 && String(b.textContent || '').replace(/\s+/g, '') === txt
+            );
+            if (!btn) return null;
+            const r = btn.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+          }, btnText)
+          .catch(() => null),
+      want: { texts: [btnText], contains: true },
+      center: true,
+      settleMs: 100,
+      label: `加入专栏弹窗-${btnText}`,
+      fallback: {
+        dom: () =>
+          page.evaluate((txt) => {
+            const dlg = [...document.querySelectorAll('div.n-dialog')].find((d) => /加入专栏/.test(d.textContent || ''));
+            const btn = dlg && [...dlg.querySelectorAll('button')].find((b) => String(b.textContent || '').replace(/\s+/g, '') === txt);
+            if (btn) btn.click();
+          }, btnText),
+      },
+      log: (_t, m) => log(step, m),
+    });
+
+  const compact = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+  const missing = [];
+  const toggled = [];
+
+  for (const name of wantedList) {
+    const info = await page
+      .evaluate((target) => {
+        const dlg = [...document.querySelectorAll('div.n-dialog')].find(
+          (d) => d.getBoundingClientRect().width > 0 && /加入专栏/.test(d.textContent || '')
+        );
+        if (!dlg) return null;
+        const boxes = [...dlg.querySelectorAll('div.n-checkbox[role="checkbox"]')];
+        const hit = boxes.find((cb) => {
+          const row = cb.parentElement || cb;
+          const lbl = String(row.textContent || '').replace(/\s+/g, '').toLowerCase();
+          return lbl === target || lbl.includes(target);
+        });
+        if (!hit) return null;
+        const r = hit.getBoundingClientRect();
+        return {
+          checked: hit.getAttribute('aria-checked') === 'true',
+          x: r.x + r.width / 2,
+          y: r.y + r.height / 2,
+          w: Math.max(r.width, 14),
+          h: Math.max(r.height, 14),
+        };
+      }, compact(name))
+      .catch(() => null);
+
+    if (!info) {
+      missing.push(name);
+      continue;
+    }
+    if (!info.checked) {
+      const ck = await clickVerified(page, {
+        locate: async () => info,
+        want: { attr: { role: 'checkbox' } },
+        center: true,
+        settleMs: 100,
+        label: `勾选专栏:${name}`,
+        fallback: {
+          dom: () =>
+            page.evaluate((target) => {
+              const dlg = [...document.querySelectorAll('div.n-dialog')].find((d) => /加入专栏/.test(d.textContent || ''));
+              if (!dlg) return;
+              const hit = [...dlg.querySelectorAll('div.n-checkbox[role="checkbox"]')].find((cb) => {
+                const lbl = String((cb.parentElement || cb).textContent || '').replace(/\s+/g, '').toLowerCase();
+                return lbl === target || lbl.includes(target);
+              });
+              if (hit) hit.click();
+            }, compact(name)),
+        },
+        log: (_t, m) => log(step, m),
+      });
+      if (!ck.ok) {
+        missing.push(name);
+        continue;
+      }
+      toggled.push(name);
+    }
+  }
+
+  if (missing.length) {
+    await closeDialogBtn('取消').catch(() => {});
+    return { ok: false, status: 'unverified', reason: `column_not_found:${missing.join(',')}`, missing, selected: [] };
+  }
+
+  await closeDialogBtn('确认');
+  const readList = await waitFor(
+    async () => {
+      const state = await page
+        .evaluate(() => {
+          const dlgStill = [...document.querySelectorAll('div.n-dialog')].some(
+            (d) => d.getBoundingClientRect().width > 0 && /加入专栏/.test(d.textContent || '')
+          );
+          const items = [...document.querySelectorAll('ul.column-list li')]
+            .map((li) => String(li.textContent || '').trim())
+            .filter(Boolean);
+          return !dlgStill ? { closed: true, items } : null;
+        })
+        .catch(() => null);
+      return state;
+    },
+    { timeout: timeoutMs, interval: 150, step }
+  ).catch(() => null);
+
+  if (!readList?.closed) {
+    return { ok: false, status: 'unverified', reason: 'column_dialog_still_open', selected: [] };
+  }
+  const allPresent = wantedList.every((w) => readList.items.some((li) => compact(li).includes(compact(w))));
+  if (!allPresent) {
+    return { ok: false, status: 'unverified', reason: 'column_readback_mismatch', selected: readList.items };
+  }
+  log(step, `加入专栏已确认 ✓：${readList.items.join(' / ')}`);
+  return { ok: true, status: toggled.length ? 'applied' : 'already_matched', selected: readList.items };
+}
+
+export async function setWeiboArticleFansOnlyRead(page, desired, { step = PLATFORM } = {}) {
+  const want = Boolean(desired);
+  const readState = () =>
+    page
+      .evaluate(() => {
+        const boxes = [...document.querySelectorAll('div.n-checkbox[role="checkbox"]')];
+        const hit = boxes.find((cb) => {
+          const row = cb.parentElement || cb;
+          return /仅粉丝阅读全文/.test(String(row.textContent || ''));
+        });
+        if (!hit) return { found: false, checked: false };
+        hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+        const r = hit.getBoundingClientRect();
+        return {
+          found: true,
+          checked: hit.getAttribute('aria-checked') === 'true',
+          x: r.x + r.width / 2,
+          y: r.y + r.height / 2,
+          w: Math.max(r.width, 14),
+          h: Math.max(r.height, 14),
+        };
+      })
+      .catch(() => ({ found: false, checked: false }));
+
+  const before = await readState();
+  if (!before.found) return { ok: false, status: 'unverified', reason: 'fans_only_read_not_found' };
+  if (before.checked === want) {
+    return { ok: true, status: 'already_matched', checked: before.checked };
+  }
+
+  const ck = await clickVerified(page, {
+    locate: async () => before,
+    want: { attr: { role: 'checkbox' } },
+    center: true,
+    settleMs: 120,
+    label: `切换仅粉丝阅读全文=${want}`,
+    fallback: {
+      dom: () =>
+        page.evaluate(() => {
+          const hit = [...document.querySelectorAll('div.n-checkbox[role="checkbox"]')].find((cb) =>
+            /仅粉丝阅读全文/.test(String((cb.parentElement || cb).textContent || ''))
+          );
+          if (hit) hit.click();
+        }),
+    },
+    log: (_t, m) => log(step, m),
+  });
+  if (!ck.ok) return { ok: false, status: 'unverified', reason: `fans_only_read_click_failed:${ck.why || 'unknown'}` };
+
+  const after = await readState();
+  if (after.found && after.checked === want) {
+    log(step, `仅粉丝阅读全文=${after.checked} ✓`);
+    return { ok: true, status: 'toggled', checked: after.checked };
+  }
+  return { ok: false, status: 'unverified', reason: 'fans_only_read_readback_mismatch', checked: after.checked };
+}
+
+export async function setWeiboArticleRecommend(page, desired, { step = PLATFORM, timeoutMs = 3000 } = {}) {
+  const want = Boolean(desired);
+  const locateTrig = () =>
+    page
+      .evaluate(() => {
+        const hit = [...document.querySelectorAll('div.flex.items-center.gap-6px.cursor-pointer.mb-5, div, button')]
+          .find((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && String(el.textContent || '').trim() === '设置推荐文章';
+          });
+        if (!hit) return null;
+        hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+        const r = hit.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+
+  const openCk = await clickVerified(page, {
+    locate: locateTrig,
+    want: { texts: ['设置推荐文章'], contains: true },
+    center: true,
+    settleMs: 120,
+    label: '打开设置推荐文章弹窗',
+    fallback: {
+      dom: () =>
+        page.evaluate(() => {
+          const hit = [...document.querySelectorAll('div.flex.items-center.gap-6px.cursor-pointer.mb-5, div, button')].find(
+            (el) => String(el.textContent || '').trim() === '设置推荐文章'
+          );
+          if (hit) hit.click();
+        }),
+    },
+    log: (_t, m) => log(step, m),
+  });
+  if (!openCk.ok) return { ok: false, status: 'unverified', reason: `recommend_trigger_not_found:${openCk.why || 'unknown'}` };
+
+  const readDlg = () =>
+    page
+      .evaluate(() => {
+        const dlg = [...document.querySelectorAll('div.n-dialog')].find(
+          (d) => d.getBoundingClientRect().width > 0 && /设置推荐文章/.test(d.textContent || '')
+        );
+        if (!dlg) return { open: false, btnText: '', btnRect: null };
+        const toggleBtn = [...dlg.querySelectorAll('button.n-button--small-type, button')].find((b) => {
+          const t = String(b.textContent || '').replace(/\s+/g, '');
+          return (t === '开启' || t === '关闭') && b.getBoundingClientRect().width > 0;
+        });
+        if (!toggleBtn) return { open: true, btnText: '', btnRect: null };
+        const r = toggleBtn.getBoundingClientRect();
+        return { open: true, btnText: String(toggleBtn.textContent || '').replace(/\s+/g, ''), btnRect: { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } };
+      })
+      .catch(() => ({ open: false, btnText: '', btnRect: null }));
+
+  const dlgState = await waitFor(
+    async () => {
+      const s = await readDlg();
+      return s.open ? s : null;
+    },
+    { timeout: timeoutMs, interval: 150, step }
+  ).catch(() => null);
+  if (!dlgState) return { ok: false, status: 'unverified', reason: 'recommend_dialog_not_opened' };
+
+  const closeWith = (txt) =>
+    clickVerified(page, {
+      locate: () =>
+        page
+          .evaluate((t) => {
+            const dlg = [...document.querySelectorAll('div.n-dialog')].find(
+              (d) => d.getBoundingClientRect().width > 0 && /设置推荐文章/.test(d.textContent || '')
+            );
+            const btn = dlg && [...dlg.querySelectorAll('button')].find((b) => b.getBoundingClientRect().width > 0 && String(b.textContent || '').replace(/\s+/g, '') === t);
+            if (!btn) return null;
+            const r = btn.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+          }, txt)
+          .catch(() => null),
+      want: { texts: [txt], contains: true },
+      center: true,
+      settleMs: 100,
+      label: `设置推荐文章-${txt}`,
+      fallback: {
+        dom: () =>
+          page.evaluate((t) => {
+            const dlg = [...document.querySelectorAll('div.n-dialog')].find((d) => /设置推荐文章/.test(d.textContent || ''));
+            const btn = dlg && [...dlg.querySelectorAll('button')].find((b) => String(b.textContent || '').replace(/\s+/g, '') === t);
+            if (btn) btn.click();
+          }, txt),
+      },
+      log: (_t, m) => log(step, m),
+    });
+
+  if (!dlgState.btnRect || !dlgState.btnText) {
+    await closeWith('取消').catch(() => {});
+    return { ok: false, status: 'unverified', reason: 'recommend_toggle_button_not_found' };
+  }
+
+  // button shows action: 「开启」 means currently disabled, 「关闭」 means currently enabled
+  const currentlyEnabled = dlgState.btnText === '关闭';
+  if (currentlyEnabled === want) {
+    await closeWith('取消').catch(() => {});
+    return { ok: true, status: 'already_matched', enabled: currentlyEnabled };
+  }
+
+  const toggleCk = await clickVerified(page, {
+    locate: async () => dlgState.btnRect,
+    want: { texts: [dlgState.btnText], contains: true },
+    center: true,
+    settleMs: 120,
+    label: `切换推荐文章=${want}`,
+    fallback: {
+      dom: () =>
+        page.evaluate((t) => {
+          const dlg = [...document.querySelectorAll('div.n-dialog')].find((d) => /设置推荐文章/.test(d.textContent || ''));
+          const btn = dlg && [...dlg.querySelectorAll('button')].find((b) => String(b.textContent || '').replace(/\s+/g, '') === t);
+          if (btn) btn.click();
+        }, dlgState.btnText),
+    },
+    log: (_t, m) => log(step, m),
+  });
+  if (!toggleCk.ok) {
+    await closeWith('取消').catch(() => {});
+    return { ok: false, status: 'unverified', reason: `recommend_toggle_click_failed:${toggleCk.why || 'unknown'}` };
+  }
+
+  const after = await readDlg();
+  const afterEnabled = after.btnText === '关闭';
+  await closeWith(afterEnabled === want ? '确认' : '取消').catch(() => {});
+  if (afterEnabled === want) {
+    log(step, `设置推荐文章=${afterEnabled} ✓`);
+    return { ok: true, status: 'toggled', enabled: afterEnabled };
+  }
+  return { ok: false, status: 'unverified', reason: 'recommend_readback_mismatch', enabled: afterEnabled };
 }
 
 // ⚠ 导入即跑是平台脚本的惯例；验证脚本先置 globalThis.__OP_NO_AUTORUN = true → 这里只导函数、不跑填单

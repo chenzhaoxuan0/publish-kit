@@ -6,6 +6,7 @@
   "content_type": "video",
   "legacy_slot": "bilibili",
   "label": "B站",
+  "last_live_round": "Wave 4L-3 (r19-02-bilibili-video-controls 29/29 PASS, 68.1s)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -118,19 +119,38 @@
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "note": "Legacy compatibility field; prefer content_declaration."
+    },
+    "content_declaration": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "none",
+        "ai",
+        "fiction",
+        "personal_view",
+        "reprint"
+      ],
+      "readback": true,
+      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): none=内容无需标注 / ai=含AI生成内容 / fiction=含虚构演绎内容 / personal_view=个人观点，仅供参考 / reprint=内容为转载。HARD BLOCK: 内容含营销信息 and 内容为自制：未经作者允许，禁止转载 are forbidden_write, never writable. Strict skip-unset."
     },
     "schedule_at": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): read-only cancel-only verify (toggle ON, verify timezone/dates, toggle back OFF); strict skip-unset."
     },
     "dynamic_text": {
       "status": "unsupported",
       "reason": "Appendix B column 3: out of Phase 1 scope"
     },
     "subtitles": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): .srt upload via 更多设置 · 上传字幕; strict skip-unset."
     },
     "watermark": {
       "status": "optional",
@@ -178,9 +198,12 @@
       "readback": true,
       "note": "更多设置·互动管理「在个人空间-投稿中隐藏」switch，页面默认**关**。"
     },
-    "fan_dynamic": {
-      "status": "unsupported",
-      "reason": "更多设置·互动管理「粉丝动态」文本框（0/233）；页面上存在 value=\"aaaaaaaa\" 脏默认值（R10 实测）——驱动不读不写该框，待平台修复/owner 裁定后再评估"
+    "fans_dynamic": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 233,
+      "readback": true,
+      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): 更多设置·互动管理「粉丝动态」文本框 (≤233字), clears prefill + insertText; strict skip-unset."
     },
     "commercial_promotion": {
       "status": "forbidden_write",
@@ -282,25 +305,49 @@
     },
     {
       "id": "ai_generated",
-      "label": "创作声明（6 枚举）",
+      "label": "创作声明（AI 辅助创作，legacy）",
       "type": "select dropdown",
       "location": "基本设置（或折叠区内）",
       "field": "fields.ai_generated",
-      "status": "partial",
-      "skip_unset": "❌ 常规模式 cfg.declareAi() 默认勾 AI（OP_STATELESS=1 已禁用）",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset（OP_STATELESS=1 cfg.declareAi 禁用）",
       "verified_round": "R15",
-      "notes": "仅支持「含AI生成内容」1/6 枚举；其余 5 枚举+授权声明未支持"
+      "notes": "legacy 兼容；优先使用 content_declaration"
+    },
+    {
+      "id": "content_declaration",
+      "label": "创作声明（R18 安全 5 枚举）",
+      "type": ".statement-main .bcc-select + li.bcc-option",
+      "location": "基本设置",
+      "field": "fields.content_declaration",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s); none/ai/fiction/personal_view/reprint"
+    },
+    {
+      "id": "content_declaration_forbidden_options",
+      "label": "创作声明禁止项（内容含营销信息 / 内容为自制：未经作者允许，禁止转载）",
+      "type": "select option（只读禁止）",
+      "location": "基本设置",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—（只读禁止）",
+      "verified_round": "R18",
+      "notes": "红线 forbidden_write：schema enum 排除、validator 拒收、driver 硬阻断"
     },
     {
       "id": "schedule_at",
-      "label": "定时发布",
-      "type": "switch + 时间选择",
+      "label": "定时发布（只读校验）",
+      "type": ".time-container .switch-container + .time-picker",
       "location": "基本设置（≥5min~≤15天）",
       "field": "fields.schedule_at",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R10 已探明规则；驱动零实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s); cancel-only verify via toggle ON then OFF, never confirm"
     },
     {
       "id": "commercial_promotion",
@@ -391,26 +438,28 @@
       "notes": "已 live 验收（R14-A/R15 switch-container-active 闭环）"
     },
     {
-      "id": "fan_dynamic",
+      "id": "fans_dynamic",
       "label": "更多设置·粉丝动态",
-      "type": "input (≤233字)",
+      "type": ".archive-info-editor[editor_id=\"dynamic_at_editor\"] .ql-editor (≤233字)",
       "location": "折叠区「更多设置」",
-      "field": "fields.fan_dynamic",
-      "status": "unsupported",
-      "skip_unset": "—（只读告警）",
-      "verified_round": "R12",
-      "notes": "R10/R12 探明存在脏默认值，只读不写"
+      "field": "fields.fans_dynamic",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset（全未填零展开短路）",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s); clears prefill + insertText, max 233"
     },
     {
       "id": "subtitles",
       "label": "更多设置·上传字幕",
-      "type": "button + 文件上传 (.srt)",
+      "type": "button + .bcc-dialog + 文件上传 (.srt)",
       "location": "折叠区「更多设置·视频元素」",
       "field": "fields.subtitles",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R12",
-      "notes": "仅 R10/R12 探明入口，二级弹窗未探"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset（全未填零展开短路）",
+      "skip_unset_verified": true,
+      "verified_round": "R18",
+      "notes": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s); 中文语言步骤 + 上传文件 + 确认"
     },
     {
       "id": "card_config",

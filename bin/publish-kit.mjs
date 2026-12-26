@@ -7,6 +7,7 @@
 //   schema   list [--json]
 //   schema   show <target_id> [--json]
 //   matrix   [--check] [--json]
+//   scaffold-target <platform>.<format> [--slot <s>] [--url <u>] [--out-dir <d>] [--dry-run] [--force] [--json]
 //   doctor   [--json]
 //   install-skill [--target agents|claude|codex|all] [--dir <path>] [--dry-run] [--json]
 //   --version | -v [--json]
@@ -41,6 +42,7 @@ Commands:
   schema list          List all 20 SSOT target schemas (17 auto + 3 manual)
   schema show <id>     Print full JSON schema for a target id
   matrix [--check]     Generate or drift-check docs/capability-matrix.md
+  scaffold-target <id> Generate target scaffold (schema + driver + test)
   doctor               Check Node version, schemas, user data dir, and optional ego runtime
   install-skill        Install bundled Agent Skill into local skills directory
 
@@ -95,6 +97,16 @@ async function main() {
 
   if (cmd === 'install-skill') {
     process.exit(runInstallSkill(rest));
+  }
+
+  if (cmd === 'scaffold-target') {
+    const scaffoldScript = path.join(ROOT_DIR, 'core', 'scaffold-target.mjs');
+    const r = spawnSync(process.execPath, [scaffoldScript, ...rest], {
+      cwd: ROOT_DIR,
+      stdio: 'inherit',
+      windowsHide: true,
+    });
+    process.exit(r.status ?? 1);
   }
 
   if (cmd === 'matrix') {

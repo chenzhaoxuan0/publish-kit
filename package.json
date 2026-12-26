@@ -1,6 +1,6 @@
 {
   "name": "publish-kit",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "ESM multi-platform image/video/longform form-filling toolkit (single-file publish.json v2, 20 SSOT targets, stateless CLI, stops before Publish)",
   "type": "module",
   "bin": {

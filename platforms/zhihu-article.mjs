@@ -38,7 +38,19 @@ import { log, warn, humanDelay, pickFileWithRetry, slash, sleep } from '../lib/r
 import { abs } from '../lib/runtime.mjs';
 import * as cfg from '../lib/config.mjs';
 import { pasteHtml } from '../lib/paste-html.mjs';
+import { verifySchedule } from '../lib/form-controls.mjs';
+import { clickVerified } from '../lib/click.mjs';
 import { risk } from '../lib/slot-report.mjs';
+
+const zhaClickAt = (page, pt, label, step = 'declare', want = {}) =>
+  clickVerified(page, {
+    locate: async () => (pt ? { x: pt.x, y: pt.y, w: Math.max(pt.w || 24, 16), h: Math.max(pt.h || 24, 16) } : null),
+    want,
+    center: true,
+    settleMs: 80,
+    label,
+    log: (_t, m) => log(step, m),
+  }).catch(() => ({ ok: false, why: 'click_error' }));
 
 const PLATFORM = 'zhihu-article';
 
@@ -264,18 +276,597 @@ export async function setAiDeclaration(page, o = {}) {
   return { ok: true, picked: ai.t };
 }
 
+export const ZHIHU_ARTICLE_DECLARATIONS = {
+  spoiler: '包含剧透',
+  medical: '包含医疗建议',
+  fiction: '虚构创作',
+  finance: '包含理财内容',
+  ai: '包含 AI 辅助创作 作者对内容负责',
+  none: '无声明',
+};
+
+export const ZHIHU_ARTICLE_CONTENT_SOURCES = {
+  official: '官方网站',
+  news: '新闻报道',
+  tv: '电视媒体',
+  print: '纸质媒体',
+};
+
+const zhihuCompact = (s) => String(s || '').replace(/\s+/g, '');
+
+export async function ensureZhihuArticlePublishSettingsOpen(page, { step = 'declare', timeoutMs = 4500, expect = [] } = {}) {
+  const trig = await page
+    .evaluate(() => {
+      const btn = [...document.querySelectorAll('button.css-9dyic7, button')].find(
+        (b) => /发布设置/.test(String(b.textContent || '')) && b.getBoundingClientRect().width > 0
+      );
+      if (!btn) return null;
+      btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+      const r = btn.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (trig) {
+    await zhaClickAt(page, trig, '滚动/展开专栏发布设置', step);
+  }
+  const wantLabels = Array.isArray(expect) && expect.length ? expect : ['创作声明', '送礼物设置', '内容来源'];
+  const deadline = Date.now() + timeoutMs;
+  let lastFound = [];
+  let lastUrl = '';
+  while (Date.now() < deadline) {
+    const snap = await page
+      .evaluate((wants) => {
+        const labels = [...document.querySelectorAll('div.css-13mrzb0 label.css-1yj4uzm, label.css-1yj4uzm, label')].map((l) =>
+          String(l.textContent || '').replace(/\s+/g, '')
+        );
+        const found = wants.filter((w) => labels.some((t) => t === w || t.startsWith(w)));
+        return { found, url: String(location.href || '') };
+      }, wantLabels)
+      .catch(() => ({ found: [], url: '' }));
+    lastFound = snap?.found || [];
+    lastUrl = snap?.url || '';
+    // 等所有期望的二级控件都挂载（而非 .some 提前返回）
+    if (wantLabels.every((w) => lastFound.includes(w))) {
+      return { ok: true, mounted: true, found: lastFound, url: lastUrl };
+    }
+    await sleep(250);
+  }
+  const ok = lastFound.length > 0;
+  return { ok, mounted: ok, found: lastFound, missing: wantLabels.filter((w) => !lastFound.includes(w)), url: lastUrl };
+}
+
+async function readZhihuArticleCombo(page, labelText) {
+  return page
+    .evaluate((label) => {
+      // R19-A2 / Wave 4C-3：优先 exact 匹配 label.css-1yj4uzm，兼容带帮助图标（?）的 startsWith(label)（限长 +8）
+      const allLabels = [...document.querySelectorAll('div.css-13mrzb0 label.css-1yj4uzm, label.css-1yj4uzm, label')];
+      const norm = (el) => String(el.textContent || '').replace(/[\s\u200b]+/g, '');
+      const exact = allLabels.filter((lab) => norm(lab) === label);
+      const loose = allLabels.filter((lab) => {
+        const t = norm(lab);
+        return t !== label && t.startsWith(label) && t.length <= label.length + 8;
+      });
+      let row = null;
+      for (const lab of [...exact, ...loose]) {
+        let cur = lab.parentElement;
+        while (cur && cur !== document.body) {
+          if (cur.querySelector('button[role="combobox"]')) {
+            row = cur;
+            break;
+          }
+          cur = cur.parentElement;
+        }
+        if (row) break;
+      }
+      if (!row) {
+        const rows = [...document.querySelectorAll('div.css-be2u3, div')].filter((r) => {
+          const lab = r.querySelector(':scope > label');
+          if (!lab) return false;
+          const t = norm(lab);
+          return t === label || (t.startsWith(label) && t.length <= label.length + 8);
+        });
+        rows.sort((a, b) => a.textContent.length - b.textContent.length);
+        row = rows[0] || null;
+      }
+      if (!row) return null;
+      const btn = row.querySelector('button[role="combobox"]');
+      if (!btn) return null;
+      btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+      const r = btn.getBoundingClientRect();
+      return {
+        x: r.x + r.width / 2,
+        y: r.y + r.height / 2,
+        w: Math.max(r.width, 16),
+        h: Math.max(r.height, 16),
+        current: String(btn.querySelector('span')?.textContent || btn.textContent || '').trim(),
+      };
+    }, zhihuCompact(labelText))
+    .catch(() => null);
+}
+
+export async function setZhihuArticleContentDeclaration(page, value, { step = 'declare', timeoutMs = 3000 } = {}) {
+  const key = String(value || '').trim();
+  const label = ZHIHU_ARTICLE_DECLARATIONS[key] || (key === 'ai_generated' ? ZHIHU_ARTICLE_DECLARATIONS.ai : '');
+  if (!label) return { ok: false, status: 'failed', reason: `unknown_content_declaration:${key}` };
+  const cur = await readZhihuArticleCombo(page, '创作声明');
+  if (!cur) {
+    const diag = await page
+      .evaluate(() => ({
+        labels: [...document.querySelectorAll('div.css-13mrzb0 label, label.css-1yj4uzm')].map((l) => String(l.textContent || '').replace(/\s+/g, '')).slice(0, 12),
+        combos: document.querySelectorAll('button[role="combobox"]').length,
+        url: String(location.href || '').slice(0, 60),
+      }))
+      .catch(() => null);
+    return { ok: false, status: 'unverified', reason: 'content_declaration_trigger_not_found', diag };
+  }
+  if (zhihuCompact(cur.current) === zhihuCompact(label)) {
+    return { ok: true, status: 'already_matched', actual: cur.current, label };
+  }
+  // R19-B1：查 body 级 portal Popover-content 选项，校验 aria-expanded 并记录真实选项文案
+  const queryPortalOptions = (want) =>
+    page
+      .evaluate((w) => {
+        const isVis = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const opts = [
+          ...document.querySelectorAll(
+            'div.Popover-content [role="option"], div.Select-list[role="listbox"] button.Select-option, [role="listbox"] [role="option"]'
+          ),
+        ].filter(isVis);
+        const texts = opts.map((b) => String(b.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+        const hit = opts.find((b) => String(b.textContent || '').replace(/\s+/g, '').includes(w));
+        let hitLoc = null;
+        if (hit) {
+          hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+          const r = hit.getBoundingClientRect();
+          hitLoc = { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+        }
+        const popovers = [...document.querySelectorAll('div.Popover-content')].filter(isVis).length;
+        return { count: opts.length, texts: texts.slice(0, 12), hit: hitLoc, popovers };
+      }, want)
+      .catch(() => ({ count: 0, texts: [], hit: null, popovers: 0 }));
+
+  await zhaClickAt(page, cur, '打开文章创作声明', step);
+  await humanDelay(400, 700, step);
+  let snap = await queryPortalOptions(zhihuCompact(label));
+  if (!snap.count) {
+    // 复验 aria-expanded；若未展开则按 label.css-1yj4uzm 同款定位 DOM 兜底再点一次
+    await page
+      .evaluate(() => {
+        const labels = [...document.querySelectorAll('div.css-13mrzb0 label.css-1yj4uzm, label.css-1yj4uzm, label')];
+        const norm = (el) => String(el.textContent || '').replace(/[\s\u200b]+/g, '');
+        const lab = labels.find((l) => {
+          const t = norm(l);
+          return t === '创作声明' || (t.startsWith('创作声明') && t.length <= 12);
+        });
+        let p = lab?.parentElement;
+        while (p && p !== document.body) {
+          const btn = p.querySelector('button[role="combobox"]');
+          if (btn) {
+            if (btn.getAttribute('aria-expanded') !== 'true') btn.click();
+            return;
+          }
+          p = p.parentElement;
+        }
+      })
+      .catch(() => {});
+    const openDeadline = Date.now() + timeoutMs;
+    while (Date.now() < openDeadline) {
+      await sleep(150);
+      snap = await queryPortalOptions(zhihuCompact(label));
+      if (snap.count > 0) break;
+    }
+  }
+  const opt = snap.hit ? { ...snap.hit, n: snap.count } : null;
+  if (!opt) {
+    const ariaExpanded = await page
+      .evaluate(() => {
+        const labels = [...document.querySelectorAll('div.css-13mrzb0 label.css-1yj4uzm, label.css-1yj4uzm, label')];
+        const lab = labels.find((l) => String(l.textContent || '').replace(/[\s\u200b]+/g, '').startsWith('创作声明'));
+        let p = lab?.parentElement;
+        while (p && p !== document.body) {
+          const btn = p.querySelector('button[role="combobox"]');
+          if (btn) return btn.getAttribute('aria-expanded');
+          p = p.parentElement;
+        }
+        return null;
+      })
+      .catch(() => null);
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return {
+      ok: false,
+      status: 'unverified',
+      reason: `content_declaration_option_not_found:${label}`,
+      diag: { optionsFound: snap.count, optionTexts: snap.texts, ariaExpanded, popovers: snap.popovers },
+    };
+  }
+  await zhaClickAt(page, opt, `选择创作声明:${label}`, step);
+  await humanDelay(500, 900, step);
+  const deadline = Date.now() + timeoutMs;
+  let after = null;
+  while (Date.now() < deadline) {
+    after = await readZhihuArticleCombo(page, '创作声明');
+    if (after && zhihuCompact(after.current) === zhihuCompact(label)) {
+      return { ok: true, status: 'applied', actual: after.current, label, diag: { actual: after.current, optionClicked: true, menuVisible: false, optionsFound: opt.n } };
+    }
+    await sleep(150);
+  }
+  return {
+    ok: false,
+    status: 'unverified',
+    reason: 'content_declaration_readback_mismatch',
+    label,
+    diag: { actual: after?.current || null, optionClicked: true, menuVisible: false, optionsFound: opt.n },
+  };
+}
+
+export async function setZhihuArticleRewardSetting(page, want, { step = 'declare', timeoutMs = 1500 } = {}) {
+  if (typeof want !== 'boolean') return { ok: false, status: 'failed', reason: 'invalid_type_boolean_expected' };
+  const read = (scrollTargetId = '') =>
+    page
+      .evaluate((scrollId) => {
+        const on = document.querySelector('input#PublishPanel-RewardSetting-0');
+        const off = document.querySelector('input#PublishPanel-RewardSetting-1');
+        if (!on && !off) return null;
+        const svgCls = (s) => {
+          const attr = s && typeof s.getAttribute === 'function' ? s.getAttribute('class') : null;
+          if (typeof attr === 'string' && attr) return attr;
+          if (s && typeof s.className === 'string') return s.className;
+          if (s && s.className && typeof s.className.baseVal === 'string') return s.className.baseVal;
+          return '';
+        };
+        const labelFor = (id) => {
+          const inp = document.querySelector(`input#${id}`);
+          if (!inp) return null;
+          const outer = document.querySelector(`label[for="${id}"]`);
+          const inner = inp.closest('label.RadioButton') || inp.closest('label');
+          const textEl = outer?.querySelector('.RadioButtonSet-label') || null;
+          const clickEl = textEl || outer || inner || inp;
+          if (scrollId && id === scrollId && clickEl?.scrollIntoView) clickEl.scrollIntoView({ block: 'center' });
+          const r = inp.getBoundingClientRect();
+          const cr = clickEl.getBoundingClientRect();
+          const or = outer?.getBoundingClientRect();
+          const svgOn = [...(inner || outer || document.createElement('div')).querySelectorAll('svg')].some((s) =>
+            /RadioButtonOn|RadioButton-iconOn/i.test(svgCls(s))
+          );
+          return {
+            checked: Boolean(inp.checked) || svgOn,
+            inpChecked: Boolean(inp.checked),
+            svgOn,
+            disabled: Boolean(inp.disabled),
+            hasInner: Boolean(inner),
+            hasOuter: Boolean(outer),
+            hasText: Boolean(textEl),
+            labelText: String(textEl?.textContent || outer?.textContent || '').trim(),
+            outerPt: or && or.width > 0 ? { x: or.x + or.width / 2, y: or.y + or.height / 2, w: or.width, h: or.height } : null,
+            x: cr && cr.width > 0 ? cr.x + cr.width / 2 : r.x + r.width / 2,
+            y: cr && cr.height > 0 ? cr.y + cr.height / 2 : r.y + r.height / 2,
+            w: cr && cr.width > 0 ? cr.width : Math.max(r.width, 16),
+            h: cr && cr.height > 0 ? cr.height : Math.max(r.height, 16),
+          };
+        };
+        const a = labelFor('PublishPanel-RewardSetting-0');
+        const b = labelFor('PublishPanel-RewardSetting-1');
+        const current = a?.checked ? true : b?.checked ? false : null;
+        return { current, on: a, off: b };
+      }, scrollTargetId)
+      .catch(() => null);
+  const targetId = want ? 'PublishPanel-RewardSetting-0' : 'PublishPanel-RewardSetting-1';
+  const cur = await read(targetId);
+  if (!cur || cur.current === null) return { ok: false, status: 'unverified', reason: 'reward_setting_control_not_found' };
+  if (cur.current === want) return { ok: true, status: 'already_matched', actual: want };
+  const target = want ? cur.on : cur.off;
+  if (!target) return { ok: false, status: 'unverified', reason: 'reward_setting_target_not_found' };
+  // R19-B2：优先真实鼠标点可见 .RadioButtonSet-label 文案，未翻转再点外层 label.css-1is1x4f
+  await zhaClickAt(page, target, `送礼物设置=${want ? '开启送礼物' : '关闭送礼物'}`, step);
+  await humanDelay(400, 700, step);
+  let after = await read();
+  if (after && after.current === want) return { ok: true, status: 'applied', actual: want };
+  if (target.outerPt) {
+    await zhaClickAt(page, target.outerPt, `送礼物设置外层标签=${want ? '开启送礼物' : '关闭送礼物'}`, step);
+    await humanDelay(300, 600, step);
+    after = await read();
+    if (after && after.current === want) return { ok: true, status: 'applied', actual: want };
+  }
+  // 知乎嵌套 <label for><label.RadioButton><input/></label></label> → 依次试 inner / input / outer DOM click
+  const domStrategies = ['inner', 'input', 'outer'];
+  for (const mode of domStrategies) {
+    await page
+      .evaluate(({ id, m }) => {
+        const inp = document.querySelector(`input#${id}`);
+        if (!inp) return;
+        const inner = inp.closest('label.RadioButton');
+        const outer = document.querySelector(`label[for="${id}"]`);
+        const el = m === 'inner' ? inner || inp : m === 'input' ? inp : outer || inp;
+        el.click();
+      }, { id: targetId, m: mode })
+      .catch(() => {});
+    const deadline = Date.now() + Math.max(400, Math.floor(timeoutMs / domStrategies.length));
+    while (Date.now() < deadline) {
+      await sleep(150);
+      after = await read();
+      if (after && after.current === want) return { ok: true, status: 'applied', actual: want };
+    }
+  }
+  const tDiag = want ? after?.on : after?.off;
+  return {
+    ok: false,
+    status: 'unverified',
+    reason: `reward_setting_readback_mismatch:${after?.current ?? 'null'}`,
+    diag: {
+      inpChecked: tDiag?.inpChecked ?? null,
+      svgOn: tDiag?.svgOn ?? null,
+      disabled: tDiag?.disabled ?? null,
+      hasInner: tDiag?.hasInner ?? false,
+      hasOuter: tDiag?.hasOuter ?? false,
+      hasText: tDiag?.hasText ?? false,
+      labelText: tDiag?.labelText || '',
+    },
+  };
+}
+
+async function closeZhihuContentSourceModalIfOpen(page, step = 'declare') {
+  const isOpen = () =>
+    page
+      .evaluate(() => [...document.querySelectorAll('.Modal')].some((m) => /添加内容来源/.test(m.textContent || '')))
+      .catch(() => false);
+  if (!(await isOpen())) return true;
+  // 优先「取消添加」，其次右上角关闭按钮，最后 Escape 兜底
+  const cancelBtn = await page
+    .evaluate(() => {
+      const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+      if (!modal) return null;
+      const btn =
+        [...modal.querySelectorAll('button')].find((b) => /取消添加|取消/.test(String(b.textContent || ''))) ||
+        modal.querySelector('button.Modal-closeButton[aria-label="关闭"]');
+      if (!btn) return null;
+      const r = btn.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+    })
+    .catch(() => null);
+  if (cancelBtn) {
+    await zhaClickAt(page, cancelBtn, '关闭内容来源弹窗', step);
+    await sleep(250);
+    if (!(await isOpen())) return true;
+  }
+  await page
+    .evaluate(() => {
+      const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+      const closeBtn = modal?.querySelector('button.Modal-closeButton[aria-label="关闭"]');
+      if (closeBtn) closeBtn.click();
+    })
+    .catch(() => {});
+  await sleep(250);
+  if (!(await isOpen())) return true;
+  await page.keyboard?.press?.('Escape').catch(() => {});
+  await sleep(200);
+  await page.keyboard?.press?.('Escape').catch(() => {});
+  await sleep(250);
+  return !(await isOpen());
+}
+
+export async function setZhihuArticleContentSource(page, value, selfShot, { step = 'declare', timeoutMs = 3000 } = {}) {
+  const key = String(value || '').trim();
+  const label = ZHIHU_ARTICLE_CONTENT_SOURCES[key];
+  if (!label) return { ok: false, status: 'failed', reason: `unknown_content_source:${key}` };
+  const opened = await page
+    .evaluate(() => {
+      const btn =
+        document.querySelector('button.css-19bjnr2') ||
+        [...document.querySelectorAll('button')].find(
+          (b) => /添加来源/.test(b.textContent || '') && b.getBoundingClientRect().width > 0
+        );
+      if (!btn) return null;
+      btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+      const r = btn.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 24), h: Math.max(r.height, 24) };
+    })
+    .catch(() => null);
+  if (!opened) return { ok: false, status: 'unverified', reason: 'content_source_add_button_not_found' };
+  const isSourceModalReady = () =>
+    page
+      .evaluate(() =>
+        [...document.querySelectorAll('h3.Modal-title, .Modal')].some((h) => String(h.textContent || '').includes('添加内容来源'))
+      )
+      .catch(() => false);
+  await zhaClickAt(page, opened, '打开添加内容来源', step);
+  let modalReady = false;
+  const openDeadline = Date.now() + timeoutMs;
+  let retriedDom = false;
+  while (Date.now() < openDeadline) {
+    await sleep(150);
+    modalReady = await isSourceModalReady();
+    if (modalReady) break;
+    if (!retriedDom && openDeadline - Date.now() < timeoutMs - 900) {
+      retriedDom = true;
+      await page
+        .evaluate(() => {
+          const btn =
+            document.querySelector('button.css-19bjnr2') ||
+            [...document.querySelectorAll('button')].find(
+              (b) => /添加来源/.test(b.textContent || '') && b.getBoundingClientRect().width > 0
+            );
+          if (btn) btn.click();
+        })
+        .catch(() => {});
+    }
+  }
+  if (!modalReady) {
+    const diag = await page
+      .evaluate(() => ({
+        modals: document.querySelectorAll('.Modal').length,
+        btnExists: Boolean(document.querySelector('button.css-19bjnr2')),
+      }))
+      .catch(() => null);
+    return { ok: false, status: 'unverified', reason: 'content_source_modal_not_opened', diag };
+  }
+
+  let selfShotResult = null;
+  try {
+    const combo = await page
+      .evaluate(() => {
+        const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+        const btn = modal?.querySelector('button[role="combobox"]');
+        if (!btn) return null;
+        btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+        const r = btn.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+    if (!combo) return { ok: false, status: 'unverified', reason: 'content_source_combobox_not_found', selfShotResult };
+    await zhaClickAt(page, combo, '打开内容来源枚举', step);
+    await humanDelay(500, 900, step);
+    const optSnap = await page
+      .evaluate((want) => {
+        const isVis = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const opts = [
+          ...document.querySelectorAll(
+            'div.Popover-content [role="option"], div.Select-list[role="listbox"] button.Select-option, [role="listbox"] [role="option"]'
+          ),
+        ].filter(isVis);
+        const texts = opts.map((b) => String(b.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+        const hit = opts.find((b) => String(b.textContent || '').replace(/\s+/g, '').includes(want));
+        if (!hit) return { hit: null, count: opts.length, texts: texts.slice(0, 12) };
+        hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+        const r = hit.getBoundingClientRect();
+        return { hit: { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) }, count: opts.length, texts: texts.slice(0, 12) };
+      }, zhihuCompact(label))
+      .catch(() => ({ hit: null, count: 0, texts: [] }));
+    const opt = optSnap?.hit || null;
+    if (!opt) {
+      return {
+        ok: false,
+        status: 'unverified',
+        reason: `content_source_option_not_found:${label}`,
+        diag: { optionsFound: optSnap?.count || 0, optionTexts: optSnap?.texts || [] },
+        selfShotResult,
+      };
+    }
+    await zhaClickAt(page, opt, `选择内容来源:${label}`, step);
+    await humanDelay(500, 900, step);
+    if (selfShot !== undefined && selfShot !== null) {
+      if (typeof selfShot !== 'boolean') {
+        selfShotResult = { ok: false, status: 'failed', reason: 'invalid_type_boolean_expected:self_shot' };
+        return { ok: false, status: 'failed', reason: 'invalid_type_boolean_expected:self_shot', selfShotResult };
+      }
+      await page
+        .evaluate((want) => {
+          const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+          const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+          if (!inp) return;
+          if (Boolean(inp.checked) !== want) inp.click();
+        }, selfShot)
+        .catch(() => {});
+      await humanDelay(300, 600, step);
+      const selfOk = await page
+        .evaluate((want) => {
+          const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+          const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+          return inp ? Boolean(inp.checked) === want : null;
+        }, selfShot)
+        .catch(() => null);
+      if (selfOk !== true) {
+        selfShotResult = { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified' };
+        return { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified', selfShotResult };
+      }
+      selfShotResult = { ok: true, status: 'applied', actual: selfShot };
+    }
+    // R19-A2 / 4C-4：等「确认添加」按钮变为可用后再点击（按文案精确匹配并过滤退出态弹窗）
+    const confirmDeadline = Date.now() + timeoutMs;
+    let confirm = null;
+    while (Date.now() < confirmDeadline) {
+      confirm = await page
+        .evaluate(() => {
+          const modal = [...document.querySelectorAll('.Modal')].find((m) => {
+            const r = m.getBoundingClientRect ? m.getBoundingClientRect() : { width: 1, height: 1 };
+            return r.width > 0 && r.height > 0 && !/Modal-exit/.test(String(m.className || '')) && /添加内容来源/.test(m.textContent || '');
+          });
+          const btn =
+            [...(modal?.querySelectorAll('button') || [])].find((b) => /确认添加/.test(String(b.textContent || ''))) ||
+            modal?.querySelector('button.css-1m4nhvn, button.Button--primary');
+          if (!btn) return null;
+          const ariaDis = btn.getAttribute?.('aria-disabled') === 'true';
+          if (btn.disabled || ariaDis) return { disabled: true, ariaDisabled: ariaDis };
+          const r = btn.getBoundingClientRect();
+          return { disabled: false, x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 24), h: Math.max(r.height, 24) };
+        })
+        .catch(() => null);
+      if (confirm && !confirm.disabled) break;
+      await sleep(150);
+    }
+    if (!confirm || confirm.disabled) return { ok: false, status: 'unverified', reason: 'content_source_confirm_disabled', selfShotResult };
+    await zhaClickAt(page, confirm, '确认添加内容来源', step);
+    const deadline = Date.now() + timeoutMs;
+    let closed = false;
+    let rowText = '';
+    let retriedConfirm = false;
+    let lastModalDiag = null;
+    while (Date.now() < deadline) {
+      await sleep(150);
+      const st = await page
+        .evaluate(() => {
+          const modal = [...document.querySelectorAll('.Modal')].find((m) => {
+            const r = m.getBoundingClientRect ? m.getBoundingClientRect() : { width: 1, height: 1 };
+            return r.width > 0 && r.height > 0 && !/Modal-exit/.test(String(m.className || '')) && /添加内容来源/.test(m.textContent || '');
+          });
+          const row = [...document.querySelectorAll('div.css-tav76q, div.css-1pysja1')].find((r) => /内容来源|信息来源/.test(r.textContent || ''));
+          return {
+            modal: Boolean(modal),
+            rowText: String(row?.textContent || '').trim(),
+            modalSnippet: modal ? String(modal.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '',
+          };
+        })
+        .catch(() => null);
+      lastModalDiag = st;
+      if (st && !st.modal) {
+        closed = true;
+        rowText = st.rowText;
+        break;
+      }
+      if (!retriedConfirm && deadline - Date.now() < timeoutMs - 900) {
+        retriedConfirm = true;
+        await page
+          .evaluate(() => {
+            const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+            const btn =
+              [...(modal?.querySelectorAll('button') || [])].find((b) => /确认添加/.test(String(b.textContent || ''))) ||
+              modal?.querySelector('button.css-1m4nhvn, button.Button--primary');
+            if (btn && !btn.disabled) btn.click();
+          })
+          .catch(() => {});
+      }
+    }
+    if (!closed) {
+      return {
+        ok: false,
+        status: 'unverified',
+        reason: 'content_source_modal_not_closed',
+        diag: { modalSnippet: lastModalDiag?.modalSnippet || '', rowText: lastModalDiag?.rowText || '' },
+        selfShotResult,
+      };
+    }
+    return { ok: true, status: 'applied', actual: label, rowText: rowText || label, selfShotResult };
+  } finally {
+    // R19-A2：无论成功/失败，退出前必须收起残留弹窗，避免遮挡后续 schedule_at！
+    await closeZhihuContentSourceModalIfOpen(page, step).catch(() => {});
+  }
+}
+
 /** 正文之后：发布设置（封面 + 创作声明）+ 专栏（业务字段，不猜） */
 async function afterBody({ page, args, STEP, job, fieldsReport }) {
-  // 业务字段：知乎专栏文章要指定「发到哪个专栏」——**不猜**，找得到就报告，找不到就跳过
-  const col = await findClickable(page, ['专栏', '所属专栏', '选择专栏']);
-  if (col) {
-    warn(
-      STEP,
-      '检测到「专栏」选择入口，但**不替你选**（专栏归属是业务字段，猜错会发错地方）。' +
-        '请在 ego lite 窗口里人工选好再点发布。'
-    );
-  } else {
-    warn(STEP, '没找到「专栏」选择入口 —— 若发布时必填，请在页面里人工补');
+  // R18 实测：当前版本知乎文章编辑器已无「专栏 / 转载规范 / 评论权限」控件。
+  if (args.column !== undefined && args.column !== null && String(args.column).trim() !== '') {
+    warn(STEP, '知乎文章编辑器不存在「专栏」控件，column 未执行');
+    if (fieldsReport) fieldsReport.unverified('column', job?.field_sources?.column || 'args', String(args.column), 'platform_unavailable');
+  } else if (fieldsReport) {
+    fieldsReport.skippedUnset('column', 'platform_unavailable');
   }
 
   // 封面：知乎专栏文章封面**可不传**（上游口径）→ 失败只告警
@@ -297,20 +888,167 @@ async function afterBody({ page, args, STEP, job, fieldsReport }) {
     }
   }
 
-  // 创作声明：AI 辅助创作（显式 ai_generated 优先）
-  const wantAi = args.aiGenerated !== undefined ? Boolean(args.aiGenerated) : cfg.declareAi();
-  if (wantAi) {
-    const d = await setAiDeclaration(page, { step: STEP });
-    if (d.ok) {
-      log(STEP, '创作声明：' + d.picked);
-      if (fieldsReport) fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'args', true, true, d.picked);
-    } else {
-      warn(STEP, '创作声明没设上：' + d.why + ' —— AI 声明要人工补');
-      if (fieldsReport) fieldsReport.unverified('ai_generated', job?.field_sources?.ai_generated || 'args', true, d.why || 'not_found');
+  // Wave 4C / R19-A2 / Wave 4C-3：点击底栏「发布设置」并等全部目标二级控件挂载后再操作
+  const wantDecl = args.contentDeclaration ?? job?.fields?.content_declaration;
+  const wantReward = args.rewardSetting ?? job?.fields?.reward_setting;
+  const wantSource = args.contentSource ?? job?.fields?.content_source;
+  const wantSelfShot = args.selfShot ?? job?.fields?.self_shot;
+  const wantSchedule = args.scheduleAt ?? job?.fields?.schedule_at;
+  const expectLabels = [];
+  if (wantDecl !== undefined && wantDecl !== null && String(wantDecl).trim() !== '') expectLabels.push('创作声明');
+  if (wantReward !== undefined && wantReward !== null) expectLabels.push('送礼物设置');
+  if (wantSource !== undefined && wantSource !== null && String(wantSource).trim() !== '') expectLabels.push('内容来源');
+  if (expectLabels.length || Boolean(wantSchedule)) {
+    const ps = await ensureZhihuArticlePublishSettingsOpen(page, { step: STEP, expect: expectLabels });
+    if (ps.missing?.length) {
+      warn(STEP, `专栏发布设置二级控件未全部挂载：missing=${ps.missing.join(',')} found=${(ps.found || []).join(',')}`);
     }
-  } else if (fieldsReport) {
-    fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'args', false, false);
   }
+
+  // Wave 4C 创作声明（严格 skip-unset；legacy ai_generated / cfg.declareAi 兼容）
+  if (wantDecl !== undefined && wantDecl !== null && String(wantDecl).trim() !== '') {
+    const d = await setZhihuArticleContentDeclaration(page, wantDecl, { step: STEP });
+    if (d.ok) {
+      log(STEP, '创作声明：' + (d.label || wantDecl));
+      if (fieldsReport) fieldsReport.applied('content_declaration', job?.field_sources?.content_declaration || 'args', String(wantDecl), d.status || 'applied', d.label);
+    } else if (d.status === 'failed') {
+      warn(STEP, `创作声明失败（${d.reason}）`);
+      if (fieldsReport) fieldsReport.failed('content_declaration', job?.field_sources?.content_declaration || 'args', String(wantDecl), 'failed', d.reason);
+    } else {
+      warn(STEP, `创作声明未确认（${d.reason}${d.diag ? ` diag=${JSON.stringify(d.diag)}` : ''}）`);
+      if (fieldsReport) fieldsReport.unverified('content_declaration', job?.field_sources?.content_declaration || 'args', String(wantDecl), `${d.reason}${d.diag ? ` diag=${JSON.stringify(d.diag)}` : ''}`);
+    }
+  } else if (args.aiGenerated !== undefined || cfg.declareAi()) {
+    const wantAi = args.aiGenerated !== undefined ? Boolean(args.aiGenerated) : cfg.declareAi();
+    if (wantAi) {
+      const d = await setAiDeclaration(page, { step: STEP });
+      if (d.ok) {
+        log(STEP, '创作声明：' + d.picked);
+        if (fieldsReport) fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'args', true, true, d.picked);
+      } else {
+        warn(STEP, '创作声明没设上：' + d.why + ' —— AI 声明要人工补');
+        if (fieldsReport) fieldsReport.unverified('ai_generated', job?.field_sources?.ai_generated || 'args', true, d.why || 'not_found');
+      }
+    } else if (fieldsReport) {
+      fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'args', false, false);
+    }
+    if (fieldsReport) fieldsReport.skippedUnset('content_declaration', 'legacy_ai_generated_used');
+  } else {
+    if (fieldsReport) {
+      fieldsReport.skippedUnset('content_declaration', 'unset');
+      fieldsReport.skippedUnset('ai_generated', 'unset');
+    }
+  }
+
+  // Wave 4C 送礼物设置（布尔，先读后写）
+  if (wantReward === undefined || wantReward === null) {
+    if (fieldsReport) fieldsReport.skippedUnset('reward_setting', 'unset');
+  } else {
+    const rr = await setZhihuArticleRewardSetting(page, wantReward, { step: STEP });
+    if (rr.ok) {
+      if (fieldsReport) fieldsReport.applied('reward_setting', job?.field_sources?.reward_setting || 'args', wantReward, rr.status || 'applied', String(wantReward));
+    } else if (rr.status === 'failed') {
+      if (fieldsReport) fieldsReport.failed('reward_setting', job?.field_sources?.reward_setting || 'args', String(wantReward), 'failed', rr.reason);
+    } else {
+      warn(STEP, `送礼物设置未确认（${rr.reason || 'unknown'}${rr.diag ? ` diag=${JSON.stringify(rr.diag)}` : ''}）`);
+      if (fieldsReport) fieldsReport.unverified('reward_setting', job?.field_sources?.reward_setting || 'args', String(wantReward), `${rr.reason || 'unknown'}${rr.diag ? ` diag=${JSON.stringify(rr.diag)}` : ''}`);
+    }
+  }
+
+  // Wave 4C 内容来源（enum + 可选自行拍摄）；两个都未设 → 严格 skip-unset
+  if ((wantSource === undefined || wantSource === null || String(wantSource).trim() === '') && (wantSelfShot === undefined || wantSelfShot === null)) {
+    if (fieldsReport) {
+      fieldsReport.skippedUnset('content_source', 'unset');
+      fieldsReport.skippedUnset('self_shot', 'unset');
+    }
+  } else if (wantSource === undefined || wantSource === null || String(wantSource).trim() === '') {
+    warn(STEP, '内容来源未选择，self_shot 需配合 content_source，整组跳过');
+    if (fieldsReport) {
+      fieldsReport.skippedUnset('content_source', 'unset');
+      fieldsReport.unverified('self_shot', job?.field_sources?.self_shot || 'args', String(wantSelfShot), 'content_source_required');
+    }
+  } else {
+    const cr = await setZhihuArticleContentSource(page, wantSource, wantSelfShot, { step: STEP });
+    if (cr.ok) {
+      if (fieldsReport) fieldsReport.applied('content_source', job?.field_sources?.content_source || 'args', String(wantSource), 'applied', cr.actual);
+      if (wantSelfShot === undefined || wantSelfShot === null) {
+        if (fieldsReport) fieldsReport.skippedUnset('self_shot', 'unset');
+      } else {
+        if (fieldsReport) fieldsReport.applied('self_shot', job?.field_sources?.self_shot || 'args', wantSelfShot, 'applied', String(wantSelfShot));
+      }
+    } else if (cr.status === 'failed') {
+      warn(STEP, `内容来源失败（${cr.reason}）`);
+      if (fieldsReport) {
+        fieldsReport.failed('content_source', job?.field_sources?.content_source || 'args', String(wantSource), 'failed', cr.reason);
+        if (wantSelfShot === undefined || wantSelfShot === null) {
+          fieldsReport.skippedUnset('self_shot', 'unset');
+        } else {
+          fieldsReport.unverified('self_shot', job?.field_sources?.self_shot || 'args', String(wantSelfShot), cr.selfShotResult?.reason || cr.reason);
+        }
+      }
+    } else {
+      warn(STEP, `内容来源未确认（${cr.reason}${cr.diag ? ` diag=${JSON.stringify(cr.diag)}` : ''}）`);
+      if (fieldsReport) {
+        fieldsReport.unverified('content_source', job?.field_sources?.content_source || 'args', String(wantSource), `${cr.reason}${cr.diag ? ` diag=${JSON.stringify(cr.diag)}` : ''}`);
+        if (wantSelfShot === undefined || wantSelfShot === null) {
+          fieldsReport.skippedUnset('self_shot', 'unset');
+        } else {
+          fieldsReport.unverified('self_shot', job?.field_sources?.self_shot || 'args', String(wantSelfShot), cr.selfShotResult?.reason || cr.reason);
+        }
+      }
+    }
+  }
+
+  // R18 实测：动态推荐问题 / 话题搜索未自动化 → 严格 skip-unset，显式值只报未确认
+  const wantQuestion = args.questionSubmit ?? job?.fields?.question_submit;
+  if (wantQuestion === undefined || wantQuestion === null || String(wantQuestion).trim() === '') {
+    if (fieldsReport) fieldsReport.skippedUnset('question_submit', 'unset');
+  } else if (fieldsReport) {
+    fieldsReport.unverified('question_submit', job?.field_sources?.question_submit || 'args', String(wantQuestion), 'dynamic_question_picker_not_automated');
+  }
+  const wantTopics = args.topics ?? job?.fields?.topics;
+  if (wantTopics === undefined || wantTopics === null || (Array.isArray(wantTopics) && wantTopics.length === 0)) {
+    if (fieldsReport) fieldsReport.skippedUnset('topics', 'unset');
+  } else if (fieldsReport) {
+    fieldsReport.unverified('topics', job?.field_sources?.topics || 'args', Array.isArray(wantTopics) ? wantTopics.join(',') : String(wantTopics), 'dynamic_topic_picker_not_automated');
+  }
+  const wantReprint = args.reprintPolicy ?? job?.fields?.reprint_policy;
+  if (wantReprint === undefined || wantReprint === null || String(wantReprint).trim() === '') {
+    if (fieldsReport) fieldsReport.skippedUnset('reprint_policy', 'platform_unavailable');
+  } else if (fieldsReport) {
+    fieldsReport.unverified('reprint_policy', job?.field_sources?.reprint_policy || 'args', String(wantReprint), 'platform_unavailable');
+  }
+  const wantArticleComment = args.commentPolicy ?? job?.fields?.comment_policy;
+  if (wantArticleComment === undefined || wantArticleComment === null || String(wantArticleComment).trim() === '') {
+    if (fieldsReport) fieldsReport.skippedUnset('comment_policy', 'platform_unavailable');
+  } else if (fieldsReport) {
+    fieldsReport.unverified('comment_policy', job?.field_sources?.comment_policy || 'args', String(wantArticleComment), 'platform_unavailable');
+  }
+
+  // Wave 4A: 定时发布只读校验（R17-B：严格 skip-unset，绝不点「确认」）
+  if (!wantSchedule) {
+    if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
+  } else {
+    const sr = await verifyZhihuArticleSchedule(page, { step: STEP });
+    if (sr.ok) {
+      if (fieldsReport) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantSchedule), 'verified_readonly', sr.pickers);
+    } else {
+      warn(STEP, `专栏定时发布只读校验未完成（${sr.reason}）`);
+      if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantSchedule), sr.reason);
+    }
+  }
+}
+
+export async function verifyZhihuArticleSchedule(page, { step = 'zhihu-article' } = {}) {
+  return verifySchedule(page, {
+    toggleSelector: 'div.css-1c0wm40 label.css-cebez9',
+    checkboxSelector: 'div.css-1c0wm40 input[type="checkbox"].css-1i5t6yb',
+    modalSelector: 'div.Modal-wrapper',
+    modalHeading: '开启定时发布',
+    cancelSelector: 'button.css-e7n7wj',
+    cancelText: '取消',
+    step,
+  });
 }
 
 /**

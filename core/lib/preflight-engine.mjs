@@ -400,9 +400,12 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
         }
       }
 
-      if (p.tags && !fs.existsSync(path.join(deliveryDir, p.tags))) {
+      if (typeof p.tags === 'string' && p.tags && !fs.existsSync(path.join(deliveryDir, p.tags))) {
         // 同上：标签文件列了却不在 → 硬错误（B 站脚本拿不到标签文件直接 throw）
         e.push(`话题标签文件不存在：${p.tags}`);
+      }
+      if (Array.isArray(p.tags) && (!p.tags.length || p.tags.some((t) => typeof t !== 'string' || !t.trim()))) {
+        e.push('主题标签列表含空项或非字符串');
       }
     } else if (contentType === 'longform') {
       const bodyRel = p.body || '';
