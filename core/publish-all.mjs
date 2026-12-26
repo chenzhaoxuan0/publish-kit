@@ -17,7 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import YAML from 'yaml';
 import { ledgerPathFor, findDeliverySource } from '../lib/ledger-paths.mjs';
 import { PLATFORMS, isRetired } from '../lib/platforms.mjs';
-import { spacePrefix } from '../lib/config.mjs';
+import { spacePrefix, screenshotDir } from '../lib/config.mjs';
 import { effectiveImages, effectiveTitle } from '../lib/preflight.mjs';
 import { resolveTitle, isLongformEntry } from './delivery-plan.mjs';
 import { decideLongformChannel, isLengthFailure, LONGFORM_API_KEYS, LONGFORM_BROWSER_FALLBACK } from './longform-channel.mjs';
@@ -1360,13 +1360,16 @@ export async function publishAll(opts = {}) {
     // R17-D1: 显式经 __OP_ARGS__ 透传 configPath / stateless / configFallback（EgoLite 不继承 process.env）
     let egoRes;
     try {
+      const effStateless = scriptArgs.stateless ?? (process.env.OP_STATELESS === '1' || Boolean(opts.stateless));
       egoRes = await runEgoScript({
         scriptPath: path.join(WORKSPACE, item.script),
         args: {
           ...scriptArgs,
           configPath: scriptArgs.configPath ?? (process.env.OP_CONFIG_PATH || ''),
-          stateless: scriptArgs.stateless ?? (process.env.OP_STATELESS === '1' || Boolean(opts.stateless)),
+          stateless: effStateless,
           configFallback: scriptArgs.configFallback ?? (process.env.OP_CONFIG_FALLBACK ?? ''),
+          screenshot_dir: scriptArgs.screenshot_dir ?? screenshotDir({ stateless: Boolean(effStateless) }),
+          publish_kit_home: scriptArgs.publish_kit_home ?? (process.env.PUBLISH_KIT_HOME || ''),
         },
         timeoutMs,
       });
@@ -1908,12 +1911,15 @@ export async function publishAll(opts = {}) {
         const pr = await opts._probeRunner();
         probeOut = pr?.out || '';
       } else {
+        const effStateless = process.env.OP_STATELESS === '1' || Boolean(opts.stateless);
         const pr = await runEgoScript({
           scriptPath: path.join(TOOLS, 'channel-probe.mjs'),
           args: {
             configPath: process.env.OP_CONFIG_PATH || '',
-            stateless: process.env.OP_STATELESS === '1' || Boolean(opts.stateless),
+            stateless: effStateless,
             configFallback: process.env.OP_CONFIG_FALLBACK ?? '',
+            screenshot_dir: screenshotDir({ stateless: Boolean(effStateless) }),
+            publish_kit_home: process.env.PUBLISH_KIT_HOME || '',
           },
           timeoutMs: 60_000,
         });

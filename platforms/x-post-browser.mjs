@@ -72,11 +72,34 @@ export const X_SELECTORS = Object.freeze({
 export const X_REPLY_OPTION_LABELS = Object.freeze({
   everyone: '每个人',
   following: '你关注的账号',
+  following_and_their_following: '你关注的账号及其关注的账号',
   verified: '认证账号',
   mentionedUsers: '只有你提及的账号',
+  mentioned: '只有你提及的账号',
   subscribers: '认证账号',
   mutual: '你关注的账号及其关注的账号',
 });
+
+export function getReplyPillMatchers(replySettings, targetLabel = '') {
+  const key = String(replySettings || '');
+  const includeByKey = {
+    everyone: ['每个人', '所有人', 'everyone'],
+    following: ['你关注的账号', 'accounts you follow', 'people you follow'],
+    following_and_their_following: ['你关注的账号及其关注的账号', 'accounts they follow', 'people they follow'],
+    mutual: ['你关注的账号及其关注的账号', 'accounts they follow', 'people they follow'],
+    verified: ['认证账号', 'verified accounts', 'verified'],
+    subscribers: ['订阅', '认证账号', 'subscribers', 'verified accounts'],
+    mentionedUsers: ['只有你提及的账号', '提及', 'only accounts you mention', 'accounts you mention', 'mentioned'],
+    mentioned: ['只有你提及的账号', '提及', 'only accounts you mention', 'accounts you mention', 'mentioned'],
+  };
+  const excludeByKey = {
+    following: ['及其关注的账号', 'they follow'],
+    verified: ['订阅', 'subscribers'],
+  };
+  const include = includeByKey[key] || (targetLabel ? [String(targetLabel).toLowerCase()] : []);
+  const exclude = excludeByKey[key] || [];
+  return { include, exclude };
+}
 
 /**
  * X official-style CJK×2 weighted character counter (never truncates).
@@ -681,50 +704,121 @@ export async function fillXComposer(page, opts = {}) {
           })
         : { ok: false, why: 'radiogroup_mount_timeout' };
 
-      // NOTE (Wave 8X-4P): r-b88u0q is bold on ALL 5 rows — NEVER use it as selection proof!
-      const verified = optClick.ok
-        ? await page.evaluate((lbl) => {
-            const labels = [...document.querySelectorAll('[role="radiogroup"] label')];
-            const el = labels.find((x) => (x.textContent || '').trim().includes(lbl));
-            if (!el) return false;
-            const radio = el.querySelector('input[type="radio"]');
-            const radioChecked = Boolean(radio && radio.checked === true);
-            const hasTwoSvgs = el.querySelectorAll('svg').length >= 2;
-            const hasCheckSvg = !!el.querySelector('.r-1ck5maq svg');
-            return radioChecked || hasTwoSvgs || hasCheckSvg;
-          }, targetLabel)
-        : false;
+      // NOTE (Wave 8X-4P / 8X-5):
+      // - r-b88u0q is bold on ALL 5 rows — NEVER use it as selection proof!
+      // - Selection commit may take 150-500ms OR clicking may auto-close the HoverCard and update the trigger pill.
+      let verified = false;
+      let verifyMode = '';
+      let lastDiag = { rgStillOpen: false, pillText: '', pillAriaLabel: '', checkedLabels: [] };
+      if (optClick.ok) {
+        const matchers = getReplyPillMatchers(replySettings, targetLabel);
+        const verifyStart = nowFn();
+        const verifyTimeoutMs = opts.replyVerifyTimeoutMs ?? 2000;
+        while (true) {
+          const st = await page.evaluate(
+            ({ lbl, include, exclude }) => {
+              const allLabels = [...document.querySelectorAll('[role="radiogroup"] label')];
+              const visLabels = allLabels.filter((el) => {
+                const r = el.getBoundingClientRect();
+                return r && r.width > 0 && r.height > 0;
+              });
+              const checkedLabels = [];
+              let targetChecked = false;
+              for (const el of visLabels) {
+                const txt = String(el.textContent || '').trim();
+                const radio = el.querySelector('input[type="radio"]');
+                const radioChecked = Boolean(radio && radio.checked === true);
+                const hasTwoSvgs = el.querySelectorAll('svg').length >= 2;
+                const hasCheckSvg = !!el.querySelector('.r-1ck5maq svg');
+                const isSel = radioChecked || hasTwoSvgs || hasCheckSvg;
+                if (isSel) checkedLabels.push(txt.slice(0, 40));
+                if (isSel && txt.includes(lbl)) targetChecked = true;
+              }
 
-      // Close portal menu by clicking composer editor center (outside radiogroup) — NEVER press Escape!
-      await clickVerified(page, {
-        locate: async () =>
-          page.evaluate(() => {
-            const el = document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
-            if (!el) return null;
-            const r = el.getBoundingClientRect();
-            return { x: r.x, y: r.y, width: r.width, height: r.height };
-          }),
-        want: { attr: { 'data-testid': 'tweetTextarea_0' } },
-        label: '点击编辑器关闭回复限制菜单',
-      }).catch(() => {});
+              const btns = [...document.querySelectorAll('[role="dialog"] button')];
+              const pill = btns.find((b) => {
+                const tid = b.getAttribute?.('data-testid') || '';
+                if (tid === 'reply' || tid === 'tweetButton' || tid === 'tweetButtonInline') return false;
+                const aria = String(b.getAttribute?.('aria-label') || '');
+                const txt = String(b.textContent || '');
+                return /可以回复|can reply|Everyone|reply/i.test(aria) || /可以回复|can reply|Everyone|reply/i.test(txt);
+              });
+              const pillText = String(pill?.textContent || '').trim().slice(0, 80);
+              const pillAriaLabel = String(pill?.getAttribute?.('aria-label') || '').trim().slice(0, 80);
+              const hay = `${pillText} ${pillAriaLabel}`.toLowerCase();
+              const pillMatches =
+                visLabels.length === 0 &&
+                include.length > 0 &&
+                include.some((p) => hay.includes(String(p).toLowerCase())) &&
+                !exclude.some((p) => hay.includes(String(p).toLowerCase()));
 
-      const closeStart = nowFn();
-      while (nowFn() - closeStart <= 1500) {
-        const left = await page.evaluate(() => document.querySelectorAll('[role="radiogroup"] label').length).catch(() => 0);
-        if (left === 0) break;
-        await delayFn(150);
+              return {
+                rgStillOpen: visLabels.length > 0,
+                targetChecked,
+                pillMatches,
+                pillText,
+                pillAriaLabel,
+                checkedLabels,
+              };
+            },
+            { lbl: targetLabel, include: matchers.include, exclude: matchers.exclude }
+          );
+
+          lastDiag = {
+            rgStillOpen: Boolean(st?.rgStillOpen),
+            pillText: String(st?.pillText || ''),
+            pillAriaLabel: String(st?.pillAriaLabel || ''),
+            checkedLabels: Array.isArray(st?.checkedLabels) ? st.checkedLabels : [],
+          };
+
+          if (st?.targetChecked) {
+            verified = true;
+            verifyMode = 'radiogroup_checked';
+            break;
+          }
+          if (st?.pillMatches) {
+            verified = true;
+            verifyMode = 'pill_autoclosed';
+            break;
+          }
+          if (nowFn() - verifyStart >= verifyTimeoutMs) break;
+          await delayFn(150);
+        }
+      }
+
+      // Close portal menu ONLY if [role="radiogroup"] is still open — NEVER press Escape!
+      if (lastDiag.rgStillOpen) {
+        await clickVerified(page, {
+          locate: async () =>
+            page.evaluate(() => {
+              const el = document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { x: r.x, y: r.y, width: r.width, height: r.height };
+            }),
+          want: { attr: { 'data-testid': 'tweetTextarea_0' } },
+          label: '点击编辑器关闭回复限制菜单',
+        }).catch(() => {});
+
+        const closeStart = nowFn();
+        while (nowFn() - closeStart <= 1500) {
+          const left = await page.evaluate(() => document.querySelectorAll('[role="radiogroup"] label').length).catch(() => 0);
+          if (left === 0) break;
+          await delayFn(150);
+        }
       }
 
       if (verified) {
-        applied.push({ field: 'reply_settings', value: replySettings, readback: targetLabel });
-        logger(`reply_settings 回复限制已设 ✓（${targetLabel}，radio/SVG 选中校验通过）`);
+        applied.push({ field: 'reply_settings', value: replySettings, readback: `${targetLabel}:${verifyMode}` });
+        logger(`reply_settings 回复限制已设 ✓（${targetLabel}，mode=${verifyMode}）`);
       } else {
+        const diagJson = JSON.stringify(lastDiag);
         const reason = !rgReady
           ? 'radiogroup_mount_timeout'
           : !optClick.ok
             ? `reply_option_not_clicked:${optClick.why || targetLabel}`
-            : `reply_option_not_verified:${targetLabel}`;
-        unverified.push({ field: 'reply_settings', reason });
+            : `reply_option_not_verified:${targetLabel} diag=${diagJson}`;
+        unverified.push({ field: 'reply_settings', reason, diag: lastDiag });
         logger(`reply_settings 回复限制未确认（${reason}）`);
       }
     } else {

@@ -576,6 +576,8 @@ async function main() {
           configPath: args.configPath ?? (process.env.OP_CONFIG_PATH || ''),
           stateless: args.stateless ?? (process.env.OP_STATELESS === '1'),
           configFallback: args.configFallback ?? (process.env.OP_CONFIG_FALLBACK ?? ''),
+          screenshot_dir: args.screenshot_dir ?? cfg.screenshotDir({ stateless: Boolean(args.stateless ?? (process.env.OP_STATELESS === '1')) }),
+          publish_kit_home: args.publish_kit_home ?? (process.env.PUBLISH_KIT_HOME || ''),
           ...(settingsResultFile ? { resultFile: settingsResultFile } : {}),
         },
         timeoutMs: 90000,

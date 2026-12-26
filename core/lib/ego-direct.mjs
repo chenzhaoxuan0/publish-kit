@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
+import { screenshotDir } from '../../lib/config.mjs';
 
 let _cachedExe = null;
 
@@ -211,6 +212,22 @@ export async function runEgoScript({
   }
   if (args?.configFallback === undefined && process.env.OP_CONFIG_FALLBACK !== undefined) {
     runtimeBridge.configFallback = process.env.OP_CONFIG_FALLBACK;
+  }
+  if (
+    args?.screenshot_dir === undefined &&
+    (process.env.OP_SCREENSHOT_DIR ||
+      process.env.PUBLISH_KIT_HOME ||
+      process.env.OP_STATELESS === '1' ||
+      process.env.OP_CONFIG_PATH ||
+      args?.stateless === true)
+  ) {
+    try {
+      const sd = screenshotDir({ stateless: typeof args?.stateless === 'boolean' ? args.stateless : undefined });
+      if (sd) runtimeBridge.screenshot_dir = sd;
+    } catch { /* never block ego launch */ }
+  }
+  if (args?.publish_kit_home === undefined && process.env.PUBLISH_KIT_HOME) {
+    runtimeBridge.publish_kit_home = process.env.PUBLISH_KIT_HOME;
   }
   const mergedArgs = { ...(args ?? {}), ...runtimeBridge };
   const argsJson = JSON.stringify(mergedArgs);

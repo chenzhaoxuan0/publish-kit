@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.4] - 2026-12-26
+
+### Fixed
+- **`x.post` `reply_settings` 选中回读 settle / HoverCard 自动关闭 pill 校验（Wave 8X-5）**：点击目标选项后轮询最长 2000ms（150ms 间隔），支持 (a) `[role="radiogroup"]` 仍打开时的 `input[type="radio"].checked` / `svg >= 2` / `.r-1ck5maq svg` 延迟提交态，以及 (b) HoverCard 自动收起后通过 composer trigger pill（中英双语匹配，区分 `following` 与 `mutual`）验证成功；仅在弹层仍打开时才点主编辑器中心关闭（严禁 `Escape`）；超时未确认时输出紧凑结构化诊断（`rgStillOpen`、`pillText`、`pillAriaLabel`、`checkedLabels`）。
+- **经 `__OP_ARGS__` 透传 `screenshot_dir` 跨越 EgoLite IPC（Wave 8X-5）**：EgoLite Node 运行时不继承宿主 `process.env`；宿主机 `ego-direct.mjs` / `publish-all.mjs` / `wechat.mjs` 现于 `__OP_ARGS__` 中显式桥接已解析的 `screenshot_dir` 与 `publish_kit_home`，确保截图严格落入 `<PUBLISH_KIT_HOME>/screenshots/` 而非回落 `%LOCALAPPDATA%`。
+- **修复裸 `PUBLISH_KIT_HOME` 调用 `screenshotDir()` 抛错（Wave 8D-2 P3）**：`lib/config.mjs` `screenshotDir()` 优先级升级为 `__OP_ARGS__.screenshot_dir` > `OP_SCREENSHOT_DIR` > 仅在 `config.yaml` 存在时安全读取显式 `publish.screenshot_dir` > `__OP_ARGS__.publish_kit_home/screenshots` > `OP_STATELESS=1` 或裸 `PUBLISH_KIT_HOME` 下的 `defaultUserDataDir()/screenshots` > `WORKSPACE_DIR/05_ops/screenshots`，缺失 `config.yaml` 绝不抛错。
+
 ## [2.3.3] - 2026-12-26
 
 ### Fixed

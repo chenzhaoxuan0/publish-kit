@@ -1,4 +1,4 @@
-# publish-kit v2.3.3 排障速查
+# publish-kit v2.3.4 排障速查
 
 ## 常见现象与处置
 

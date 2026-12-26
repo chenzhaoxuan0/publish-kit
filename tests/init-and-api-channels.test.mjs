@@ -371,24 +371,36 @@ test('v2.3.0: X browser-default dry-run, doctor envFilePath/envFilePresent, out-
   }
 });
 
-test('v2.3.3: screenshotDir honors PUBLISH_KIT_HOME (never repo), install-skill docs synced to 2.3.3 with schedule_at & invalid_client_secret_format', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-v233-'));
+test('v2.3.4: bare PUBLISH_KIT_HOME screenshotDir never throws, __OP_ARGS__.screenshot_dir wins, install-skill docs synced to 2.3.4', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-v234-'));
   const pkHome = path.join(tmp, 'empty-pk-home');
+  const bridgedShot = path.join(tmp, 'ipc-shots');
   const savedShot = process.env.OP_SCREENSHOT_DIR;
   const savedHome = process.env.PUBLISH_KIT_HOME;
   const savedStateless = process.env.OP_STATELESS;
   const savedCfg = process.env.PUBLISH_KIT_CONFIG;
   const savedOpCfg = process.env.OP_CONFIG_PATH;
+  const hadArgs = '__OP_ARGS__' in globalThis;
+  const savedArgs = globalThis.__OP_ARGS__;
   delete process.env.OP_SCREENSHOT_DIR;
   delete process.env.PUBLISH_KIT_CONFIG;
   delete process.env.OP_CONFIG_PATH;
-  process.env.PUBLISH_KIT_HOME = pkHome;
-  process.env.OP_STATELESS = '1';
+  delete process.env.OP_STATELESS;
+  delete globalThis.__OP_ARGS__;
   try {
+    // 1) Bare PUBLISH_KIT_HOME (no OP_STATELESS, no config.yaml) MUST NOT throw & resolves to <pkHome>/screenshots
+    process.env.PUBLISH_KIT_HOME = pkHome;
     const dir = screenshotDir();
     assert.equal(dir, path.join(pkHome, 'screenshots'));
     assert.equal(path.resolve(dir).toLowerCase().startsWith(path.resolve(ROOT).toLowerCase()), false, 'screenshotDir must NEVER resolve inside publish-kit repo');
 
+    // 2) Empty env + globalThis.__OP_ARGS__.screenshot_dir (EgoLite IPC simulation)
+    delete process.env.PUBLISH_KIT_HOME;
+    globalThis.__OP_ARGS__ = { screenshot_dir: bridgedShot };
+    assert.equal(screenshotDir(), path.resolve(bridgedShot));
+
+    // 3) install-skill outputs all 4 files with v2.3.4 headers (zero stale v2.2.x / v2.3.3)
+    delete globalThis.__OP_ARGS__;
     const skillOut = path.join(tmp, 'installed-skill');
     const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
     const r = spawnSync(process.execPath, [cli, 'install-skill', '--dir', skillOut, '--json'], {
@@ -405,8 +417,10 @@ test('v2.3.3: screenshotDir honors PUBLISH_KIT_HOME (never repo), install-skill 
       return fs.readFileSync(full, 'utf8');
     });
     for (let i = 0; i < rels.length; i++) {
-      assert.equal(/v2\.2\.[0-9]/.test(contents[i].split(/\r?\n/).slice(0, 12).join('\n')), false, `${rels[i]} has stale v2.2.x header`);
-      assert.equal(contents[i].includes('2.3.3'), true, `${rels[i]} should reflect v2.3.3`);
+      const head = contents[i].split(/\r?\n/).slice(0, 12).join('\n');
+      assert.equal(/v2\.2\.[0-9]/.test(head), false, `${rels[i]} has stale v2.2.x header`);
+      assert.equal(/2\.3\.3/.test(head), false, `${rels[i]} has stale v2.3.3 header`);
+      assert.equal(contents[i].includes('2.3.4'), true, `${rels[i]} should reflect v2.3.4`);
     }
     assert.equal(contents.some((c) => c.includes('schedule_at')), true, 'installed skill docs must mention schedule_at');
     assert.equal(contents[3].includes('invalid_client_secret_format'), true, 'troubleshooting.md must include invalid_client_secret_format');
@@ -416,6 +430,7 @@ test('v2.3.3: screenshotDir honors PUBLISH_KIT_HOME (never repo), install-skill 
     if (savedStateless === undefined) delete process.env.OP_STATELESS; else process.env.OP_STATELESS = savedStateless;
     if (savedCfg === undefined) delete process.env.PUBLISH_KIT_CONFIG; else process.env.PUBLISH_KIT_CONFIG = savedCfg;
     if (savedOpCfg === undefined) delete process.env.OP_CONFIG_PATH; else process.env.OP_CONFIG_PATH = savedOpCfg;
+    if (hadArgs) globalThis.__OP_ARGS__ = savedArgs; else delete globalThis.__OP_ARGS__;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
