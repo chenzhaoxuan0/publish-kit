@@ -124,6 +124,13 @@
         "api"
       ],
       "note": "默认 browser（EgoLite 零 API 成本填单停在发帖前）；配置 X 凭据或设 api/X_TRANSPORT=api 时切官方 X API v2（付费）。"
+    },
+    "schedule_at": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "浏览器通道 review 模式仅做 cancel-only 安排表校验（app-bar-close / confirmationSheetCancel 安全关闭，绝不点击确认按钮）；X API v2 无原生定时端点。"
     }
   },
   "page_controls": [

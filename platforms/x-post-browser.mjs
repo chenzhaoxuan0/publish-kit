@@ -112,6 +112,87 @@ function normalizePollDuration(durationMinutes) {
   return { days: Math.min(7, days), hours: Math.min(23, hours), minutes: Math.min(59, minutes) };
 }
 
+function buildDiagPayload(probe = {}) {
+  return {
+    url: String(probe.url || ''),
+    title: String(probe.title || '').slice(0, 120),
+    readyState: String(probe.readyState || ''),
+    hasDialog: Boolean(probe.hasDialog),
+    hasLoginForm: Boolean(probe.hasLoginForm),
+    textSnippet: String(probe.textSnippet || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+  };
+}
+
+/**
+ * Wait for X composer hydration while distinguishing genuine login walls from transient SPA loading.
+ * - Immediately returns { state: 'ready', url, title } as soon as tweetTextarea_0 mounts (0ms overhead).
+ * - Immediately throws LOGIN_REQUIRED on /i/flow/login, /login, or /account/access redirect.
+ * - Throws LOGIN_REQUIRED if a visible login form persists continuously past loginSettleMs (3s default).
+ * - Throws COMPOSER_NOT_FOUND with structured diag JSON on timeout when neither composer nor login wall appeared.
+ */
+export async function waitForXComposerOrLogin(
+  probeFn,
+  {
+    timeoutMs = 15000,
+    pollMs = 500,
+    loginSettleMs = 3000,
+    now = () => Date.now(),
+    delayFn = sleep,
+  } = {}
+) {
+  const t0 = now();
+  let loginFormSince = null;
+  let lastProbe = { url: X_COMPOSE_URL, title: '', readyState: '', hasDialog: false, hasLoginForm: false, textSnippet: '' };
+
+  while (true) {
+    let probe = null;
+    try {
+      probe = await probeFn();
+    } catch (e) {
+      probe = {
+        ...lastProbe,
+        hasEditor: false,
+        loginUrl: false,
+        hasLoginForm: false,
+        textSnippet: `probe_error:${String(e?.message || e)}`.slice(0, 160),
+      };
+    }
+    if (probe && typeof probe === 'object') lastProbe = probe;
+
+    if (lastProbe.loginUrl) {
+      const diag = buildDiagPayload(lastProbe);
+      throw new Error(
+        `LOGIN_REQUIRED: X 未登录或已跳转至登录/验证页（url=${diag.url || 'login'}, title=${JSON.stringify(diag.title)}, diag=${JSON.stringify(diag)}）。请在 EgoLite 窗口手动登录后重试，本脚本绝不自动登录或绕过验证。`
+      );
+    }
+
+    if (lastProbe.hasEditor) {
+      return { state: 'ready', url: String(lastProbe.url || X_COMPOSE_URL), title: String(lastProbe.title || '') };
+    }
+
+    if (lastProbe.hasLoginForm) {
+      if (loginFormSince === null) loginFormSince = now();
+      if (now() - loginFormSince >= loginSettleMs) {
+        const diag = buildDiagPayload(lastProbe);
+        throw new Error(
+          `LOGIN_REQUIRED: X 页面持续显示登录表单（url=${diag.url || X_COMPOSE_URL}, title=${JSON.stringify(diag.title)}, diag=${JSON.stringify(diag)}）。请在 EgoLite 窗口手动登录后重试，本脚本绝不自动登录或绕过验证。`
+        );
+      }
+    } else {
+      loginFormSince = null;
+    }
+
+    const elapsed = now() - t0;
+    if (elapsed >= timeoutMs) {
+      const diag = buildDiagPayload(lastProbe);
+      throw new Error(
+        `COMPOSER_NOT_FOUND: 等待 ${timeoutMs}ms 后仍未在 ${diag.url || X_COMPOSE_URL} 见到 X composer 编辑器（title=${JSON.stringify(diag.title)}, diag=${JSON.stringify(diag)}）`
+      );
+    }
+    await delayFn(Math.min(pollMs, Math.max(50, timeoutMs - elapsed)));
+  }
+}
+
 /**
  * Pure, fake-DOM-testable X composer form-filler.
  * Strictly stops before Publish — structurally contains ZERO click paths for
@@ -126,24 +207,41 @@ export async function fillXComposer(page, opts = {}) {
   const poll = opts.poll && typeof opts.poll === 'object' ? opts.poll : null;
   const verifyScheduleCancelOnly = Boolean(opts.verifyScheduleCancelOnly || opts.scheduleAt);
   const delayFn = typeof opts.delayFn === 'function' ? opts.delayFn : sleep;
+  const nowFn = typeof opts.now === 'function' ? opts.now : () => Date.now();
   const logger = typeof opts.logger === 'function' ? opts.logger : (msg) => log(STEP, msg);
 
-  // 1. Strict LOGIN_REQUIRED detection (never auto-login, never bypass CAPTCHA/2FA)
-  const loginState = await page.evaluate(() => {
-    const href = String(location.href || '');
-    const loginUrl = /\/i\/flow\/login|\/login\b|\/account\/access/i.test(href);
-    const hasPw = !!document.querySelector('input[type="password"]');
-    const hasEditor = !!document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
-    return { href, loginUrl, hasPw, hasEditor };
-  });
-  if (loginState.loginUrl || loginState.hasPw) {
-    throw new Error(
-      `LOGIN_REQUIRED: X 未登录或进入验证页（${loginState.href || 'login'}）。请在 EgoLite 窗口手动登录后重试，本脚本绝不自动登录或绕过验证。`
-    );
-  }
-  if (!loginState.hasEditor) {
-    throw new Error(`LOGIN_REQUIRED: 未在 ${loginState.href || X_COMPOSE_URL} 见到 composer 编辑器（可能未登录或页面未加载）`);
-  }
+  // 1. Wait for SPA composer hydration while accurately detecting genuine LOGIN_REQUIRED walls
+  await waitForXComposerOrLogin(
+    () =>
+      page.evaluate(() => {
+        const url = String(location.href || '');
+        const title = String(document.title || '');
+        const readyState = String(document.readyState || '');
+        const loginUrl = /\/i\/flow\/login|\/login\b|\/account\/access/i.test(url);
+        const hasDialog = !!document.querySelector('[role="dialog"]');
+        const hasEditor = !!(
+          document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]') ||
+          document.querySelector('[data-testid="tweetTextarea_0"]')
+        );
+        const hasPw = !!document.querySelector('input[type="password"]');
+        const hasUsername = !!document.querySelector('input[autocomplete="username"]');
+        const hasLoginBtn = !!document.querySelector('[data-testid="loginButton"]');
+        const hasLoginLink = !!document.querySelector('a[href="/login"]');
+        const hasLoginForm = !hasEditor && (hasPw || hasUsername || hasLoginBtn || hasLoginLink);
+        const textSnippet = String(document.body?.innerText || document.body?.textContent || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 160);
+        return { url, title, readyState, hasDialog, hasEditor, loginUrl, hasLoginForm, textSnippet };
+      }),
+    {
+      timeoutMs: opts.timeoutMs ?? 15000,
+      pollMs: opts.pollMs ?? 500,
+      loginSettleMs: opts.loginSettleMs ?? 3000,
+      now: nowFn,
+      delayFn,
+    }
+  );
 
   // 2. X CJK×2 280 weighted char validation (explicit error, zero silent truncation)
   const weightedLen = assertXCharLimit(body);
@@ -557,7 +655,9 @@ export async function fillXComposer(page, opts = {}) {
   const spaceName = args.space || `${cfg.spacePrefix()}-x-post`;
   const task = await openSpaceAuto(spaceName, { spaceId: args.spaceId });
   const page = await getPage(task, args.pageLabel || 'p1');
-  await page.goto(X_COMPOSE_URL, { timeout: 45000, waitUntil: 'domcontentloaded' });
+  await page.goto(X_COMPOSE_URL, { timeout: 45000, waitUntil: 'domcontentloaded' }).catch((e) => {
+    warn(STEP, `打开 X composer 页有告警（${e.message}），继续等待 SPA 水合检查`);
+  });
 
   const fillRes = await fillXComposer(page, {
     body,

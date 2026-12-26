@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2026-12-26
+
+### Fixed
+- **`x.post` 浏览器水合竞态误报 `LOGIN_REQUIRED` 修复 (`platforms/x-post-browser.mjs`)**：新增导出 `waitForXComposerOrLogin()`（默认等待 15s、500ms 轮询、登录表单需持续 3s 才报 `LOGIN_REQUIRED`），消除 `domcontentloaded` 后 1.5s 单次快照误把未水合 SPA 判为未登录的问题；`/i/flow/login` 等真实登录跳转仍即时报 `LOGIN_REQUIRED`，超时未见编辑器且非登录页则抛 `COMPOSER_NOT_FOUND` 并附结构化 `diag` JSON（`url`/`title`/`readyState`/`hasDialog`/`hasLoginForm`/`textSnippet`）；`page.goto` 增加复用页告警容错。
+- **补齐 `schemas/targets/x.post.json` 可选字段 `schedule_at`**：与 `x-post-browser.mjs` 及 `publish-engine.mjs` 对齐（浏览器 review 模式仅做 cancel-only 安排表校验，绝不点击确认按钮；X API v2 无原生定时端点）。
+
 ## [2.3.0] - 2026-12-26
 
 ### Added
