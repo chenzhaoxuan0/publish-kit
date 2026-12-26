@@ -1,0 +1,213 @@
+{
+  "target": "x.post",
+  "platform": "x",
+  "format": "post",
+  "line": "image",
+  "content_type": "image-text",
+  "legacy_slot": "x-post",
+  "label": "X",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "api"
+  ],
+  "default_transport": "api",
+  "endpoints": [
+    "draft",
+    "auto_publish"
+  ],
+  "script": "platforms/x-post.mjs",
+  "url": "https://x.com/compose/post",
+  "measured": 8,
+  "limits": {
+    "body_max": 280,
+    "images_min": 0,
+    "images_max": 4,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "images": {
+      "status": "optional",
+      "type": "string[]",
+      "min": 0,
+      "max": 4,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "gif"
+      ]
+    },
+    "video": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "mp4",
+        "mov"
+      ]
+    }
+  },
+  "fields": {
+    "body_file": {
+      "status": "optional",
+      "type": "path",
+      "max_len": 280,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 280,
+      "unit": "code_points",
+      "readback": true
+    },
+    "thread": {
+      "status": "optional",
+      "type": "string[]",
+      "readback": true,
+      "note": "Chained replies posted sequentially using reply.in_reply_to_tweet_id."
+    },
+    "alt_texts": {
+      "status": "optional",
+      "type": "string[]",
+      "readback": true,
+      "note": "Per-media alt text attached via media metadata endpoint."
+    },
+    "reply_settings": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "everyone",
+        "following",
+        "mentionedUsers",
+        "subscribers"
+      ],
+      "readback": true
+    },
+    "poll": {
+      "status": "optional",
+      "type": "object",
+      "readback": true,
+      "note": "{ options: string[2..4], duration_minutes: number (5..10080) }"
+    },
+    "quote_tweet_id": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    },
+    "in_reply_to_tweet_id": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    },
+    "community_id": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    },
+    "for_super_followers_only": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    }
+  },
+  "page_controls": [
+    {
+      "id": "body",
+      "label": "Post Text (<=280 weighted chars)",
+      "type": "API POST /2/tweets (text)",
+      "location": "X API v2",
+      "field": "fields.body_file / fields.body",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "Wave 6A",
+      "notes": "review 默认只生成 dry-run 请求计划，绝不发 live POST /2/tweets"
+    },
+    {
+      "id": "media_upload",
+      "label": "Images (<=4) / Video (<=1)",
+      "type": "API media upload",
+      "location": "X API v2",
+      "field": "assets.images / assets.video",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "支持最多 4 张图片或 1 个视频"
+    },
+    {
+      "id": "alt_texts",
+      "label": "Media Alt Texts",
+      "type": "API media metadata",
+      "location": "X API v2",
+      "field": "fields.alt_texts",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "按索引绑定媒体无障碍描述"
+    },
+    {
+      "id": "thread",
+      "label": "Chained Thread Replies",
+      "type": "API POST /2/tweets (in_reply_to_tweet_id)",
+      "location": "X API v2",
+      "field": "fields.thread",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "逐条串联回复构建 thread"
+    },
+    {
+      "id": "reply_settings",
+      "label": "Reply Settings (4 enums)",
+      "type": "API reply_settings",
+      "location": "X API v2",
+      "field": "fields.reply_settings",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "everyone / following / mentionedUsers / subscribers"
+    },
+    {
+      "id": "poll",
+      "label": "Poll (2..4 options, 5..10080m)",
+      "type": "API poll",
+      "location": "X API v2",
+      "field": "fields.poll",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "校验选项数与分钟范围"
+    },
+    {
+      "id": "quote_and_reply",
+      "label": "Quote / Reply / Community / Subscribers",
+      "type": "API quote_tweet_id / reply / community_id / for_super_followers_only",
+      "location": "X API v2",
+      "field": "fields.quote_tweet_id / fields.in_reply_to_tweet_id / fields.community_id / fields.for_super_followers_only",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "官方 v2 全量字段透传"
+    },
+    {
+      "id": "native_draft_and_schedule",
+      "label": "Native Draft Box & Scheduled Tweets",
+      "type": "Not available in X API v2",
+      "location": "X API v2",
+      "field": "",
+      "status": "forbidden_write",
+      "skip_unset": "—（API 无草稿箱端点）",
+      "verified_round": "Wave 6A",
+      "notes": "X API v2 无原生草稿箱与定时端点；POST /2/tweets 会直接公开发帖，因此 review 模式硬拦并输出 API_DRY_RUN_READY 计划"
+    }
+  ]
+}

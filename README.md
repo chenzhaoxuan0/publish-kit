@@ -1,97 +1,171 @@
 # publish-kit
 
-[![Version](https://img.shields.io/badge/version-2.1.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
-[![Targets](https://img.shields.io/badge/targets-17%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
+[![Targets](https://img.shields.io/badge/targets-19%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
 [![CI](https://github.com/chenzhaoxuan0/publish-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/chenzhaoxuan0/publish-kit/actions/workflows/ci.yml)
 
 **Local-First、Stateless、Agent-Native** 的纯 ESM 多平台图文 / 视频 / 长文自动填单工具集。  
-用**单份 `publish.json` v2** 把标题、内联正文（或文件）、图集、视频与封面自动填进各平台创作页，**统一停在「发布」按钮前交由你本人点击**（绝不自动发布、不托管 Cookie、无 `config.yaml` 即可直跑）。
+用**单份 `publish.json` v2** 把标题、内联正文（或文件）、图集、视频与封面分发至 **22 个活跃目标（19 自动 + 3 人工）**：官方 API 通道零浏览器直连，浏览器通道统一停在「发布」按钮前交由你本人点击（绝不自动发布、不托管 Cookie、无 `config.yaml` 即可直跑）。
 
 ---
 
-## 为什么做 publish-kit v2.1.0
-
-| 维度 | v1 (CJS + YAML 清单) | **v2.1.0 (ESM + 单文件 `publish.json` v2)** |
-|---|---|---|
-| **输入形态** | `manifest.yaml` + 多文件 + 必填 `config.yaml` | **单份 `publish.json` v2**（`assets.json` 可选、支持内联 `fields.body`、`--stateless` 默认开） |
-| **目标覆盖** | 15 自动 + 1 人工 | **20 活跃 + 0 待建（17 自动 + 3 小红书人工）**，**67.3%（144/214）自动化覆盖率，`❓=0 / 275` 控件** |
-| **新目标扩展** | 手动复制三文件 | **内置 `publish-kit scaffold-target <platform>.<format>`**（自动生成 schema + driver + test） |
-| **依赖体积** | 含 `patchright` 重依赖 | **仅 `yaml` 一个运行时依赖**（纯 ESM，零浏览器下载） |
-| **安全基座** | 基础校验 | **`clickVerified` + 共享 cancel-only `verifySchedule` + `slot-report` + 自安全脱敏扫描门禁** |
-| **隐私隔离** | 配置与缓存位于仓库内 | **`defaultUserDataDir()` 外部隔离**（Windows `%LOCALAPPDATA%\publish-kit` / POSIX `~/.config/publish-kit`） |
-
-### 真机回归里程碑
-- `--group r17` **6/6 PASS** · `--group r18` **3/3 PASS** · `--group r19` **3/4 PASS**（`r19-02` 29/29、`r19-03` 22/22、`r19-04` 25/25；`r19-01` 21/24）。
-
----
-
-## 20 SSOT Targets（17 自动 + 3 小红书人工）
-
-完整控件与覆盖率表见自动生成的 [`docs/capability-matrix.md`](docs/capability-matrix.md)（由 `npm run check:matrix` 守卫零漂移）。
-
-- **视频（6 自动）**：`douyin.video` · `bilibili.video` · `zhihu.video` · `weibo.video` · `toutiao.video` · `shipinhao.video`
-- **图文（5 自动）**：`douyin.image` · `weibo.post` · `zhihu.pin` · `toutiao.post` · `wechat.newspic`（官方草稿箱 API）
-- **长文（6 自动）**：`wechat.article`（API ≤2 万字 / 超限转网页） · `zhihu.article` · `weibo.article` · `toutiao.article` · `bilibili.article` · `douyin.article`
-- **人工（3 仅备料）**：`xiaohongshu.note` · `xiaohongshu.card_pack` · `xiaohongshu.video`（**零自动化、零 HTTP 请求**）
-
----
-
-## 3 分钟快速开始
+## 60-Second Quickstart
 
 ```bash
 git clone https://github.com/chenzhaoxuan0/publish-kit.git
 cd publish-kit
 npm ci
 
-# 1. 查看 20 个 SSOT 目标与环境状态（无需 config.yaml）
-node bin/publish-kit.mjs schema list
-node bin/publish-kit.mjs doctor --json
+# 1. Install the Agent Skill (supports Claude Code, Codex, Cursor, etc.)
+node bin/publish-kit.mjs install-skill --agent all
 
-# 2. 校验与无状态预演单文件 publish.json v2
-node bin/publish-kit.mjs validate docs/publish.example.json --json
-node bin/publish-kit.mjs submit docs/publish.example.json --dry-run --json
+# 2. Generate a minimal valid v2 publish.json starter
+node bin/publish-kit.mjs init --targets toutiao.post,youtube.video,x.post --out publish.json
 
-# 3. 离线测试 + 能力矩阵漂移检查 + 脱敏扫描门禁
-npm test
-npm run check:matrix
-npm run check:secrets
+# 3. Validate offline (zero browser, zero config.yaml)
+node bin/publish-kit.mjs validate publish.json --json
+
+# 4. Fill forms in review mode (stops before Publish; API channels stage drafts / dry-run)
+node bin/publish-kit.mjs submit publish.json --mode review --json
 ```
 
-### 配合 AI Agent 使用
+---
 
-仓库内置 [`skills/publish-kit/SKILL.md`](skills/publish-kit/SKILL.md)，支持一键安装：
+## 一句话让 AI 帮你发（Agent Prompt Examples）
+
+配合内置的 [`skills/publish-kit/SKILL.md`](skills/publish-kit/SKILL.md)（支持 **Claude Code / Codex / Cursor / ZCode / MCode / CodeBuddy / Antigravity**），直接说一句话即可完成校验与填单：
+
+- **多平台图文**：`"用 publish-kit 把 ./post 目录发到微博图文、知乎想法和头条微头条，先 --dry-run 再 --mode review，停在发布按钮前。"`
+- **视频一鱼多吃**：`"用 publish-kit init 生成 youtube.video,douyin.video,bilibili.video 的 publish.json，填好 ./demo.mp4 和标题，review 模式预演（YouTube 自动强制 private）。"`
+- **长文分发**：`"用 publish-kit 把 ./article.md 推到公众号草稿箱、知乎专栏和头条文章，不要点群发。"`
+- **X / Twitter 草稿核对**：`"用 publish-kit 校验 x.post 推文线程并跑 review dry-run，给我看 API payload 计划，不要发线上。"`
+- **低成本 Flash 批跑**：`"只跑 1 次 validate 和 1 次 submit --mode review --json，按回执里的 code 和 next_action 简洁汇报后停手。"`
+
+安装命令：
 
 ```bash
-node bin/publish-kit.mjs install-skill                  # ~/.agents/skills/publish-kit
-node bin/publish-kit.mjs install-skill --target claude  # ~/.claude/skills/publish-kit
-node bin/publish-kit.mjs install-skill --target all
+node bin/publish-kit.mjs install-skill --agent claude   # ~/.claude/skills/publish-kit
+node bin/publish-kit.mjs install-skill --agent codex    # ~/.codex/skills/publish-kit
+node bin/publish-kit.mjs install-skill --agent cursor   # ~/.cursor/skills/publish-kit
+node bin/publish-kit.mjs install-skill --agent agents   # ~/.agents/skills/publish-kit
+node bin/publish-kit.mjs install-skill --agent all      # install to all presets
+node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / MCode / CodeBuddy / etc.)
 ```
 
-安装说明见 [`skills/publish-kit/INSTALL.md`](skills/publish-kit/INSTALL.md)，Agent 完整规范见 [`AGENTS.md`](AGENTS.md)。
+---
+
+<!-- BEGIN:CAPABILITY-OVERVIEW -->
+## 能帮你做多少事（SSOT 自动生成）
+
+> **一键分发**：单份 `publish.json` 覆盖 **22 个活跃入口**（**19 自动** = 16 浏览器 + 3 官方 API；**3 人工备料**）。
+
+| 维度 | 数值 | 说明 |
+|---|---|---|
+| 整体可自动化覆盖率 | **190/236 (80.5%)** | `✅ / (总 - 🚫)`，`❓ = 0` |
+| 官方 API 通道覆盖率 | **28/31 (90.3%)** | YouTube Data API v3 / X API v2 / 微信公众号草稿箱（零浏览器） |
+| 浏览器填单通道覆盖率 | **162/205 (79.0%)** | EgoLite TaskSpace 并行填单，默认停在发布按钮前交人点 |
+| 单次手工填单替代量 | **最多 19 平台/次** | 1 份 `publish.json` 并发执行 + 严格 skip-unset |
+
+### 速度与成本压测基准
+
+- **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。
+- **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。
+- **实测中位耗时（秒）**：API 通道 **8–21s**；短图文浏览器 **26–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。
+
+### 全平台支持 / 不支持一览表
+
+| Target | 通道 | 中位耗时 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 覆盖率 |
+|---|---|---:|---:|---:|---:|---:|---|
+| `bilibili.article`（B站专栏文章） | Browser | 125s | 11 | 0 | 2 | 1 | 11/13 (84.6%) |
+| `bilibili.video`（B站） | Browser | 118s | 17 | 4 | 3 | 4 | 17/24 (70.8%) |
+| `douyin.article`（抖音长文） | Browser | 100s | 10 | 1 | 0 | 1 | 10/11 (90.9%) |
+| `douyin.image`（抖音） | Browser | 78s | 12 | 0 | 2 | 4 | 12/14 (85.7%) |
+| `douyin.video`（抖音） | Browser | 90s | 13 | 0 | 2 | 4 | 13/15 (86.7%) |
+| `shipinhao.video`（视频号） | Browser | 48s | 12 | 1 | 0 | 2 | 12/13 (92.3%) |
+| `toutiao.article`（今日头条长文） | Browser | 90s | 8 | 0 | 1 | 3 | 8/9 (88.9%) |
+| `toutiao.post`（头条微头条） | Browser | 35s | 6 | 2 | 0 | 2 | 6/8 (75.0%) |
+| `toutiao.video`（头条视频） | Browser | — | 9 | 1 | 0 | 2 | 9/10 (90.0%) |
+| `wechat.article`（公众号长文） | Browser | 40s | 14 | 3 | 2 | 4 | 14/19 (73.7%) |
+| `wechat.newspic`（公众号） | API | 21s | 7 | 2 | 1 | 1 | 7/10 (70.0%) |
+| `weibo.article`（微博长文） | Browser | 90s | 8 | 2 | 0 | 1 | 8/10 (80.0%) |
+| `weibo.post`（微博） | Browser | 28s | 7 | 1 | 0 | 1 | 7/8 (87.5%) |
+| `weibo.video`（微博） | Browser | 82s | 12 | 1 | 1 | 1 | 12/14 (85.7%) |
+| `x.post`（X） | API | 8s | 7 | 0 | 0 | 1 | 7/7 (100.0%) |
+| `youtube.video`（YouTube） | API | 12s | 14 | 0 | 0 | 0 | 14/14 (100.0%) |
+| `zhihu.article`（知乎专栏文章） | Browser | 90s | 9 | 5 | 2 | 1 | 9/16 (56.3%) |
+| `zhihu.pin`（知乎） | Browser | 26s | 6 | 4 | 0 | 1 | 6/10 (60.0%) |
+| `zhihu.video`（知乎） | Browser | 104s | 8 | 2 | 1 | 1 | 8/11 (72.7%) |
+| `xiaohongshu.card_pack`（小红书卡片） | Manual | — | 0 | 0 | 0 | 5 | — |
+| `xiaohongshu.note`（小红书） | Manual | — | 0 | 0 | 0 | 11 | — |
+| `xiaohongshu.video`（小红书） | Manual | — | 0 | 0 | 0 | 11 | — |
+
+<details><summary>完整字段与坑位矩阵</summary>
+
+详见 [`docs/capability-matrix.md`](docs/capability-matrix.md)（由 `node core/gen-capability-matrix.mjs` 从 `schemas/targets/*.json` 自动生成，CI 强制零漂移、零脱敏命中）。
+
+</details>
+<!-- END:CAPABILITY-OVERVIEW -->
+
+---
+
+## API-First Zero-Browser Quickstart
+
+以下 **3 个官方 API 通道**无需打开任何浏览器窗口，在 CI、服务器或无头终端均可直接调用：
+
+| Target | API | `--mode review` 安全语义 | 所需环境变量 / 配置键 |
+|---|---|---|---|
+| `wechat.newspic` / `wechat.article` | 微信公众号草稿箱 API（≤20k 字） | 只写入草稿箱，绝不群发 | `WECHAT_APP_ID` / `WECHAT_APP_SECRET` |
+| `youtube.video` | YouTube Data API v3 (Resumable) | **强制 `privacyStatus: "private"`**（暂存审阅） | `YOUTUBE_ACCESS_TOKEN`（或 OAuth 刷新凭据） |
+| `x.post` | X API v2 + v1.1 Media | **硬拦 dry-run**：绝不发送线上 `POST /2/tweets`（仅 `--mode auto` 显式 opt-in） | `X_ACCESS_TOKEN` |
+
+**凭据外部隔离（永不入仓）**：
+
+- 推荐直接通过环境变量注入，或写入外部用户目录配置文件（`defaultUserDataDir()`）：
+  - Windows：`%LOCALAPPDATA%\publish-kit\config.yaml`
+  - POSIX：`$XDG_CONFIG_HOME/publish-kit/config.yaml` 或 `~/.config/publish-kit/config.yaml`
+- 可通过 `PUBLISH_KIT_HOME` 覆写数据目录，或通过 `PUBLISH_KIT_CONFIG` 显式指定配置文件路径。
+- 复制 [`config.example.yaml`](config.example.yaml) 到上述外部路径按需填入，**切勿提交真实凭据**。
+
+```bash
+# Zero-browser dry-run preview for YouTube & X
+node bin/publish-kit.mjs init --targets youtube.video,x.post --out api-demo.json
+node bin/publish-kit.mjs submit api-demo.json --mode review --dry-run --json
+```
 
 ---
 
 ## 核心安全红线
 
-1. **绝不点击「发布 / 提交 / 群发 / 定时确认」**：浏览器停在发布按钮前交人点；公众号只推草稿箱。
+1. **绝不点击「发布 / 提交 / 群发 / 定时确认」**：浏览器停在发布按钮前交人点；公众号只推草稿箱；YouTube `review` 强制 `private`；X `review` 硬拦仅 dry-run。
 2. **绝不自动登录 / 过验证码 / 2FA**：登录失效立即回报 `LOGIN_REQUIRED`。
 3. **未填字段严格跳过（skip-unset）**：无状态模式下禁用隐式 `ai_generated` / `hide_location` 默认勾选。
 4. **小红书永久零自动化且零 HTTP**：仅 `manual-handoff` 备料。
-5. **脱敏硬门禁**：`npm run check:secrets` 拦截 PII、凭据、公网 IPv4、本机用户路径与内部目录引用。
+5. **脱敏与漂移硬门禁**：CI 强制 `npm run check:matrix`、`npm run check:readme`、`npm run check:secrets` 全绿。
 
 ---
+
+## 里程碑与工程校验
+
+- **v2.2.0**：**22 活跃 + 0 待建（19 自动 + 3 人工）**，**190/236（80.5%）** 自动化覆盖率，`❓=0 / 298` 控件；API 通道 `youtube.video`（14/14）与 `x.post`（7/7）达成 100%；**R17–R21 22/22 live PASS**（`r17` 6/6、`r18` 3/3、`r19` 4/4、`r20a` 4/4、`r20b` 2/2、`r21` 3/3）。
+
+```bash
+npm run check:matrix    # 校验 docs/capability-matrix.md 与 SSOT 零漂移
+npm run check:readme    # 校验 README.md CAPABILITY-OVERVIEW 自动块零漂移
+npm run check:secrets   # 脱敏与私密路径硬门禁（0 hits）
+npm test                # 7 套跨平台离线测试（Node 18/20/22）
+```
 
 ## 目录结构
 
 - `bin/`：`publish-kit.mjs` CLI、`install-skill.mjs`、Windows PowerShell 辅助脚本
-- `core/` 与 `core/lib/`：编排、校验、编译、能力矩阵生成与脱敏扫描器（`secret-scanner.mjs`）
+- `core/` 与 `core/lib/`：编排、校验、编译、`init-publish.mjs`、`scaffold-target.mjs`、能力矩阵生成与脱敏扫描器
 - `lib/`：运行时底座、`config.mjs`、`click.mjs`、`form-controls.mjs`、`slot-report.mjs`、`wechat-api.mjs` 等
-- `platforms/`：18 个 ESM 平台驱动
-- `schemas/`：`publish.v1/v2.schema.json`、`assets.v1.schema.json`、`planned-targets.json` 与 20 份 `schemas/targets/*.json`
+- `platforms/`：20 个 ESM 平台驱动（含 `youtube-video.mjs`、`x-post.mjs`）
+- `schemas/`：`publish.v1/v2.schema.json`、`assets.v1.schema.json`、`planned-targets.json` 与 22 份 `schemas/targets/*.json`
 - `docs/`：`capability-matrix.md`、`publish.example.json`
-- `skills/publish-kit/`：Agent Skill 文档
+- `skills/publish-kit/`：Flash-first 双语 Agent Skill 文档
 - `tests/`：跨平台 Node 18/20/22 离线测试套件
 
 ## License

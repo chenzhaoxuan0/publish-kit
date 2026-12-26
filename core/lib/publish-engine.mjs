@@ -14,6 +14,7 @@ import {
   batchUpdateLedger,
   checkNotRepeated,
   reserveSlotsAtomic,
+  settleSlotAtomic,
 } from './ledger-core.mjs';
 import { todayShanghai } from './time.mjs';
 import { createRunTimer } from './timing.mjs';
@@ -120,6 +121,9 @@ function materializeCompiledDelivery({
       if (fields.reward_setting !== undefined) entry.reward_setting = fields.reward_setting;
       if (fields.content_source !== undefined) entry.content_source = fields.content_source;
       if (fields.self_shot !== undefined) entry.self_shot = fields.self_shot;
+      if (fields.self_shot_date !== undefined) entry.self_shot_date = fields.self_shot_date;
+      if (fields.self_shot_province !== undefined) entry.self_shot_province = fields.self_shot_province;
+      if (fields.self_shot_city !== undefined) entry.self_shot_city = fields.self_shot_city;
       if (fields.question_submit !== undefined) entry.question_submit = fields.question_submit;
       if (fields.fans_dynamic !== undefined) entry.fans_dynamic = fields.fans_dynamic;
       if (fields.subtitles !== undefined) {
@@ -146,6 +150,31 @@ function materializeCompiledDelivery({
       if (fields.featured_comment !== undefined) entry.featured_comment = fields.featured_comment;
       if (fields.allow_clip !== undefined) entry.allow_clip = fields.allow_clip;
       if (fields.related_original !== undefined) entry.related_original = fields.related_original;
+      // Wave 5A-1 通用字段透传（douyin.video/image/article + bilibili.article）
+      if (fields.anthology !== undefined) entry.anthology = fields.anthology;
+      if (fields.has_header_image !== undefined) entry.has_header_image = fields.has_header_image;
+      if (fields.header_image !== undefined) entry.header_image = fields.header_image;
+      if (fields.cover !== undefined && s.line === 'image') entry.cover = fields.cover;
+      // Wave 5A-2 通用字段透传（shipinhao.video + wechat.article/newspic）
+      if (fields.link !== undefined) entry.link = fields.link;
+      if (fields.activity !== undefined) entry.activity = fields.activity;
+      if (fields.only_fans_comment !== undefined) entry.only_fans_comment = fields.only_fans_comment;
+      if (fields.recommend_enabled !== undefined) entry.recommend_enabled = fields.recommend_enabled;
+      // Wave 5B 通用字段透传（weibo.post + toutiao.{article,video,post} + wechat.newspic）
+      if (fields.super_topic !== undefined) entry.super_topic = fields.super_topic;
+      if (fields.reward_enabled !== undefined) entry.reward_enabled = fields.reward_enabled;
+      if (fields.cover_mode !== undefined) entry.cover_mode = fields.cover_mode;
+      // Wave 6A 官方 API 国际渠道字段透传（youtube.video + x.post）
+      for (const k of [
+        'category_id', 'privacy_status', 'publish_at', 'made_for_kids',
+        'default_language', 'default_audio_language', 'license', 'embeddable',
+        'public_stats_viewable', 'notify_subscribers', 'playlist_id',
+        'subtitles_language', 'subtitles_name',
+        'thread', 'alt_texts', 'reply_settings', 'poll',
+        'quote_tweet_id', 'in_reply_to_tweet_id', 'community_id', 'for_super_followers_only',
+      ]) {
+        if (fields[k] !== undefined) entry[k] = fields[k];
+      }
 
       // Body file (convert Markdown -> platform HTML for longform auto slots;
       // materialize inline fields.body string into staging dir so all 16 drivers consume body_file unchanged)
@@ -212,6 +241,18 @@ function materializeCompiledDelivery({
         entry.count = assets.images.length;
         jobAssets.media_dir = path.join(deliveryDir, mediaSub);
         jobAssets.images = sharedMediaRel.map((r) => path.join(deliveryDir, r));
+        if (assets.document_file) {
+          const dRel = `docs/${s.slot}${path.extname(assets.document_file.path) || '.txt'}`;
+          linkFileSafe(assets.document_file.abs, path.join(stageDir, dRel));
+          entry.document_file = dRel;
+          jobAssets.document_file = path.join(deliveryDir, dRel);
+        }
+        if (assets.video) {
+          const vRel = `video/${path.basename(assets.video.path)}`;
+          linkFileSafe(assets.video.abs, path.join(stageDir, vRel));
+          entry.video = vRel;
+          jobAssets.video = path.join(deliveryDir, vRel);
+        }
       } else if (s.line === 'video') {
         if (assets.video) {
           const vRel = `video/${path.basename(assets.video.path)}`;
@@ -249,7 +290,7 @@ function materializeCompiledDelivery({
           }
         }
         if (Array.isArray(fields.tags) && fields.tags.length) {
-          if (s.key === 'toutiao' || s.key === 'toutiao-video' || s.slot === 'toutiao-video') {
+          if (s.key === 'toutiao' || s.key === 'toutiao-video' || s.slot === 'toutiao-video' || s.key === 'shipinhao' || s.slot === 'shipinhao') {
             entry.tags = fields.tags;
           } else {
             const tRel = `tags/${s.slot}.txt`;
@@ -265,6 +306,23 @@ function materializeCompiledDelivery({
           linkFileSafe(assets.cover.abs, path.join(stageDir, cRel));
           entry.cover = cRel;
           jobAssets.cover = path.join(deliveryDir, cRel);
+        }
+        if (Array.isArray(assets.covers) && assets.covers.length) {
+          const covRels = [];
+          for (let ci = 0; ci < assets.covers.length; ci++) {
+            const cov = assets.covers[ci];
+            const cRel = `covers/${s.slot}-${String(ci + 1).padStart(2, '0')}${path.extname(cov.path) || '.png'}`;
+            linkFileSafe(cov.abs, path.join(stageDir, cRel));
+            covRels.push(cRel);
+          }
+          entry.covers = covRels;
+          jobAssets.covers = covRels.map((r) => path.join(deliveryDir, r));
+        }
+        if (assets.header_image) {
+          const hRel = `covers/${s.slot}-header${path.extname(assets.header_image.path) || '.png'}`;
+          linkFileSafe(assets.header_image.abs, path.join(stageDir, hRel));
+          entry.header_image = hRel;
+          jobAssets.header_image = path.join(deliveryDir, hRel);
         }
         if (Array.isArray(assets.inline_images) && assets.inline_images.length) {
           for (const im of assets.inline_images) {
@@ -867,6 +925,27 @@ export async function submitBundle({
         notAutoReasonMap.get(s.slot) ||
         (retiredSet.has(s.slot) ? 'retired' : 'dropped_before_execute');
       droppedSlots.push({ target: s.target, slot: s.slot, reason });
+      // Wave 6A-fix (D2): release pre-execution reservation for any slot dropped/blocked before running
+      // so .reservations.json never leaks a stale status="reserved" entry!
+      const resvEntry = reservationBySlot.get(s.slot);
+      if (resvEntry) {
+        try {
+          settleSlotAtomic({
+            sourceId: plan.source_id,
+            deliveryId: plan.delivery_id,
+            slotKey: s.slot,
+            status: 'pending',
+            sideEffect: 'none',
+            hasPlatformSideEffect: false,
+            reservationId: resvEntry.reservation_id,
+            note: reason,
+            ledgersDir: effLedgersDir,
+            runId: timer.runId,
+          });
+        } catch {
+          /* best-effort release */
+        }
+      }
     }
     const dropReasonSummary = droppedSlots.length
       ? droppedSlots.map((d) => `${d.slot}: ${d.reason}`).join('；')

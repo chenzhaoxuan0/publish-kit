@@ -52,11 +52,11 @@ test('stateless: publish-kit CLI smoke (version, schema list, validate, submit -
   const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
   const ver = spawnSync(process.execPath, [cli, '--version', '--json'], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   assert.equal(ver.status, 0, ver.stderr);
-  assert.equal(JSON.parse(ver.stdout).version, '2.1.0');
+  assert.equal(JSON.parse(ver.stdout).version, '2.2.0');
 
   const sch = spawnSync(process.execPath, [cli, 'schema', 'list', '--json'], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   assert.equal(sch.status, 0, sch.stderr);
-  assert.equal(JSON.parse(sch.stdout).count, 20);
+  assert.equal(JSON.parse(sch.stdout).count, 22);
 
   const sub = spawnSync(process.execPath, [cli, 'submit', 'docs/publish.example.json', '--dry-run', '--json'], {
     cwd: ROOT,

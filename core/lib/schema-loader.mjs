@@ -82,6 +82,8 @@ export function targetToLegacySlot(targetId, opts = {}) {
     'bilibili.article': 'bilibili-opus',
     'douyin.article': 'douyin-article',
     'xiaohongshu.card_pack': 'xiaohongshu-card',
+    'youtube.video': 'youtube-video',
+    'x.post': 'x-post',
   };
   return fallback[String(targetId || '').trim()] || '';
 }
@@ -120,6 +122,8 @@ export function legacySlotToTarget(slotKey, line = '', opts = {}) {
     'bilibili-opus': 'bilibili.article',
     'douyin-article': 'douyin.article',
     'xiaohongshu-card': 'xiaohongshu.card_pack',
+    'youtube-video': 'youtube.video',
+    'x-post': 'x.post',
   };
   return map[k] || '';
 }

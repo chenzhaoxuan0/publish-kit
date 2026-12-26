@@ -365,7 +365,7 @@ async function cdpSetFiles(page, { spec, mark, files }) {
   await page.cdp('DOM.setFileInputFiles', { nodeId: q.nodeId, files: files.map(slash) });
 }
 
-runDriver(async () => {
+(globalThis.__OP_NO_AUTORUN ? null : runDriver(async () => {
   // ── 自动化闸门 ────────────────────────────────────────────────────────
   assertAutoAllowed('shipinhao');
 
@@ -393,8 +393,13 @@ runDriver(async () => {
     }
     if (args.original === undefined && job.fields?.original !== undefined) args.original = Boolean(job.fields.original);
     if (args.aiGenerated === undefined && job.fields?.ai_generated !== undefined) args.aiGenerated = job.fields.ai_generated;
-    // R11（R11-03）：链接（选择链接）新字段 —— 只读回读，不写值
+    // R11（R11-03）：链接（选择链接）新字段 —— Wave 5A-2 正式写值
     if (args.link === undefined && job.fields?.link !== undefined) args.link = job.fields.link;
+    // Wave 5A-2：tags / location / activity / schedule_at（严格 skip-unset）
+    if (args.tags === undefined && job.fields?.tags !== undefined) args.tags = job.fields.tags;
+    if (args.location === undefined && job.fields?.location !== undefined) args.location = job.fields.location;
+    if (args.activity === undefined && job.fields?.activity !== undefined) args.activity = job.fields.activity;
+    if (args.scheduleAt === undefined && job.fields?.schedule_at !== undefined) args.scheduleAt = job.fields.schedule_at;
     if (args.autoPublish === undefined && args['auto-publish'] === undefined) {
       args.autoPublish = job.allowed_endpoint === 'auto_publish';
     }
@@ -685,9 +690,16 @@ runDriver(async () => {
     log(STEP, '合集：本次未设置（未传 album，config 也没配）—— 发布前如需合集请手动选');
   }
 
-  // ── 7.2 位置「不显示位置」（坑位⑧）─────────────────────────────────
+  // ── 7.2 位置「不显示位置」或真实位置搜索（Wave 5A-2，严格 skip-unset）─────────
+  const wantLocation =
+    !hideLoc && args.location !== undefined && args.location !== null ? String(args.location).trim() : '';
+  let locApplyRes = null;
   if (hideLoc) {
     await setHideLocation(page);
+  } else if (wantLocation) {
+    locApplyRes = await setShipinhaoLocation(page, wantLocation, { step: STEP });
+    if (locApplyRes.ok) log(STEP, `位置已设：${locApplyRes.actual}`);
+    else warn(STEP, `位置未确认（${locApplyRes.reason || 'unknown'}）`);
   } else {
     log(STEP, '位置：本次未设置「不显示位置」—— 发布前请人工确认');
   }
@@ -797,122 +809,34 @@ runDriver(async () => {
     );
   }
 
-  // ── 12.9 链接（选择链接）只读探测（R11-03；R10 发现的新字段）──────────
-  //   显式给了 link 值才探测（打开选择器读占位/选项样本后关闭），**绝不写值**——
-  //   写值通路待 owner 裁定（安全为先）；未给值不碰这个入口。
-  //   R11-D10（R11-03 实测：样本是「视频管理」「3:4」等页面通用文案）：旧采样从
-  //   wujie shadowRoot **全量**走 → 采到整页文本，探测结论不可信。现在改为：
-  //   ① 点击前后对可见叶子文本做**差集**（新增文本 = 弹出层内容）；
-  //   ② 只在 class 带 pop/dialog/dropdown/panel/overlay/picker 语义的**弹出层容器**内采样；
-  //   两路都空 → 如实报「弹出层未识别」，样本不可信不冒充读数。
-  let linkProbe = { ran: false, note: '' };
-  {
-    const linkWanted = args.link !== undefined && args.link !== null ? String(args.link).trim() : '';
-    if (linkWanted) {
-      linkProbe.ran = true;
-      try {
-        const snapshotLeafTexts = () =>
-          page
-            .evaluate(() => {
-              const out = [];
-              const walk = (node, depth) => {
-                if (!node || depth > 12 || out.length > 400) return;
-                let list = [];
-                try { list = node.querySelectorAll('*'); } catch (_) { return; }
-                for (const el of list) {
-                  if (el.shadowRoot) walk(el.shadowRoot, depth + 1);
-                  if (el.childElementCount !== 0) continue;
-                  const t = (el.textContent || '').trim();
-                  const r = el.getBoundingClientRect();
-                  if (t && t.length <= 40 && r.width > 20 && r.height > 10) out.push(t);
-                }
-              };
-              const wj = document.querySelector('wujie-app');
-              walk((wj && wj.shadowRoot) || document, 0);
-              return [...new Set(out)];
-            })
-            .catch(() => []);
-        const samplePopups = () =>
-          page
-            .evaluate(() => {
-              const wj = document.querySelector('wujie-app');
-              const scope = (wj && wj.shadowRoot) || document;
-              const POP_CLS = /pop|dropdown|dialog|modal|panel|overlay|picker|select-list|menu/i;
-              const visible = (el) => {
-                try {
-                  const r = el.getBoundingClientRect();
-                  return r.width > 20 && r.height > 10;
-                } catch {
-                  return false;
-                }
-              };
-              const clsOf = (el) =>
-                String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '');
-              // 找弹出层容器：class 语义匹配 + 可见 + 不是整页大小的容器
-              const hosts = [];
-              const walkHosts = (node, depth) => {
-                if (!node || depth > 12) return;
-                let list = [];
-                try { list = node.querySelectorAll('*'); } catch (_) { return; }
-                for (const el of list) {
-                  if (el.shadowRoot) walkHosts(el.shadowRoot, depth + 1);
-                  if (!POP_CLS.test(clsOf(el))) continue;
-                  if (!visible(el)) continue;
-                  const r = el.getBoundingClientRect();
-                  if (r.width < 120 || r.height < 60) continue;
-                  if (r.width > window.innerWidth * 0.98 && r.height > window.innerHeight * 0.9) continue;
-                  hosts.push(el);
-                }
-              };
-              walkHosts(scope, 0);
-              const texts = [];
-              const collect = (node, depth) => {
-                if (!node || depth > 12 || texts.length > 24) return;
-                let list = [];
-                try { list = node.querySelectorAll('*'); } catch (_) { return; }
-                for (const el of list) {
-                  if (el.shadowRoot) collect(el.shadowRoot, depth + 1);
-                  if (el.childElementCount !== 0) continue;
-                  const t = (el.textContent || '').trim();
-                  const r = el.getBoundingClientRect();
-                  if (t && t.length <= 40 && r.width > 20 && r.height > 10) texts.push(t);
-                }
-              };
-              for (const h of hosts.slice(0, 6)) collect(h, 0);
-              return { pop: [...new Set(texts)], hosts: hosts.length };
-            })
-            .catch(() => ({ pop: [], hosts: 0 }));
-        const before = await snapshotLeafTexts();
-        const opened = await clickHit(page, { cls: 'link-placeholder', text: '选择链接', exact: true, minW: 10, minH: 1 }, { label: '打开链接选择器（只读）' });
-        if (opened.found && opened.ok) {
-          await humanDelay(1200, 2000, STEP);
-          const after = await snapshotLeafTexts();
-          const pop = await samplePopups();
-          const beforeSet = new Set(before || []);
-          const diff = (after || []).filter((t) => !beforeSet.has(t));
-          const diffSample = diff.slice(0, 8);
-          const popSample = (pop.pop || []).slice(0, 8);
-          if (diffSample.length) {
-            linkProbe.note = `selector_opened，弹出层新增文本样本: ${JSON.stringify(diffSample)}`;
-          } else if (popSample.length) {
-            linkProbe.note = `selector_opened，弹出层容器样本（${pop.hosts} 个容器）: ${JSON.stringify(popSample)}`;
-          } else {
-            linkProbe.note =
-              'selector_opened_but_popup_scope_unidentified（点击前后无新增文本、弹出层容器未识别——样本不可信，探测结论按不可信处理）';
-          }
-          log(STEP, '链接选择器（只读探测）：' + linkProbe.note);
-          // 关闭选择器（Esc 兜底），不在里面选任何值
-          await page.keyboard.press('Escape').catch(() => {});
-          await humanDelay(400, 800, STEP);
-        } else {
-          linkProbe.note = 'selector_not_opened（' + (opened.why || '入口未找到') + '）';
-          log(STEP, '链接选择器未打开（只读探测失败，不拦流程）：' + linkProbe.note);
-        }
-      } catch (e) {
-        linkProbe.note = 'probe_error: ' + String(e?.message || e).slice(0, 60);
-        log(STEP, '链接只读探测异常（不拦流程）：' + linkProbe.note);
-      }
-    }
+  // ── 12.9 Wave 5A-2：链接 / 活动 / 话题 / 定时只读校验（全部严格 skip-unset）──
+  const linkWanted = args.link !== undefined && args.link !== null ? String(args.link).trim() : '';
+  let linkRes = null;
+  if (linkWanted) {
+    linkRes = await setShipinhaoLink(page, linkWanted, { step: STEP });
+    if (linkRes.ok) log(STEP, `链接已选：${linkRes.actual}`);
+    else warn(STEP, `链接未确认（${linkRes.reason || 'unknown'}）`);
+  }
+  const activityWanted = args.activity !== undefined && args.activity !== null ? String(args.activity).trim() : '';
+  let activityRes = null;
+  if (activityWanted) {
+    activityRes = await setShipinhaoActivity(page, activityWanted, { step: STEP });
+    if (activityRes.ok) log(STEP, `活动已选：${activityRes.actual}`);
+    else warn(STEP, `活动未确认（${activityRes.reason || 'unknown'}）`);
+  }
+  const tagsWanted = args.tags;
+  let tagsRes = null;
+  if (Array.isArray(tagsWanted) && tagsWanted.length > 0) {
+    tagsRes = await setShipinhaoTags(page, tagsWanted, { step: STEP });
+    if (tagsRes.ok) log(STEP, `视频号话题已落位：${(tagsRes.chips || []).join(',')}`);
+    else warn(STEP, `视频号话题未确认（${tagsRes.reason || 'unknown'}）`);
+  }
+  const schedWanted = args.scheduleAt;
+  let schedRes = null;
+  if (schedWanted !== undefined && schedWanted !== null && String(schedWanted).trim() !== '' && schedWanted !== false) {
+    schedRes = await verifyShipinhaoSchedule(page, { step: STEP });
+    if (schedRes.ok) log(STEP, `视频号定时发表只读校验 ✓（${schedRes.defaultAt}）→ 已还原「不定时」`);
+    else warn(STEP, `视频号定时发表只读校验未通过（${schedRes.reason || 'unknown'}）`);
   }
 
   console.log('');
@@ -948,7 +872,7 @@ runDriver(async () => {
     job,
     fieldsReport,
     risks: [...(Array.isArray(args.risks) ? args.risks : []), ...driverRisks],
-    expectedFields: ['short_title', 'body_file', 'video', 'cover', 'collection', 'hide_location', 'original', 'ai_generated', 'link'],
+    expectedFields: ['short_title', 'body_file', 'video', 'cover', 'collection', 'hide_location', 'location', 'tags', 'original', 'ai_generated', 'link', 'activity', 'schedule_at'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {
@@ -983,13 +907,30 @@ runDriver(async () => {
         else fieldsReport.unverified('ai_generated', job?.field_sources?.ai_generated || 'job', true, markTxt || 'unverified');
       } else if (job?.fields?.ai_generated === false) fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', false, false);
       else fieldsReport.skippedUnset('ai_generated', 'unset');
-      // ── link（R11-03）：新字段只读回读，显式给值不写（安全为先，写值待 owner 裁定）──
-      const linkWanted = args.link !== undefined && args.link !== null ? String(args.link).trim() : '';
+      // ── link（Wave 5A-2：显式选项写入 + .choosen-link-wrap 回读）──
       if (linkWanted) {
-        fieldsReport.unverified('link', job?.field_sources?.link || 'args', linkWanted, `link_write_not_enabled（R11 只读回读；选择器=${linkProbe.note || '未探测'}）`);
+        if (linkRes?.ok) fieldsReport.applied('link', job?.field_sources?.link || 'args', linkWanted, linkRes.actual);
+        else if (linkRes?.status === 'failed') fieldsReport.failed('link', job?.field_sources?.link || 'args', linkWanted, 'failed', linkRes.reason);
+        else fieldsReport.unverified('link', job?.field_sources?.link || 'args', linkWanted, linkRes?.reason || 'link_unverified');
       } else fieldsReport.skippedUnset('link', 'unset');
+      if (wantLocation) {
+        if (locApplyRes?.ok) fieldsReport.applied('location', job?.field_sources?.location || 'args', wantLocation, locApplyRes.actual);
+        else fieldsReport.unverified('location', job?.field_sources?.location || 'args', wantLocation, locApplyRes?.reason || 'location_unverified');
+      } else fieldsReport.skippedUnset('location', 'unset');
+      if (Array.isArray(tagsWanted) && tagsWanted.length > 0) {
+        if (tagsRes?.ok) fieldsReport.applied('tags', job?.field_sources?.tags || 'args', tagsWanted, tagsRes.chips);
+        else fieldsReport.unverified('tags', job?.field_sources?.tags || 'args', tagsWanted, tagsRes?.reason || 'tags_unverified');
+      } else fieldsReport.skippedUnset('tags', 'unset');
+      if (activityWanted) {
+        if (activityRes?.ok) fieldsReport.applied('activity', job?.field_sources?.activity || 'args', activityWanted, activityRes.actual);
+        else fieldsReport.unverified('activity', job?.field_sources?.activity || 'args', activityWanted, activityRes?.reason || 'activity_unverified');
+      } else fieldsReport.skippedUnset('activity', 'unset');
+      if (schedWanted !== undefined && schedWanted !== null && String(schedWanted).trim() !== '' && schedWanted !== false) {
+        if (schedRes?.ok) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), 'verified_readonly', schedRes.defaultAt);
+        else fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), schedRes?.reason || 'verify_failed');
+      } else fieldsReport.skippedUnset('schedule_at', 'unset');
       // ── 默认位置带出风险（R10 #14：页面默认「肇庆市」非空）──────────────
-      if (!hideLoc && locTxt && locTxt !== '不显示位置') {
+      if (!hideLoc && !wantLocation && locTxt && locTxt !== '不显示位置') {
         driverRisks.push(
           risk('blocker', 'default_location_carried', 'hide_location',
             `位置将按页面默认「${locTxt}」带出 —— 未设 hide_location 且平台默认位置非空，发布前请人工选「不显示位置」或确认该位置`)
@@ -1022,7 +963,7 @@ runDriver(async () => {
     }
   }
   // **不调用 task.finish()** —— finish 会关掉页面，用户就点不到了。
-}, { step: STEP });
+}, { step: STEP }));
 
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1833,4 +1774,435 @@ async function setVideoMark(page) {
       ? '视频标注：含AI生成内容 ✓'
       : `⚠ 视频标注状态异常（显示：${done}），请人工核对`
   );
+}
+
+// ══ Wave 5A-2 · 视频号 wujie-app.shadowRoot 共享控件（全部走 clickVerified）══════════
+
+const SPH_LINK_MAP = {
+  wechat_article: '公众号文章',
+  red_envelope: '红包封面',
+  sticker: '表情',
+  '公众号文章': '公众号文章',
+  '红包封面': '红包封面',
+  '表情': '表情',
+};
+
+const sphClickAt = (page, pt, label, step = STEP, want = {}) =>
+  clickVerified(page, {
+    locate: async () => (pt ? { x: pt.x, y: pt.y, w: Math.max(pt.w || 24, 16), h: Math.max(pt.h || 24, 16) } : null),
+    want,
+    shadow: true,
+    center: true,
+    settleMs: 120,
+    label,
+    log: (_t, m) => log(step, m),
+  }).catch(() => ({ ok: false, why: 'click_error' }));
+
+async function clickBlankDescArea(page, step = STEP) {
+  const pt = await page
+    .evaluate(() => {
+      const root = document.querySelector('wujie-app')?.shadowRoot || document;
+      const box = root.querySelector('.post-desc-box') || root.querySelector('.input-editor');
+      if (!box) return null;
+      const r = box.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) return null;
+      return { x: r.x + Math.min(20, r.width / 2), y: r.y + Math.min(12, r.height / 2), w: 24, h: 16 };
+    })
+    .catch(() => null);
+  if (!pt) return false;
+  await sphClickAt(page, pt, '点击空白描述区关闭浮层', step);
+  return true;
+}
+
+/** 关闭位置筛选弹层（overlay 会拦截下方 link 点击；绝不二次点 .position-display-wrap） */
+export async function closeShipinhaoLocationOverlay(page, step = STEP) {
+  const isOpen = () =>
+    page
+      .evaluate(() => {
+        const root = document.querySelector('wujie-app')?.shadowRoot || document;
+        const wrap = root.querySelector('.location-filter-wrap');
+        if (!wrap) return false;
+        if (wrap.style?.display === 'none') return false;
+        const r = wrap.getBoundingClientRect ? wrap.getBoundingClientRect() : { width: 1, height: 1 };
+        return r.width > 0 && r.height > 0;
+      })
+      .catch(() => false);
+  if (!(await isOpen())) return true;
+  await clickBlankDescArea(page, step);
+  await new Promise((r) => setTimeout(r, 200));
+  return !(await isOpen());
+}
+
+/**
+ * 视频号定时发表 cancel-only 只读校验（Wave 4P-3 §1.1）：
+ *   切「定时」label → 校验 input[value="1"].checked 与「请选择发表时间」挂载 → 点开日历面板
+ *   → 切回「不定时」label（Escape 无效！）→ 校验 input[value="0"].checked 且 picker 卸载。
+ */
+export async function verifyShipinhaoSchedule(page, { step = STEP, timeoutMs = 4000, intervalMs = 150 } = {}) {
+  const readRadios = () =>
+    page
+      .evaluate(() => {
+        const root = document.querySelector('wujie-app')?.shadowRoot || document;
+        const wrap = root.querySelector('.post-time-wrap');
+        if (!wrap) return null;
+        const labs = [...wrap.querySelectorAll('.weui-desktop-radio-group > label.weui-desktop-form__check-label, label.weui-desktop-form__check-label')];
+        const info = (val) => {
+          const l = labs.find((el) => el.querySelector(`input[value="${val}"]`));
+          if (!l) return null;
+          l.scrollIntoView && l.scrollIntoView({ block: 'center' });
+          const inp = l.querySelector(`input[value="${val}"]`);
+          const r = l.getBoundingClientRect();
+          return {
+            checked: Boolean(inp?.checked),
+            x: r.x + r.width / 2,
+            y: r.y + r.height / 2,
+            w: Math.max(r.width, 24),
+            h: Math.max(r.height, 18),
+          };
+        };
+        const inp = wrap.querySelector('input.weui-desktop-form__input[placeholder="请选择发表时间"]') || root.querySelector('input.weui-desktop-form__input[placeholder="请选择发表时间"]');
+        const ir = inp?.getBoundingClientRect?.();
+        const panel = root.querySelector('.weui-desktop-picker__panel');
+        const pr = panel?.getBoundingClientRect?.();
+        return {
+          off: info('0'),
+          on: info('1'),
+          pickerVisible: Boolean(inp && ir && ir.width > 0 && ir.height > 0),
+          pickerPt: inp && ir && ir.width > 0 ? { x: ir.x + ir.width / 2, y: ir.y + ir.height / 2, w: Math.max(ir.width, 40), h: Math.max(ir.height, 20) } : null,
+          defaultAt: inp ? String(inp.value || '').trim() : '',
+          panelVisible: Boolean(panel && (!pr || (pr.width > 0 && pr.height > 0))),
+        };
+      })
+      .catch(() => null);
+
+  let toggled = false;
+  let defaultAt = '';
+  let panelOpened = false;
+  try {
+    const st0 = await readRadios();
+    if (!st0?.on || !st0?.off) return { ok: false, status: 'unverified', reason: 'schedule_radio_not_found' };
+    if (!st0.on.checked) {
+      await sphClickAt(page, st0.on, '切换视频号定时发表(只读校验)', step);
+      toggled = true;
+    }
+    const deadline = Date.now() + timeoutMs;
+    let st1 = await readRadios();
+    while (Date.now() < deadline && !(st1?.on?.checked && st1?.pickerVisible)) {
+      await new Promise((r) => setTimeout(r, intervalMs));
+      st1 = await readRadios();
+    }
+    if (!st1?.on?.checked || !st1?.pickerVisible) {
+      return { ok: false, status: 'unverified', reason: 'schedule_picker_not_mounted' };
+    }
+    defaultAt = st1.defaultAt;
+    if (st1.pickerPt) {
+      await sphClickAt(page, st1.pickerPt, '展开视频号定时日历面板', step);
+      const pDeadline = Date.now() + Math.min(timeoutMs, 2000);
+      while (Date.now() < pDeadline) {
+        const sn = await readRadios();
+        if (sn?.panelVisible) {
+          panelOpened = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, intervalMs));
+      }
+    }
+    // 必须点「不定时」label 卸载 picker 并恢复 value="0"（Escape 无效！）
+    const stBack = await readRadios();
+    if (stBack?.off) await sphClickAt(page, stBack.off, '恢复视频号不定时', step);
+    const rDeadline = Date.now() + timeoutMs;
+    let reverted = false;
+    let pickerGone = false;
+    while (Date.now() < rDeadline) {
+      await new Promise((r) => setTimeout(r, intervalMs));
+      const sn = await readRadios();
+      if (sn?.off?.checked && !sn?.pickerVisible) {
+        reverted = true;
+        pickerGone = true;
+        break;
+      }
+    }
+    const ok = Boolean(defaultAt && reverted && pickerGone);
+    return {
+      ok,
+      status: ok ? 'verified_readonly' : 'unverified',
+      defaultAt,
+      panelOpened,
+      reverted,
+      pickerGone,
+      reason: ok ? '' : 'schedule_not_restored_to_immediate',
+    };
+  } finally {
+    if (toggled) {
+      const sn = await readRadios();
+      if (sn?.off && !sn.off.checked) {
+        await sphClickAt(page, sn.off, '兜底恢复视频号不定时', step).catch(() => {});
+      }
+    }
+  }
+}
+
+/** 视频号 #话题 chip（Wave 4P-3 §1.3）：回读 span.hl.topic[data-type="topic"] */
+export async function setShipinhaoTags(page, tags, { step = STEP, timeoutMs = 2500 } = {}) {
+  if (!Array.isArray(tags)) return { ok: false, status: 'failed', reason: 'tags_array_expected' };
+  const list = tags.map((t) => String(t || '').trim().replace(/^#/, '')).filter(Boolean);
+  if (!list.length) return { ok: true, status: 'already_matched', chips: [] };
+
+  const editor = await page
+    .evaluate(() => {
+      const root = document.querySelector('wujie-app')?.shadowRoot || document;
+      const ed = root.querySelector('.post-desc-box > div.input-editor[contenteditable="true"], div.input-editor');
+      if (!ed) return null;
+      ed.scrollIntoView && ed.scrollIntoView({ block: 'center' });
+      const r = ed.getBoundingClientRect();
+      return { x: r.x + Math.min(40, r.width / 2), y: r.y + Math.min(20, r.height / 2), w: Math.max(r.width, 40), h: Math.max(r.height, 24) };
+    })
+    .catch(() => null);
+  if (!editor) return { ok: false, status: 'unverified', reason: 'desc_editor_not_found' };
+
+  await sphClickAt(page, editor, '聚焦视频号描述框添加话题', step);
+  for (const tag of list) {
+    if (page.keyboard?.insertText) await page.keyboard.insertText(`#${tag} `);
+    else if (page.keyboard?.type) await page.keyboard.type(`#${tag} `);
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  const deadline = Date.now() + timeoutMs;
+  let chips = [];
+  while (Date.now() < deadline) {
+    chips = await page
+      .evaluate(() => {
+        const root = document.querySelector('wujie-app')?.shadowRoot || document;
+        const ed = root.querySelector('.post-desc-box > div.input-editor[contenteditable="true"], div.input-editor');
+        if (!ed) return [];
+        return [...ed.querySelectorAll('span.hl.topic[data-type="topic"]')].map((s) => String(s.textContent || '').trim());
+      })
+      .catch(() => []);
+    if (list.every((t) => chips.some((c) => c === `#${t}` || c.includes(t)))) {
+      return { ok: true, status: 'applied', chips };
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return { ok: false, status: 'unverified', reason: 'topic_chips_not_verified', chips };
+}
+
+/** 视频号真实位置搜索（Wave 4P-3 §1.4）：绝不二次点 .position-display-wrap 关闭 */
+export async function setShipinhaoLocation(page, location, { step = STEP, timeoutMs = 4000, intervalMs = 150 } = {}) {
+  const want = String(location || '').trim();
+  if (!want) return { ok: true, status: 'already_matched', skipped: true };
+
+  const trig = await page
+    .evaluate(() => {
+      const root = document.querySelector('wujie-app')?.shadowRoot || document;
+      const el = root.querySelector('.post-position-wrap .position-display-wrap, .position-display');
+      if (!el) return null;
+      el.scrollIntoView && el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 20) };
+    })
+    .catch(() => null);
+  if (!trig) return { ok: false, status: 'unverified', reason: 'location_trigger_not_found' };
+
+  try {
+    await sphClickAt(page, trig, '展开视频号位置选择器', step);
+    const waitDeadline = Date.now() + timeoutMs;
+    let searchPt = null;
+    while (Date.now() < waitDeadline) {
+      searchPt = await page
+        .evaluate(() => {
+          const root = document.querySelector('wujie-app')?.shadowRoot || document;
+          const inp = root.querySelector('input.weui-desktop-form__input[placeholder="搜索附近位置"]');
+          const btn = root.querySelector('.location-filter-wrap .weui-desktop-search__btn, .weui-desktop-search__btn');
+          if (!inp) return null;
+          const r = inp.getBoundingClientRect();
+          const br = btn?.getBoundingClientRect?.();
+          return {
+            x: r.x + r.width / 2,
+            y: r.y + r.height / 2,
+            w: Math.max(r.width, 40),
+            h: Math.max(r.height, 20),
+            btnPt: btn && br && br.width > 0 ? { x: br.x + br.width / 2, y: br.y + br.height / 2, w: Math.max(br.width, 20), h: Math.max(br.height, 20) } : null,
+          };
+        })
+        .catch(() => null);
+      if (searchPt) break;
+      await new Promise((r) => setTimeout(r, intervalMs));
+    }
+    if (!searchPt) return { ok: false, status: 'unverified', reason: 'location_search_input_not_found' };
+
+    await sphClickAt(page, searchPt, '聚焦位置搜索框', step);
+    await page.keyboard?.press?.('Control+a').catch(() => {});
+    await page.keyboard?.press?.('Backspace').catch(() => {});
+    if (page.keyboard?.insertText) await page.keyboard.insertText(want);
+    else if (page.keyboard?.type) await page.keyboard.type(want);
+    if (searchPt.btnPt) await sphClickAt(page, searchPt.btnPt, '搜索位置', step);
+
+    const optDeadline = Date.now() + timeoutMs;
+    let opt = null;
+    while (Date.now() < optDeadline) {
+      opt = await page
+        .evaluate((q) => {
+          const root = document.querySelector('wujie-app')?.shadowRoot || document;
+          const items = [...root.querySelectorAll('.location-filter-wrap .common-option-list-wrap .location-item, .location-item')];
+          if (!items.length) return null;
+          const norm = (s) => String(s || '').replace(/\s+/g, '').trim();
+          const exact = items.find((i) => norm(i.querySelector('.name')?.textContent || i.textContent) === norm(q));
+          const partial = items.find((i) => norm(i.textContent).includes(norm(q)));
+          const hit = exact || partial;
+          if (!hit) return null;
+          hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+          const r = hit.getBoundingClientRect();
+          const name = String(hit.querySelector('.name')?.textContent || hit.textContent || '').trim();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 24), name };
+        }, want)
+        .catch(() => null);
+      if (opt) break;
+      await new Promise((r) => setTimeout(r, intervalMs));
+    }
+    if (!opt) return { ok: false, status: 'unverified', reason: 'location_candidate_not_found' };
+    await sphClickAt(page, opt, '选择视频号位置', step);
+    await new Promise((r) => setTimeout(r, 200));
+    const actual = await page
+      .evaluate(() => {
+        const root = document.querySelector('wujie-app')?.shadowRoot || document;
+        const el = root.querySelector('.post-position-wrap .position-display-wrap .location-name, .post-position-wrap .position-display-wrap, .position-display');
+        return String(el?.textContent || '').replace(/\s+/g, ' ').trim();
+      })
+      .catch(() => '');
+    const ok = Boolean(actual && (actual.includes(want) || actual.includes(opt.name)));
+    return { ok, status: ok ? 'applied' : 'unverified', actual, reason: ok ? '' : 'location_readback_mismatch' };
+  } finally {
+    await closeShipinhaoLocationOverlay(page, step).catch(() => {});
+  }
+}
+
+/** 视频号链接（Wave 4P-3 §1.5）：先关闭 location overlay，再选链接并回读 .choosen-link-wrap */
+export async function setShipinhaoLink(page, linkValue, { step = STEP, timeoutMs = 3000, intervalMs = 150 } = {}) {
+  const raw = String(linkValue || '').trim();
+  const label = SPH_LINK_MAP[raw];
+  if (!label) return { ok: false, status: 'failed', reason: `unknown_link_type:${raw}` };
+
+  // 先确保 location 浮层关闭（overlay 会拦截 link 点击！）
+  await closeShipinhaoLocationOverlay(page, step);
+
+  const trig = await page
+    .evaluate(() => {
+      const root = document.querySelector('wujie-app')?.shadowRoot || document;
+      const el = root.querySelector('.post-link-wrap .link-display-wrap, .link-display-wrap');
+      if (!el) return null;
+      el.scrollIntoView && el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 20) };
+    })
+    .catch(() => null);
+  if (!trig) return { ok: false, status: 'unverified', reason: 'link_trigger_not_found' };
+
+  await sphClickAt(page, trig, '展开视频号链接选项', step);
+  const optDeadline = Date.now() + timeoutMs;
+  let opt = null;
+  while (Date.now() < optDeadline) {
+    opt = await page
+      .evaluate((want) => {
+        const root = document.querySelector('wujie-app')?.shadowRoot || document;
+        const items = [...root.querySelectorAll('.link-list-options .link-option-item, .link-option-item')];
+        const hit = items.find((el) => String(el.textContent || '').replace(/\s+/g, '').includes(want));
+        if (!hit) return null;
+        hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+        const r = hit.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 24) };
+      }, label)
+      .catch(() => null);
+    if (opt) break;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  if (!opt) return { ok: false, status: 'unverified', reason: `link_option_not_found:${label}` };
+
+  await sphClickAt(page, opt, `选择视频号链接:${label}`, step);
+  const readDeadline = Date.now() + timeoutMs;
+  let actual = '';
+  while (Date.now() < readDeadline) {
+    actual = await page
+      .evaluate(() => {
+        const root = document.querySelector('wujie-app')?.shadowRoot || document;
+        const el = root.querySelector('.post-link-wrap .choosen-link-wrap, .choosen-link-wrap');
+        return String(el?.textContent || '').replace(/\s+/g, ' ').trim();
+      })
+      .catch(() => '');
+    if (actual.includes(label)) return { ok: true, status: 'applied', actual };
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return { ok: false, status: 'unverified', reason: 'link_readback_mismatch', actual };
+}
+
+/** 视频号活动（Wave 4P-3 §1.6）：找不到诚实报 activity_not_found 并点空白描述区关闭 */
+export async function setShipinhaoActivity(page, activity, { step = STEP, timeoutMs = 3000, intervalMs = 150 } = {}) {
+  const want = String(activity || '').trim();
+  if (!want) return { ok: true, status: 'already_matched', skipped: true };
+
+  const trig = await page
+    .evaluate(() => {
+      const root = document.querySelector('wujie-app')?.shadowRoot || document;
+      const el = root.querySelector('.post-activity-wrap .activity-display-wrap, .activity-display-wrap');
+      if (!el) return null;
+      el.scrollIntoView && el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 20) };
+    })
+    .catch(() => null);
+  if (!trig) return { ok: false, status: 'unverified', reason: 'activity_trigger_not_found' };
+
+  try {
+    await sphClickAt(page, trig, '展开视频号活动选择器', step);
+    const inpPt = await page
+      .evaluate(() => {
+        const root = document.querySelector('wujie-app')?.shadowRoot || document;
+        const inp = root.querySelector('.activity-filter-wrap input[placeholder="搜索活动"], input[placeholder="搜索活动"]');
+        if (!inp) return null;
+        const r = inp.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 20) };
+      })
+      .catch(() => null);
+    if (inpPt) {
+      await sphClickAt(page, inpPt, '聚焦活动搜索框', step);
+      await page.keyboard?.press?.('Control+a').catch(() => {});
+      await page.keyboard?.press?.('Backspace').catch(() => {});
+      if (page.keyboard?.insertText) await page.keyboard.insertText(want);
+      else if (page.keyboard?.type) await page.keyboard.type(want);
+    }
+
+    const optDeadline = Date.now() + timeoutMs;
+    let opt = null;
+    while (Date.now() < optDeadline) {
+      opt = await page
+        .evaluate((q) => {
+          const root = document.querySelector('wujie-app')?.shadowRoot || document;
+          const items = [...root.querySelectorAll('.activity-filter-wrap .common-option-list-wrap .option-item')];
+          const norm = (s) => String(s || '').replace(/\s+/g, '').trim();
+          const hit = items.find((el) => {
+            const t = norm(el.textContent);
+            if (!t) return false;
+            if (q !== '不参与活动' && t === '不参与活动') return false;
+            return t === norm(q) || t.includes(norm(q));
+          });
+          if (!hit) return null;
+          hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+          const r = hit.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 24), text: String(hit.textContent || '').trim() };
+        }, want)
+        .catch(() => null);
+      if (opt) break;
+      await new Promise((r) => setTimeout(r, intervalMs));
+    }
+    if (!opt) return { ok: false, status: 'unverified', reason: 'activity_not_found' };
+    await sphClickAt(page, opt, `选择视频号活动:${opt.text}`, step);
+    await new Promise((r) => setTimeout(r, 150));
+    const actual = await page
+      .evaluate(() => {
+        const root = document.querySelector('wujie-app')?.shadowRoot || document;
+        return String(root.querySelector('.post-activity-wrap .activity-display-wrap')?.textContent || '').trim();
+      })
+      .catch(() => '');
+    return { ok: true, status: 'applied', actual: actual || opt.text };
+  } finally {
+    await clickBlankDescArea(page, step).catch(() => {});
+  }
 }

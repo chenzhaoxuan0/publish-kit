@@ -1085,6 +1085,118 @@ export async function setCover(page, coverFile, { fieldsReport, srcOf, warnFn = 
 }
 
 /**
+ * Wave 5B — 头条视频合集（.video-form-item.form-item-collection「选择合集」）。
+ * 严格 skip-unset；未命中如实返回 collection_not_found 并干净关闭弹窗。
+ */
+export async function setToutiaoVideoCollection(page, collection, { fieldsReport, srcOf = (f) => f, warnFn = () => {}, logFn = () => {} } = {}) {
+  const want = String(collection || '').trim();
+  if (!want) {
+    if (fieldsReport) fieldsReport.skippedUnset('collection', 'unset');
+    return { ok: true, skipped: true };
+  }
+  const trig = await page
+    .evaluate(() => {
+      const row = document.querySelector('.video-form-item.form-item-collection');
+      if (!row) return null;
+      const btn = row.querySelector('button, .byte-select, [role="button"]') || row;
+      btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+      const r = btn.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (!trig) {
+    warnFn('未找到头条视频合集控件（.video-form-item.form-item-collection）');
+    if (fieldsReport) fieldsReport.unverified('collection', srcOf('collection'), want, 'collection_trigger_not_found');
+    return { ok: false, why: 'collection_trigger_not_found', wanted: want };
+  }
+  await clickVerified(page, {
+    locate: async () => trig,
+    want: {},
+    center: true,
+    settleMs: 250,
+    label: '打开头条视频合集选择器',
+    log: (_t, m) => logFn(STEP, m),
+  });
+  await sleep(250);
+  const opt = await page
+    .evaluate((name) => {
+      const scopes = [...document.querySelectorAll('.byte-modal-wrapper, .byte-select-popup, [role="listbox"], [role="dialog"]')].filter(
+        (el) => el.getBoundingClientRect().width > 50
+      );
+      const root = scopes[scopes.length - 1] || document;
+      const items = [...root.querySelectorAll('li, .byte-select-option, label, div, span')].filter((el) => {
+        const t = (el.textContent || '').trim();
+        const r = el.getBoundingClientRect();
+        return t === name && r.width > 14 && r.height > 12;
+      });
+      if (!items.length) return null;
+      items.sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+      const r = items[0].getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    }, want)
+    .catch(() => null);
+  if (!opt) {
+    const cancel = await page
+      .evaluate(() => {
+        const m = document.querySelector('.byte-modal-wrapper, [role="dialog"]');
+        if (!m) return null;
+        const b = [...m.querySelectorAll('button')].find((x) => (x.textContent || '').trim() === '取消' && x.getBoundingClientRect().width > 10);
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+    if (cancel) {
+      await clickVerified(page, {
+        locate: async () => cancel,
+        want: { texts: ['取消'] },
+        center: true,
+        settleMs: 120,
+        label: '取消关闭头条视频合集弹窗',
+        log: (_t, m) => logFn(STEP, m),
+      }).catch(() => {});
+    } else {
+      await page.keyboard?.press?.('Escape').catch(() => {});
+    }
+    warnFn(`合集列表中未找到「${want}」（已关闭弹窗，绝不猜）`);
+    if (fieldsReport) fieldsReport.unverified('collection', srcOf('collection'), want, 'collection_not_found');
+    return { ok: false, why: 'collection_not_found', wanted: want };
+  }
+  await clickVerified(page, {
+    locate: async () => opt,
+    want: {},
+    center: true,
+    settleMs: 180,
+    label: `选择头条视频合集:${want}`,
+    log: (_t, m) => logFn(STEP, m),
+  });
+  const okBtn = await page
+    .evaluate(() => {
+      const m = document.querySelector('.byte-modal-wrapper, [role="dialog"]');
+      if (!m) return null;
+      const b = [...m.querySelectorAll('button')].find((x) => /^(确定|确认)$/.test((x.textContent || '').trim()) && !x.disabled && x.getBoundingClientRect().width > 10);
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (okBtn) {
+    await clickVerified(page, {
+      locate: async () => okBtn,
+      want: {},
+      center: true,
+      settleMs: 200,
+      label: '确认头条视频合集',
+      log: (_t, m) => logFn(STEP, m),
+    });
+  }
+  logFn(STEP, `头条视频合集已选「${want}」✓`);
+  if (fieldsReport) fieldsReport.applied('collection', srcOf('collection'), want, want);
+  return { ok: true, actual: want };
+}
+
+/**
  * 封面入口（主流程用）：给了资产走 setCover；没给 → 维持平台默认抽帧交人工（skipped_unset 留痕，
  * 页面「* 封面」必填星标提醒人工发布前确认）。文件存在性已在物料准备处硬校验。
  */
@@ -1124,6 +1236,7 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
     if (args.visibility === undefined && job.fields?.visibility !== undefined) args.visibility = job.fields.visibility;
     if (args.tags === undefined && job.fields?.tags !== undefined) args.tags = job.fields.tags;
     if (args.scheduleAt === undefined && job.fields?.schedule_at !== undefined) args.scheduleAt = job.fields.schedule_at;
+    if (args.collection === undefined && job.fields?.collection !== undefined) args.collection = job.fields.collection;
     if (args.cover === undefined && job.fields?.cover) {
       const cf = String(job.fields.cover);
       args.cover = path.isAbsolute(cf) ? cf : path.join(path.dirname(path.dirname(job.job_file)), cf);
@@ -1177,6 +1290,7 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
   const visibility = args.visibility !== undefined ? args.visibility : job?.fields?.visibility;
   const tagsWanted = args.tags !== undefined ? args.tags : job?.fields?.tags;
   const scheduleWanted = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
+  const collectionWanted = args.collection !== undefined ? args.collection : job?.fields?.collection;
   // 封面（R14-B 起 optional）：args.cover（publish-all 把投递单 covers[0] 落到这）/ bundle fields.cover 均可
   const coverFile = args.cover ? abs(String(args.cover)) : '';
   if (coverFile && !fs.existsSync(coverFile)) {
@@ -1319,7 +1433,17 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
     log(STEP, '「生成图文」保持未勾（只读红线项，未触碰）✓');
   }
 
-  // ── 11. 业务字段 → 不猜（红线#3），只告警 ──────────────────────────
+  // ── 11. 合集（Wave 5B 显式传值才动）+ 扩展链接只读告警 ──────────────
+  if (collectionWanted !== undefined && String(collectionWanted).trim() !== '') {
+    await setToutiaoVideoCollection(page, collectionWanted, {
+      fieldsReport,
+      srcOf,
+      warnFn: (m) => warn(STEP, m),
+      logFn: (_step, msg) => log(STEP, msg),
+    });
+  } else {
+    fieldsReport.skippedUnset('collection', 'unset');
+  }
   const biz = await page
     .evaluate(() => {
       const visible = (el) => el && el.offsetParent !== null;
@@ -1328,15 +1452,10 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
           (el) => el.childElementCount === 0 && (el.textContent || '').trim() === t && visible(el)
         );
       return {
-        collection: leaf('选择合集'),
         expandLink: leaf('扩展链接'),
       };
     })
-    .catch(() => ({ collection: false, expandLink: false }));
-  if (biz.collection) {
-    warn(STEP, '检测到「选择合集」入口 → 不替你选（合集归属是业务判断），请人工选择');
-    fieldsReport.skippedUnset('collection', 'unset');
-  }
+    .catch(() => ({ expandLink: false }));
   if (biz.expandLink) {
     warn(STEP, '检测到「扩展链接」入口 → 不碰（低价值 + 未探），保持平台默认');
     fieldsReport.skippedUnset('expand_link', 'unset');
@@ -1380,7 +1499,7 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
     job,
     fieldsReport,
     risks,
-    expectedFields: ['title', 'body_file', 'video', 'declarations', 'visibility', 'cover', 'tags', 'schedule_at'],
+    expectedFields: ['title', 'body_file', 'video', 'declarations', 'visibility', 'cover', 'tags', 'schedule_at', 'collection'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {

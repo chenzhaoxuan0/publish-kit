@@ -21,6 +21,7 @@
   "script": "platforms/wechat-article.mjs",
   "fallback_script": "platforms/wechat-article-browser.mjs",
   "url": "https://mp.weixin.qq.com",
+  "last_live_round": "Wave 5L-3 (r20-06 21/21 PASS, 37.0s; --group r20b 2/2 LOCKED; Wave 5L 10/10 FULL GREEN; R17-R21 22/22)",
   "measured": 40,
   "limits": {
     "title_max": 64,
@@ -110,8 +111,10 @@
       "readback": true
     },
     "only_fans_comment": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Wave 5A-2: wired per-draft to official WeChat Draft API (only_fans_can_comment: 1|0, default 0). Browser account-level 留言 modal is strictly guarded (never clicks 确定). Strict skip-unset."
     },
     "original": {
       "status": "optional",
@@ -119,8 +122,16 @@
       "readback": true
     },
     "recommend_enabled": {
-      "status": "unsupported",
-      "reason": "平台推荐默认已开启（R10 实测）；驱动只读观察默认态，不写值 —— 写值会改推荐分发，待 owner 裁定"
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): browser path reads input.js_not_recommend.checked and matches reversed IDs by value+label (#not_recomment_1/value=0=开启, #not_recomment_0/value=1=不开启). Strict skip-unset."
+    },
+    "topics": {
+      "status": "optional",
+      "type": "string[]",
+      "readback": true,
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): inserts #<topic> in body ProseMirror editor (tallest div.ProseMirror) and reads back a.wx_topic_link. Strict skip-unset."
     },
     "reward_enabled": {
       "status": "unsupported",
@@ -279,13 +290,14 @@
     {
       "id": "recommend_enabled",
       "label": "平台推荐（默认已开启）",
-      "type": "radio #not_recomment_1/0",
+      "type": "input.js_not_recommend + #not_recomment_1/0 (反转 ID)",
       "location": "更多设置面板",
       "field": "fields.recommend_enabled",
-      "status": "partial",
-      "skip_unset": "✅ 未展开不点开",
-      "verified_round": "R11",
-      "notes": "R11 仅只读观察，写值待 W-REC 决策"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R20-06",
+      "notes": "Wave 5L-3 live 验收通过：r20-06 PASS 21/21（按 value+文案双重匹配避开反转 ID 陷阱，value=0=开启, value=1=不开启）"
     },
     {
       "id": "reward_enabled",
@@ -300,58 +312,60 @@
     },
     {
       "id": "only_fans_comment",
-      "label": "留言 3 档（仅关注/关注7天+）",
-      "type": "radio (only_fans_can_comment)",
-      "location": "留言弹层",
+      "label": "仅关注可留言（Draft API 单草稿）",
+      "type": "API only_fans_can_comment (0|1)",
+      "location": "Draft API / 留言弹层守卫",
       "field": "fields.only_fans_comment",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R9",
-      "notes": "策略仅做「所有人」，其余两档未开放"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-2: 走官方 Draft API 单草稿参数 only_fans_can_comment；浏览器账号级留言弹窗严守红线（绝不点「确定」）"
     },
     {
       "id": "hot_highlight",
       "label": "展示热门划线",
-      "type": "checkbox #js_open_underline",
-      "location": "更多设置面板",
+      "type": "checkbox input.js_open_underline (#js_open_underline_area)",
+      "location": "更多设置面板（当前账号 display:none）",
       "field": "fields.hot_highlight",
       "status": "unsupported",
       "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R10 探明，未实现"
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 4P-3 实测：DOM 为 input.js_open_underline，#js_open_underline 不存在；#js_open_underline_area 为 display:none（账号门控隐藏，不可达）"
     },
     {
       "id": "love_icon",
       "label": "「推荐」图标样式（常规/严肃）",
-      "type": "radio #love_icon_0/1",
-      "location": "更多设置面板",
+      "type": "radio input.js_love_icon (#js_love_icon_area)",
+      "location": "更多设置面板（当前账号 display:none）",
       "field": "",
       "status": "unsupported",
       "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R10 探明，未实现"
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 4P-3 实测：#js_love_icon_area 为 display:none（账号门控隐藏，不可达）"
     },
     {
       "id": "topics_w13",
       "label": "# 话题标签",
-      "type": "编辑器 # picker",
-      "location": "编辑器/设置区",
-      "field": "",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R1",
-      "notes": "R1 登记，受 mp 登录失效未探"
+      "type": "正文 ProseMirror + a.wx_topic_link",
+      "location": "编辑器主区",
+      "field": "fields.topics",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "R20-06",
+      "notes": "Wave 5L-3 live 验收通过：r20-06 PASS 21/21（区分正文与标题 ProseMirror，插入 #<topic> 并回读 a.wx_topic_link）"
     },
     {
       "id": "schedule_at",
       "label": "定时发表",
-      "type": "button + 时间选择",
-      "location": "底部发表旁",
+      "type": "button + 时间选择（位于 #js_send 发表流程内）",
+      "location": "发表流程内（红线后）",
       "field": "",
       "status": "unsupported",
       "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "仅识别不点"
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 4P-3 实测：位于 #js_send 发表流程内（红线禁止点击发表），保持未探测/不支持"
     },
     {
       "id": "forward_shipinhao",

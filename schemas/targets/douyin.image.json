@@ -6,6 +6,7 @@
   "content_type": "image-text",
   "legacy_slot": "douyin",
   "label": "抖音",
+  "last_live_round": "Wave 5L-2 (r20-02 22/22 PASS, 30.3s; --group r20a 4/4 LOCKED, schedule_at + cover + skipped_unset verified)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -93,12 +94,22 @@
       "note": "发布设置·同时发布 radio：false=不同时发布（页面默认）。true 需选目标，驱动只支持 false 的默认态回读，给 true 如实 unverified。"
     },
     "schedule_at": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: picture retired, no active image schedule user"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): readonly_verify runs cancel-only verifyDouyinSchedule (restores 立即发布); real future timestamps stay blocked per WP0 safety. Strict skip-unset."
     },
     "cover": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "confirm",
+        "cancel",
+        "readonly_verify"
+      ],
+      "readback": true,
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): standalone route /creator-micro/content/publish/poster/ via .mycard-info-text-span-Z8KqXI + .cover-cutter-PjZ5Ul; confirms button.submit-eXWVUP or cancels button.normal-XC0CLh and verifies return with grid>=1. Strict skip-unset."
     },
     "visibility": {
       "status": "optional",
@@ -280,25 +291,27 @@
     },
     {
       "id": "cover",
-      "label": "封面设置（编辑图文封面）",
-      "type": "button + 封面选择弹窗",
+      "label": "封面设置（编辑图文封面 · 独立路由）",
+      "type": ".mycard-info-text-span-Z8KqXI + /publish/poster/ + .cover-cutter-PjZ5Ul",
       "location": "表单区",
       "field": "fields.cover",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R10 探明入口；驱动未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-1 offline implemented: confirm/cancel/readonly_verify 均回检 /post/image 且 grid>=1；待 r20-02 live 验收"
     },
     {
       "id": "schedule_at",
-      "label": "发布时间（定时发布）",
-      "type": "radio + 时间选择",
+      "label": "发布时间（定时发布，cancel-only 校验）",
+      "type": "label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker",
       "location": "发布设置区",
       "field": "fields.schedule_at",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "WP0 封口禁直点；未做只读/写值"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-1 offline implemented: readonly_verify 走共享 verifyDouyinSchedule 恢复立即发布；真实未来时间戳仍按 WP0 阻断；待 r20-02 live 验收"
     },
     {
       "id": "official_activity",

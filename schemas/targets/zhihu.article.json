@@ -6,7 +6,7 @@
   "content_type": "longform",
   "legacy_slot": "zhihu-article",
   "label": "知乎专栏文章",
-  "last_live_round": "Wave 4L-5 (r19-01 21/24: content_declaration & schedule_at live-verified; reward_setting and content_source/self_shot pending Wave 4P-2 probe & Wave 4C-5 fix)",
+  "last_live_round": "Wave 5L-1 (r19-01 24/24 PASS, 23.0s; --group r19 4/4 PASS locked, R19-D1 cascading province/city live-verified)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -90,7 +90,7 @@
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 4C offline implemented (R18-probed): 送礼物设置, read-first default off; strict skip-unset, pending Wave 4P-2 probe & Wave 4C-5 fix (r19-01 21/24)."
+      "note": "Wave 4L-6 live-verified (r19-01 22/24 PASS): 送礼物设置, read-first default off; want=true confirms .RewardForm-rewardModal via button.RewardForm-rewardSubmit, want=false flips directly; strict skip-unset."
     },
     "content_source": {
       "status": "optional",
@@ -102,13 +102,31 @@
         "print"
       ],
       "readback": true,
-      "note": "Wave 4C offline implemented (R18-probed): 官方网站 / 新闻报道 / 电视媒体 / 纸质媒体; strict skip-unset, pending Wave 4P-2 probe & Wave 4C-5 fix (r19-01 21/24: structured form)."
+      "note": "Wave 4C-5 offline fixed (Wave 4P-2 probed): 官方网站 / 新闻报道 / 电视媒体 / 纸质媒体 via portal listbox; pre-confirm guard checks zero remaining '*' required fields; strict skip-unset; ready for r19-01 live re-verification."
     },
     "self_shot": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 4C offline implemented (R18-probed): optional 自行拍摄 inside 添加内容来源 modal; requires content_source."
+      "note": "Wave 4C-5 offline fixed (Wave 4P-2 probed): optional 自行拍摄 inside 添加内容来源 modal; requires content_source. When true, requires self_shot_date, self_shot_province, and self_shot_city (never fabricated; missing meta aborts cleanly via 取消添加)."
+    },
+    "self_shot_date": {
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "Optional shooting date for self_shot=true ('today' or 'YYYY-MM-DD'); selected via Calendar portal td.Calendar-day inside 添加内容来源 modal. Strictly skip-unset."
+    },
+    "self_shot_province": {
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "Optional province for self_shot=true (e.g. '北京', '广东'/'广东省'); selected via portal combobox inside 添加内容来源 modal before city. Strictly skip-unset."
+    },
+    "self_shot_city": {
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "Optional city for self_shot=true (e.g. '北京', '广州'/'广州市'); selected strictly after self_shot_province via portal combobox inside 添加内容来源 modal. Strictly skip-unset."
     },
     "question_submit": {
       "status": "optional",
@@ -213,26 +231,26 @@
     {
       "id": "reward_setting",
       "label": "送礼物设置",
-      "type": "input#PublishPanel-RewardSetting-0 / -1",
+      "type": "input#PublishPanel-RewardSetting-0 / -1 + .RewardForm-rewardModal",
       "location": "发布设置面板（带内容稿态）",
       "field": "fields.reward_setting",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "R18",
-      "notes": "Wave 4C offline implemented, pending Wave 4P-2 probe & Wave 4C-5 fix (r19-01 21/24); 先读默认关再按需写"
+      "verified_round": "Wave 4L-6",
+      "notes": "Wave 4L-6 live-verified (r19-01 22/24 PASS): 先读默认关；开启确认 .RewardForm-rewardModal 的 button.RewardForm-rewardSubmit，关闭直翻"
     },
     {
       "id": "content_source",
       "label": "内容来源（含自行拍摄）",
-      "type": "select + div.Modal 添加内容来源",
+      "type": "select + div.Modal 添加内容来源（portal combobox + Calendar）",
       "location": "发布设置面板（带内容稿态）",
-      "field": "fields.content_source / fields.self_shot",
+      "field": "fields.content_source / fields.self_shot / fields.self_shot_date / fields.self_shot_province / fields.self_shot_city",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
       "verified_round": "R18",
-      "notes": "Wave 4C offline implemented, pending Wave 4P-2 probe & Wave 4C-5 fix (r19-01 21/24: structured form); official/news/tv/print + optional self_shot"
+      "notes": "Wave 4C-5 offline fixed (Wave 4P-2 probed): official/news/tv/print + optional self_shot；self_shot=true 依次填 选择拍摄时间*/省份*/城市*（缺项不造假、取消添加退出）且确认前校零 '*'；待 r19-01 live 复核"
     },
     {
       "id": "question_submit",

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// bin/publish-kit.mjs — Standalone publish-kit v2.0.0 ESM CLI
+// bin/publish-kit.mjs — Standalone publish-kit v2.2.0 ESM CLI
 //
 // Commands:
+//   init     --targets <csv> [--out <file>] [--json]
 //   validate <publish.json|dir> [--targets a,b] [--stateless] [--json]
 //   submit   <publish.json|dir> [--targets a,b] [--mode review|draft|auto] [--dry-run] [--check-only] [--no-stateless] [--json]
 //   schema   list [--json]
@@ -9,7 +10,7 @@
 //   matrix   [--check] [--json]
 //   scaffold-target <platform>.<format> [--slot <s>] [--url <u>] [--out-dir <d>] [--dry-run] [--force] [--json]
 //   doctor   [--json]
-//   install-skill [--target agents|claude|codex|all] [--dir <path>] [--dry-run] [--json]
+//   install-skill [--agent claude|codex|cursor|agents|all] [--target <name>] [--dir <path>] [--dry-run] [--json]
 //   --version | -v [--json]
 //   --help    | -h
 //
@@ -24,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { validateBundle } from '../core/lib/bundle-validator.mjs';
 import { submitBundle } from '../core/lib/publish-engine.mjs';
 import { listTargets, getTargetSpec } from '../core/lib/schema-loader.mjs';
+import { writeMinimalV2PublishJson } from '../core/lib/init-publish.mjs';
 import { defaultUserDataDir, paths as cfgPaths } from '../lib/config.mjs';
 import { runInstallSkill } from './install-skill.mjs';
 
@@ -31,15 +33,16 @@ const BIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(BIN_DIR, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
 
-const HELP = `publish-kit v${PKG.version} — Single-file publish.json v2 multi-platform form-filler (stops before Publish)
+const HELP = `publish-kit v${PKG.version} — Single-file publish.json v2 multi-platform form-filler & API publisher (stops before Publish)
 
 Usage:
   publish-kit <command> [options]
 
 Commands:
+  init --targets <csv> Generate minimal valid v2 publish.json (--out <file>)
   validate <path>      Validate publish.json v2 (or directory containing publish.json)
   submit <path>        Submit publish.json (--stateless default ON; stops before Publish)
-  schema list          List all 20 SSOT target schemas (17 auto + 3 manual)
+  schema list          List all 22 SSOT target schemas (19 auto + 3 manual)
   schema show <id>     Print full JSON schema for a target id
   matrix [--check]     Generate or drift-check docs/capability-matrix.md
   scaffold-target <id> Generate target scaffold (schema + driver + test)
@@ -49,6 +52,17 @@ Commands:
 Global options:
   --json               Print structured JSON output
   -v, --version        Show version
+  -h, --help           Show this help`;
+
+const INIT_HELP = `publish-kit init — Generate minimal valid v2 single-file publish.json
+
+Usage:
+  publish-kit init --targets <csv> [--out <file>] [--json]
+
+Options:
+  --targets <csv>      Comma-separated target IDs (e.g. toutiao.post,youtube.video,x.post)
+  --out <file>         Output file path (default: publish.json)
+  --json               Print structured JSON output
   -h, --help           Show this help`;
 
 function parseFlags(argv) {
@@ -62,7 +76,7 @@ function parseFlags(argv) {
       flags.version = true;
     } else if (a === '--json' || a === '--dry-run' || a === '--check-only' || a === '--check' || a === '--stateless' || a === '--no-stateless') {
       flags[a.slice(2)] = true;
-    } else if (a === '--targets' || a === '--mode') {
+    } else if (a === '--targets' || a === '--mode' || a === '--out') {
       const v = argv[++i];
       if (!v || v.startsWith('--')) return { error: `Missing value for ${a}` };
       flags[a.slice(2)] = v;
@@ -97,6 +111,35 @@ async function main() {
 
   if (cmd === 'install-skill') {
     process.exit(runInstallSkill(rest));
+  }
+
+  if (cmd === 'init') {
+    const { flags, error } = parseFlags(rest);
+    if (error) {
+      out(rest.includes('--json'), { ok: false, exitCode: 2, error }, `ERROR: ${error}`);
+      process.exit(2);
+    }
+    if (flags.help) {
+      out(Boolean(flags.json), { ok: true, help: INIT_HELP }, INIT_HELP);
+      process.exit(0);
+    }
+    if (!flags.targets) {
+      const msg = 'Missing required --targets <csv>';
+      out(Boolean(flags.json), { ok: false, exitCode: 2, error: msg }, `ERROR: ${msg}\n\n${INIT_HELP}`);
+      process.exit(2);
+    }
+    try {
+      const res = writeMinimalV2PublishJson({ targets: flags.targets, outPath: flags.out || 'publish.json' });
+      out(
+        Boolean(flags.json),
+        { ok: true, exitCode: 0, outPath: res.outPath, targets: res.targets },
+        `INIT_OK (${res.outPath}: ${res.targets.join(', ')})`
+      );
+      process.exit(0);
+    } catch (e) {
+      out(Boolean(flags.json), { ok: false, exitCode: 2, error: e.message }, `ERROR: ${e.message}`);
+      process.exit(2);
+    }
   }
 
   if (cmd === 'scaffold-target') {

@@ -39,6 +39,9 @@ jobs:
       - name: Check SSOT capability matrix drift
         run: npm run check:matrix
 
+      - name: Check README capability overview drift
+        run: npm run check:readme
+
       - name: Check desensitization & secrets
         run: npm run check:secrets
 

@@ -1,0 +1,341 @@
+{
+  "target": "youtube.video",
+  "platform": "youtube",
+  "format": "video",
+  "line": "video",
+  "content_type": "video",
+  "legacy_slot": "youtube-video",
+  "label": "YouTube",
+  "automation": "auto",
+  "enabled": true,
+  "transports": [
+    "api"
+  ],
+  "default_transport": "api",
+  "endpoints": [
+    "draft",
+    "auto_publish"
+  ],
+  "script": "platforms/youtube-video.mjs",
+  "url": "https://studio.youtube.com",
+  "measured": 12,
+  "limits": {
+    "title_max": 100,
+    "body_max": 5000,
+    "forbid_url": false,
+    "forbid_contact": false
+  },
+  "assets": {
+    "video": {
+      "status": "required",
+      "type": "string",
+      "formats": [
+        "mp4",
+        "mov",
+        "mkv",
+        "webm"
+      ]
+    },
+    "cover": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "jpg",
+        "jpeg",
+        "png"
+      ],
+      "aspect": "16:9",
+      "note": "thumbnails.set: <=2MB, recommended 1280x720 (16:9)."
+    },
+    "subtitles": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "srt",
+        "vtt",
+        "sbv"
+      ],
+      "note": "captions.insert: uploaded with subtitles_language and subtitles_name when provided."
+    }
+  },
+  "fields": {
+    "title": {
+      "status": "required",
+      "type": "string",
+      "max_len": 100,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body_file": {
+      "status": "optional",
+      "type": "path",
+      "max_len": 5000,
+      "unit": "code_points",
+      "readback": true
+    },
+    "body": {
+      "status": "optional",
+      "type": "string",
+      "max_len": 5000,
+      "unit": "code_points",
+      "readback": true
+    },
+    "tags": {
+      "status": "optional",
+      "type": "string[]",
+      "readback": true
+    },
+    "category_id": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    },
+    "privacy_status": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "private",
+        "unlisted",
+        "public"
+      ],
+      "readback": true,
+      "note": "In --mode review (default), driver forces status.privacyStatus='private' regardless of requested value."
+    },
+    "publish_at": {
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "ISO-8601 timestamp; YouTube API requires privacyStatus='private' for scheduled publishing."
+    },
+    "made_for_kids": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Maps to status.selfDeclaredMadeForKids."
+    },
+    "ai_generated": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Maps to status.containsSyntheticMedia."
+    },
+    "default_language": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    },
+    "default_audio_language": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    },
+    "license": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "youtube",
+        "creativeCommon"
+      ],
+      "readback": true
+    },
+    "embeddable": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "public_stats_viewable": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "notify_subscribers": {
+      "status": "optional",
+      "type": "boolean",
+      "readback": true
+    },
+    "playlist_id": {
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "Triggers playlistItems.insert when provided."
+    },
+    "subtitles_language": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    },
+    "subtitles_name": {
+      "status": "optional",
+      "type": "string",
+      "readback": true
+    }
+  },
+  "page_controls": [
+    {
+      "id": "video_upload",
+      "label": "Resumable Video Upload",
+      "type": "API POST/PUT videos?uploadType=resumable",
+      "location": "YouTube Data API v3",
+      "field": "assets.video",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "Wave 6A",
+      "notes": "官方 Data API v3 分片续传；mock-HTTP 全链路单测通过"
+    },
+    {
+      "id": "title",
+      "label": "Title (<=100)",
+      "type": "API snippet.title",
+      "location": "YouTube Data API v3",
+      "field": "fields.title",
+      "status": "supported",
+      "skip_unset": "—（必填）",
+      "verified_round": "Wave 6A",
+      "notes": "官方 API 直写并回读"
+    },
+    {
+      "id": "description",
+      "label": "Description (<=5000)",
+      "type": "API snippet.description",
+      "location": "YouTube Data API v3",
+      "field": "fields.body_file / fields.body",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "支持 inline body 或 body_file"
+    },
+    {
+      "id": "tags",
+      "label": "Tags",
+      "type": "API snippet.tags",
+      "location": "YouTube Data API v3",
+      "field": "fields.tags",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "未提供时不写 snippet.tags"
+    },
+    {
+      "id": "category_id",
+      "label": "Category ID",
+      "type": "API snippet.categoryId",
+      "location": "YouTube Data API v3",
+      "field": "fields.category_id",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "业务字段，未指定时不猜"
+    },
+    {
+      "id": "privacy_status",
+      "label": "Privacy Status (review forces private)",
+      "type": "API status.privacyStatus",
+      "location": "YouTube Data API v3",
+      "field": "fields.privacy_status",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "review 默认强制 private（绝不公开）；auto 模式才透传 public/unlisted"
+    },
+    {
+      "id": "publish_at",
+      "label": "Scheduled Publish (ISO-8601)",
+      "type": "API status.publishAt",
+      "location": "YouTube Data API v3",
+      "field": "fields.publish_at",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "设定 publishAt 时自动要求 privacyStatus=private"
+    },
+    {
+      "id": "made_for_kids",
+      "label": "Made for Kids",
+      "type": "API status.selfDeclaredMadeForKids",
+      "location": "YouTube Data API v3",
+      "field": "fields.made_for_kids",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "严格布尔透传"
+    },
+    {
+      "id": "ai_generated",
+      "label": "Altered / Synthetic Content",
+      "type": "API status.containsSyntheticMedia",
+      "location": "YouTube Data API v3",
+      "field": "fields.ai_generated",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "严格布尔透传 containsSyntheticMedia"
+    },
+    {
+      "id": "languages",
+      "label": "Default & Audio Language",
+      "type": "API snippet.defaultLanguage / defaultAudioLanguage",
+      "location": "YouTube Data API v3",
+      "field": "fields.default_language / fields.default_audio_language",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "BCP-47 语言码直传"
+    },
+    {
+      "id": "license_and_flags",
+      "label": "License / Embeddable / Stats / Notify",
+      "type": "API status.license / embeddable / publicStatsViewable / notifySubscribers",
+      "location": "YouTube Data API v3",
+      "field": "fields.license / fields.embeddable / fields.public_stats_viewable / fields.notify_subscribers",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "4 项官方开关全覆盖"
+    },
+    {
+      "id": "thumbnail",
+      "label": "Custom Thumbnail (<=2MB 16:9)",
+      "type": "API thumbnails.set",
+      "location": "YouTube Data API v3",
+      "field": "assets.cover",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "传完视频后调用 thumbnails.set"
+    },
+    {
+      "id": "subtitles",
+      "label": "Captions / Subtitles (.srt/.vtt/.sbv)",
+      "type": "API captions.insert",
+      "location": "YouTube Data API v3",
+      "field": "assets.subtitles",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "传完视频后按 subtitles_language / subtitles_name 调用 captions.insert"
+    },
+    {
+      "id": "playlist",
+      "label": "Add to Playlist",
+      "type": "API playlistItems.insert",
+      "location": "YouTube Data API v3",
+      "field": "fields.playlist_id",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 6A",
+      "notes": "指定 playlist_id 时加入播放列表（不猜业务列表）"
+    }
+  ]
+}

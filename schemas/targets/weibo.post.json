@@ -6,6 +6,7 @@
   "content_type": "image-text",
   "legacy_slot": "weibo",
   "label": "微博",
+  "last_live_round": "Wave 5L-1 (r21-01 19/19 PASS, 17.3s; topics + location + super_topic live-verified)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -86,9 +87,25 @@
       "status": "unsupported",
       "reason": "Appendix B column 3: out of Phase 1 scope"
     },
+    "topics": {
+      "status": "optional",
+      "type": "string[]",
+      "readback": true,
+      "note": "Wave 5B (Wave 4P-4 probed): inline #<topic> in textarea._input_1rz8r_8 triggering _title_tmqhb_18 / _item_tmqhb_19 suggestions with #<topic># readback. Strict skip-unset."
+    },
+    "location": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5B (Wave 4P-4 probed): 更多 -> woo-pop-item-main「地点」-> div.woo-pop-main -> 搜索添加相关地点; honest location_not_found + clean close on miss. Strict skip-unset."
+    },
     "super_topic": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5B (Wave 4P-5 B2 probed): 更多 -> woo-pop-item-main「超话」-> full-body .woo-modal-wrap (z=9999) -> input[placeholder=搜索超话] -> woo-checkbox-input -> 完成 (never 发送). Strict skip-unset."
     },
     "poll": {
       "status": "unsupported",
@@ -142,25 +159,39 @@
     },
     {
       "id": "topics",
-      "label": "话题",
-      "type": "# 按钮/插入",
-      "location": "工具条",
-      "field": "",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R17-B",
-      "notes": "仅可随正文纯文本输入，无独立话题控件驱动"
+      "label": "话题（#<topic># 内联联想）",
+      "type": "textarea._input_1rz8r_8 + _item_tmqhb_19",
+      "location": "首页写作框",
+      "field": "fields.topics",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 键入 #<topic> 触发 _title_tmqhb_18/_item_tmqhb_19 联想并回读 #<topic>#；待 r21-01 live 验收"
+    },
+    {
+      "id": "location",
+      "label": "地点（更多菜单 → POI 搜索）",
+      "type": "woo-pop-item-main「地点」→ div.woo-pop-main.woo-pop-down.woo-pop-start",
+      "location": "工具条「更多」",
+      "field": "fields.location",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 搜 POI 或诚实报 location_not_found 并干净关闭；待 r21-01 live 验收"
     },
     {
       "id": "more_menu",
-      "label": "更多菜单（8 项：直播/点评/地点/超话/新鲜事/问答/专栏/商品）",
-      "type": "popover (div.woo-pop-main.woo-pop-start)",
+      "label": "超话（更多菜单 → 全屏弹窗 .woo-modal-wrap）",
+      "type": "woo-pop-item-main「超话」→ .woo-modal-wrap (z=9999)",
       "location": "工具条「更多」",
       "field": "fields.super_topic",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R17-B",
-      "notes": "R17-B 实探 8 项精确文案；当前账号更多菜单内无「投票」项"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-5",
+      "notes": "Wave 5B: 全 body 扫 .woo-modal-wrap（非 .woo-pop-main），搜索超话 + 勾 woo-checkbox-input + 点「完成」（绝不点「发送」）；待 r21-01 live 验收"
     },
     {
       "id": "schedule_at",

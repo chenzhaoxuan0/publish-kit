@@ -6,6 +6,7 @@
   "content_type": "video",
   "legacy_slot": "shipinhao",
   "label": "视频号",
+  "last_live_round": "Wave 5L-2 (r20-05 23/23 PASS, 49.2s; schedule_at + tags + link + hide_location live-verified)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -85,6 +86,19 @@
       "type": "boolean",
       "readback": true
     },
+    "location": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): .post-position-wrap real POI/city search (ignored when hide_location=true); closes cleanly via blank .post-desc-box click. Strict skip-unset."
+    },
+    "tags": {
+      "status": "optional",
+      "type": "string[]",
+      "readback": true,
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): #话题 in .post-desc-box > div.input-editor with span.hl.topic[data-type=topic] chip readback. Strict skip-unset."
+    },
     "original": {
       "status": "optional",
       "type": "boolean",
@@ -100,15 +114,21 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "页面「链接（选择链接）」新字段（R10 发现，覆盖矩阵与 R9 均无）。R11 安全为先：驱动只打开选择器只读回读（占位/选项样本），**不写值**；显式给值如实记 unverified（写值待 owner 裁定）。取代原 extended_link 占位。"
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): closes location overlay first, opens .link-display-wrap, selects 公众号文章 / 红包封面 / 表情 (or wechat_article / red_envelope / sticker), reads back .choosen-link-wrap. Strict skip-unset."
     },
     "activity": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): .post-activity-wrap search & select; reports honest activity_not_found and closes via blank .post-desc-box when absent. Strict skip-unset."
     },
     "schedule_at": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): cancel-only verifyShipinhaoSchedule inside wujie-app.shadowRoot (label value=1 -> picker panel -> restore value=0 不定时, Escape unsupported). Strict skip-unset."
     }
   },
   "page_controls": [
@@ -191,58 +211,63 @@
     },
     {
       "id": "hide_location",
-      "label": "位置（不显示位置 vs 真实位置）",
-      "type": "location picker",
+      "label": "位置（不显示位置 / 真实位置搜索）",
+      "type": ".post-position-wrap + input[placeholder=\"搜索附近位置\"]",
       "location": "设置区",
-      "field": "fields.hide_location",
-      "status": "partial",
-      "skip_unset": "✅ 零触碰",
-      "verified_round": "R11",
-      "notes": "仅支持 hide_location=true 去默认位置；真实位置选点未支持"
+      "field": "fields.hide_location / fields.location",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-2: 保留 hide_location=true 并新增显式 fields.location 搜索回读（关闭点空白描述区，禁二次点触发器）；待 r20-05 live 验收"
     },
     {
       "id": "link",
       "label": "链接（选择链接）",
-      "type": "span.link-placeholder",
+      "type": ".post-link-wrap + .link-list-options",
       "location": "设置区",
       "field": "fields.link",
-      "status": "unsupported",
-      "skip_unset": "✅ 未填不探测",
-      "verified_round": "R11",
-      "notes": "R11 仅做只读采样探测，写值待 W-REC"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-2: 先关位置浮层再选 公众号文章/红包封面/表情，回读 .choosen-link-wrap；待 r20-05 live 验收"
     },
     {
       "id": "activity",
       "label": "活动（参与平台活动）",
-      "type": "search input",
+      "type": ".post-activity-wrap + input[placeholder=\"搜索活动\"]",
       "location": "设置区",
       "field": "fields.activity",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R12",
-      "notes": "R10/R12 探明；未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-2: 显式搜索匹配，未命中诚实报 activity_not_found 并点空白描述区关闭"
     },
     {
       "id": "schedule_at",
-      "label": "定时发表（不定时/定时）",
-      "type": "radio（与「保存草稿」互斥）",
+      "label": "定时发表（不定时/定时，cancel-only 校验）",
+      "type": ".post-time-wrap label.weui-desktop-form__check-label",
       "location": "设置区",
       "field": "fields.schedule_at",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R12",
-      "notes": "R10/R12 探明；未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-2: verifyShipinhaoSchedule 只读校验并切回「不定时」（Escape 无效）；待 r20-05 live 验收"
     },
     {
       "id": "topics_mentions",
       "label": "#话题 / @视频号",
-      "type": "button + chip",
+      "type": ".post-desc-box div.input-editor + span.hl.topic",
       "location": "描述区下方",
-      "field": "",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R12",
-      "notes": "R10/R12 探明；未实现"
+      "field": "fields.tags",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-2: 插入 #<tag> 并回读 span.hl.topic[data-type=topic] chip；待 r20-05 live 验收"
     },
     {
       "id": "reprint_auth",
@@ -252,8 +277,8 @@
       "field": "",
       "status": "unsupported",
       "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R1/R10 探明；未实现"
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 4P-3 实测：未上传态表单无转载授权控件（仅 CSS 残留 .auth-settings-dialog-content）；视频标注「内容为转载」非同一功能"
     },
     {
       "id": "commerce_ext",

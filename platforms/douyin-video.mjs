@@ -115,6 +115,7 @@ import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/dri
 import { risk } from '../lib/slot-report.mjs';
 import { clickVerified } from '../lib/click.mjs';
 import { setDouyinLocationSelect, setDouyinVisibilityRadio } from '../lib/form-controls.mjs';
+import { verifyDouyinSchedule } from '../lib/form-controls.mjs';
 import { selectTopics } from '../lib/douyin-topics.mjs';
 import { selectAlbum, assertAlbum } from '../lib/douyin-album.mjs';
 
@@ -161,6 +162,8 @@ runDriver(async () => {
     if (args.location === undefined && job.fields?.location !== undefined) args.location = job.fields.location;
     // R16-A：谁可以看（public/friends/self，探针 douyin-media-probe §1）
     if (args.visibility === undefined && job.fields?.visibility !== undefined) args.visibility = job.fields.visibility;
+    // Wave 5A-1：定时发布 cancel-only 只读校验（严格 skip-unset）
+    if (args.scheduleAt === undefined && job.fields?.schedule_at !== undefined) args.scheduleAt = job.fields.schedule_at;
     if (args.autoPublish === undefined && args['auto-publish'] === undefined) {
       args.autoPublish = job.allowed_endpoint === 'auto_publish';
     }
@@ -1543,6 +1546,7 @@ runDriver(async () => {
       anyScanVal(args.allowDownload) ||
       anyScanVal(args.trial) ||
       anyScanVal(args.location) ||
+      anyScanVal(args.scheduleAt) ||
       args.samePublish === true ||
       args.samePublish === 'true';
     publishSettingsRead = needSettingsScan ? await readPublishSettings() : null;
@@ -1716,6 +1720,19 @@ runDriver(async () => {
     } else {
       fieldsReport.skippedUnset('location', 'unset');
     }
+    // Wave 5A-1：定时发布 cancel-only 只读校验（切定时 → 验证日期面板 → 恢复立即发布，绝不点发布）
+    const wantVideoSched = args.scheduleAt;
+    if (wantVideoSched === undefined || wantVideoSched === null || String(wantVideoSched).trim() === '' || wantVideoSched === false) {
+      fieldsReport.skippedUnset('schedule_at', 'unset');
+    } else {
+      const sv = await verifyDouyinSchedule(page, { step: STEP });
+      if (sv.ok) {
+        fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantVideoSched), 'verified_readonly', sv.defaultAt);
+      } else {
+        warn(STEP, `抖音视频定时发布只读校验未通过：${sv.reason || 'unknown'}`);
+        fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantVideoSched), sv.reason || 'verify_failed');
+      }
+    }
   }
 
   // ── 12.6 扩展信息 → 视频章节「智能生成」（2026-12-19 用户需求：点「智能章节」→「智能生成」→「知道了」后台异步生成，不阻塞发布）──
@@ -1810,7 +1827,7 @@ runDriver(async () => {
     job,
     fieldsReport,
     risks: [...(Array.isArray(args.risks) ? args.risks : []), ...driverRisks],
-    expectedFields: ['title', 'body_file', 'video', 'cover', 'collection', 'ai_generated', 'auto_chapters', 'same_publish', 'visibility', 'allow_download', 'trial', 'location'],
+    expectedFields: ['title', 'body_file', 'video', 'cover', 'collection', 'ai_generated', 'auto_chapters', 'same_publish', 'visibility', 'allow_download', 'trial', 'location', 'schedule_at'],
     // 没给封面 = 清单不干净：自动发布的槽位也交人（封面是发出去的东西的一部分，不让平台随手挑一帧）
     requiredFields: ['cover'],
     spaceId: task.spaceId,

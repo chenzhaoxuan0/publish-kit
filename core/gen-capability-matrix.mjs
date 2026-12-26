@@ -382,6 +382,9 @@ export function generateMatrix({
     markdown,
     contractErrors,
     leakHits,
+    targetSpecs,
+    autoSpecs,
+    manualSpecs,
     stats: {
       activeTargetCount: targetSpecs.length,
       autoTargetCount: autoSpecs.length,
@@ -395,6 +398,86 @@ export function generateMatrix({
   };
 }
 
+export const README_BEGIN_MARKER = '<!-- BEGIN:CAPABILITY-OVERVIEW -->';
+export const README_END_MARKER = '<!-- END:CAPABILITY-OVERVIEW -->';
+
+/**
+ * Deterministic README capability/value/speed/cost overview block (SSOT derived from target schemas).
+ * Zero sensitive strings allowed — verified by checkDesensitization().
+ */
+export function renderReadmeOverviewMarkdown(res) {
+  const { autoSpecs = [], manualSpecs = [], stats } = res;
+  const apiAuto = autoSpecs.filter((s) => (s.default_transport || s.transports?.[0]) === 'api');
+  const browserAuto = autoSpecs.filter((s) => (s.default_transport || s.transports?.[0]) !== 'api');
+  const apiSum = apiAuto.reduce((acc, s) => addCounts(acc, countControls(s.page_controls)), {
+    total: 0, supported: 0, unsupported: 0, partial: 0, forbidden_write: 0, unprobed: 0,
+  });
+  const browserSum = browserAuto.reduce((acc, s) => addCounts(acc, countControls(s.page_controls)), {
+    total: 0, supported: 0, unsupported: 0, partial: 0, forbidden_write: 0, unprobed: 0,
+  });
+  const pct = (c) => {
+    const den = c.total - c.forbidden_write;
+    return den > 0 ? `${c.supported}/${den} (${((c.supported / den) * 100).toFixed(1)}%)` : '—';
+  };
+
+  const lines = [];
+  lines.push(README_BEGIN_MARKER);
+  lines.push('## 能帮你做多少事（SSOT 自动生成）');
+  lines.push('');
+  lines.push(
+    `> **一键分发**：单份 \`publish.json\` 覆盖 **${stats.activeTargetCount} 个活跃入口**` +
+    `（**${stats.autoTargetCount} 自动** = ${browserAuto.length} 浏览器 + ${apiAuto.length} 官方 API；` +
+    `**${stats.manualTargetCount} 人工备料**）。`
+  );
+  lines.push('');
+  lines.push('| 维度 | 数值 | 说明 |');
+  lines.push('|---|---|---|');
+  lines.push(`| 整体可自动化覆盖率 | **${pct(stats.auto)}** | \`✅ / (总 - 🚫)\`，\`❓ = ${stats.grand.unprobed}\` |`);
+  lines.push(`| 官方 API 通道覆盖率 | **${pct(apiSum)}** | YouTube Data API v3 / X API v2 / 微信公众号草稿箱（零浏览器） |`);
+  lines.push(`| 浏览器填单通道覆盖率 | **${pct(browserSum)}** | EgoLite TaskSpace 并行填单，默认停在发布按钮前交人点 |`);
+  lines.push(`| 单次手工填单替代量 | **最多 ${stats.autoTargetCount} 平台/次** | 1 份 \`publish.json\` 并发执行 + 严格 skip-unset |`);
+  lines.push('');
+  lines.push('### 速度与成本压测基准');
+  lines.push('');
+  lines.push('- **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。');
+  lines.push('- **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。');
+  lines.push('- **实测中位耗时（秒）**：API 通道 **8–21s**；短图文浏览器 **26–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。');
+  lines.push('');
+  lines.push('### 全平台支持 / 不支持一览表');
+  lines.push('');
+  lines.push('| Target | 通道 | 中位耗时 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 覆盖率 |');
+  lines.push('|---|---|---:|---:|---:|---:|---:|---|');
+  for (const s of [...autoSpecs, ...manualSpecs]) {
+    const c = countControls(s.page_controls);
+    const ch = (s.default_transport || s.transports?.[0]) === 'api' ? 'API' : s.automation === 'manual' ? 'Manual' : 'Browser';
+    const ms = s.measured ? `${s.measured}s` : '—';
+    lines.push(
+      `| \`${s.target}\`（${mdCell(s.label)}） | ${ch} | ${ms} | ${c.supported} | ${c.unsupported} | ${c.partial} | ${c.forbidden_write} | ${pct(c)} |`
+    );
+  }
+  lines.push('');
+  lines.push('<details><summary>完整字段与坑位矩阵</summary>');
+  lines.push('');
+  lines.push('详见 [`docs/capability-matrix.md`](docs/capability-matrix.md)（由 `node core/gen-capability-matrix.mjs` 从 `schemas/targets/*.json` 自动生成，CI 强制零漂移、零脱敏命中）。');
+  lines.push('');
+  lines.push('</details>');
+  lines.push(README_END_MARKER);
+  return lines.join('\n');
+}
+
+export function applyReadmeOverviewBlock(readmeContent, blockMarkdown) {
+  const bIdx = readmeContent.indexOf(README_BEGIN_MARKER);
+  const eIdx = readmeContent.indexOf(README_END_MARKER);
+  if (bIdx === -1 || eIdx === -1 || eIdx < bIdx) {
+    return { ok: false, reason: 'missing_markers', content: readmeContent };
+  }
+  const next =
+    readmeContent.slice(0, bIdx) +
+    blockMarkdown +
+    readmeContent.slice(eIdx + README_END_MARKER.length);
+  return { ok: true, content: next };
+}
+
 const isMain = (() => {
   if (!process.argv[1]) return false;
   const a = path.resolve(process.argv[1]);
@@ -405,6 +488,8 @@ const isMain = (() => {
 if (isMain) {
   const args = process.argv.slice(2);
   const checkMode = args.includes('--check');
+  const updIdx = args.indexOf('--update-readme');
+  const chkIdx = args.indexOf('--check-readme');
   const res = generateMatrix();
 
   if (res.contractErrors.length > 0) {
@@ -416,6 +501,38 @@ if (isMain) {
     console.error('✗ [DESENSITIZE_LEAK] 生成文档命中敏感字样门禁：');
     for (const h of res.leakHits) console.error(`  - ${h.rule}: ${h.sample}`);
     process.exit(1);
+  }
+
+  if (updIdx !== -1 || chkIdx !== -1) {
+    const targetPath = path.resolve(args[updIdx !== -1 ? updIdx + 1 : chkIdx + 1] || '');
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      console.error(`✗ [README_MISSING] README not found: ${targetPath}`);
+      process.exit(1);
+    }
+    const block = renderReadmeOverviewMarkdown(res);
+    const blockLeaks = checkDesensitization(block);
+    if (blockLeaks.length > 0) {
+      console.error('✗ [README_DESENSITIZE_LEAK] README 块命中敏感字样：');
+      for (const h of blockLeaks) console.error(`  - ${h.rule}: ${h.sample}`);
+      process.exit(1);
+    }
+    const cur = fs.readFileSync(targetPath, 'utf8');
+    const applied = applyReadmeOverviewBlock(cur, block);
+    if (!applied.ok) {
+      console.error(`✗ [README_MARKERS_MISSING] 缺少 ${README_BEGIN_MARKER} / ${README_END_MARKER} 标记：${targetPath}`);
+      process.exit(1);
+    }
+    if (chkIdx !== -1) {
+      if (cur !== applied.content) {
+        console.error(`✗ [README_DRIFT] ${targetPath} 能力总览块与 SSOT 不一致`);
+        process.exit(1);
+      }
+      console.log(`✓ [README_OK] ${targetPath} 能力总览块校验通过（脱敏 0 命中）`);
+      process.exit(0);
+    }
+    fs.writeFileSync(targetPath, applied.content, 'utf8');
+    console.log(`✓ [README_UPDATED] ${targetPath} 能力总览块已更新（脱敏 0 命中）`);
+    process.exit(0);
   }
 
   if (checkMode) {

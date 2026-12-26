@@ -15,10 +15,13 @@ AI Agent 操作说明（人类用户请读 [README.md](README.md)）。聚焦版
 
 ---
 
-## 标准单文件工作流（v2.0.0）
+## 标准单文件工作流（v2.2.0）
 
 ```bash
-# 查看 20 个 SSOT 目标与环境状态（无需 config.yaml）
+# 生成最小单文件 publish.json v2（可选）
+node bin/publish-kit.mjs init --targets toutiao.post,youtube.video,x.post --out publish.json --json
+
+# 查看 22 个 SSOT 目标与环境状态（无需 config.yaml）
 node bin/publish-kit.mjs schema list --json
 node bin/publish-kit.mjs doctor --json
 
@@ -26,11 +29,12 @@ node bin/publish-kit.mjs doctor --json
 node bin/publish-kit.mjs validate <path/to/publish.json> --json
 node bin/publish-kit.mjs submit <path/to/publish.json> --dry-run --json
 
-# 真跑（停在发布按钮前交人点；绝不自动发布）
+# 真跑（停在发布按钮前交人点；API 通道只存草稿 / private / dry-run）
 node bin/publish-kit.mjs submit <path/to/publish.json> --mode review --json
 
-# 能力矩阵漂移门禁 / 脱敏门禁 / 离线测试
+# 能力矩阵 / README 漂移门禁 / 脱敏门禁 / 离线测试
 npm run check:matrix
+npm run check:readme
 npm run check:secrets
 npm test
 ```

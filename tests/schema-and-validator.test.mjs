@@ -1,4 +1,4 @@
-// tests/schema-and-validator.test.mjs — 20 SSOT target schemas & publish.json v2 validation
+// tests/schema-and-validator.test.mjs — 22 SSOT target schemas & publish.json v2 validation
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,12 +11,12 @@ import { validateBundle } from '../core/lib/bundle-validator.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('schemas: 20 SSOT targets (17 auto + 3 manual) with rewritten platform scripts', () => {
+test('schemas: 22 SSOT targets (19 auto + 3 manual) with rewritten platform scripts', () => {
   const targets = listTargets();
-  assert.equal(targets.length, 20);
+  assert.equal(targets.length, 22);
   const auto = targets.filter((t) => t.automation === 'auto');
   const manual = targets.filter((t) => t.automation !== 'auto');
-  assert.equal(auto.length, 17);
+  assert.equal(auto.length, 19);
   assert.equal(manual.length, 3);
 
   for (const item of auto) {

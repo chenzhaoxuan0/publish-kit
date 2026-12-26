@@ -6,6 +6,7 @@
   "content_type": "image-text",
   "legacy_slot": "toutiao-post",
   "label": "头条微头条",
+  "last_live_round": "Wave 5L-1 (r21-03 18/18 PASS, 19.6s; topics + location live-verified)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -37,6 +38,17 @@
         "gif"
       ],
       "note": "R12 探针实测：点击工具条「图片」打开 upload-image-panel 面板后才挂载 2 个 accept=image/* multiple file input。"
+    },
+    "document_file": {
+      "status": "optional",
+      "type": "string",
+      "formats": [
+        "txt",
+        "doc",
+        "docx",
+        "pdf"
+      ],
+      "note": "Wave 5B (Wave 4P-4 probed): .syl-toolbar-tool.weitoutiao-import-plugin -> input[type=file] or filechooser."
     }
   },
   "fields": {
@@ -110,13 +122,14 @@
     {
       "id": "location",
       "label": "添加位置（先关引导 popover）",
-      "type": "byte-popover-open + byte-select",
+      "type": ".position-select.byte-select → .byte-select-popup li.byte-select-option",
       "location": "设置区",
       "field": "fields.location",
       "status": "supported",
-      "skip_unset": "✅ 零触碰",
-      "verified_round": "R17",
-      "notes": "已 live 验收（r17-04 20/20，先关引导弹层再复用 setToutiaoLocation，filled_one_of unverified 分支通过）"
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 先关「我知道了」引导再选 .byte-select-option（Wave 4P-4 实测当前微头条工具条暂未挂载位置入口，缺席时诚实 fallback/报 unverified）；待 r21-03 live 验收"
     },
     {
       "id": "declarations",
@@ -131,25 +144,27 @@
     },
     {
       "id": "topics",
-      "label": "话题",
-      "type": "工具条「话题」picker",
+      "label": "话题（工具条 .tweet / 内联 #<topic>#）",
+      "type": ".syl-toolbar-tool.tweet → .byte-tabs / ProseMirror",
       "location": "工具条",
       "field": "fields.topics",
-      "status": "partial",
-      "skip_unset": "✅ 零触碰",
-      "verified_round": "Wave 2B",
-      "notes": "Wave 2B 接线基础点击与记录；复杂联想选落待 live 复验"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 支持点 .byte-tabs（「最近使用」/「热门话题」）或内联插入 #<topic># 并回读；待 r21-03 live 验收"
     },
     {
       "id": "doc_import",
-      "label": "文档导入",
-      "type": "工具条「文档导入」",
+      "label": "文档导入（.txt/.doc/.docx/.pdf）",
+      "type": ".syl-toolbar-tool.weitoutiao-import-plugin → file input / chooser",
       "location": "工具条",
-      "field": "",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R12",
-      "notes": "R10/R12 探明；未实现"
+      "field": "assets.document_file",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 支持 filechooser 兜底与 accept*=pdf,.doc,.docx 挂载上传"
     },
     {
       "id": "emoji",

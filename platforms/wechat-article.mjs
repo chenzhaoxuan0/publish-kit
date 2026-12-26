@@ -384,6 +384,14 @@ async function main() {
     args.openComment === true ||
     args['open-comment'] === true ||
     job?.fields?.open_comment === true;
+  const hasOnlyFans =
+    args.onlyFansComment !== undefined ||
+    args['only-fans-comment'] !== undefined ||
+    job?.fields?.only_fans_comment !== undefined;
+  const onlyFansComment =
+    args.onlyFansComment === true ||
+    args['only-fans-comment'] === true ||
+    job?.fields?.only_fans_comment === true;
   const article = {
     article_type: 'news',
     title,
@@ -393,7 +401,7 @@ async function main() {
     content_source_url: String(args['source-url'] || args.sourceUrl || '').trim(),
     thumb_media_id: thumbId,
     need_open_comment: openComment ? 1 : 0,
-    only_fans_can_comment: 0,
+    only_fans_can_comment: onlyFansComment ? 1 : 0,
   };
   {
     const res =
@@ -445,6 +453,8 @@ async function main() {
         '\n  → 到后台素材管理手动删掉多出来的封面素材；正文图不占永久素材配额。'
     );
   }
+  // Wave 6A-fix (D3): draft/add + getDraft verified -> promote sideEffect from material -> draft
+  slotState.sideEffect = 'draft';
 
   // 机器可读输出
   console.log('');
@@ -461,6 +471,8 @@ async function main() {
     else fieldsReport.skippedUnset('source_url', 'unset');
     if (openComment) fieldsReport.applied('open_comment', job.field_sources?.open_comment || 'args', true, true);
     else fieldsReport.skippedUnset('open_comment', 'unset');
+    if (hasOnlyFans) fieldsReport.applied('only_fans_comment', job.field_sources?.only_fans_comment || 'args', onlyFansComment, onlyFansComment ? 1 : 0, 'draft_api_per_draft');
+    else fieldsReport.skippedUnset('only_fans_comment', 'unset');
     // 统一结果：结果文件 + 回执同一份内容（身份 / 状态 / 核验清单 / 副作用等级）
     // ⚠️ R8 D9 修补：逐字段回读要真的传进 writeSlotResult（之前漏传 → 清单永远空壳 clean=true）
     writeSlotResult({
@@ -471,7 +483,7 @@ async function main() {
       ok: true,
       endpoint: 'draft',
       sideEffect: slotState.sideEffect,
-      fieldsReport: fieldsReport.finalize(['title', 'body_file', 'cover', 'digest', 'source_url', 'open_comment']),
+      fieldsReport: fieldsReport.finalize(['title', 'body_file', 'cover', 'digest', 'source_url', 'open_comment', 'only_fans_comment']),
       extra: {
         draftId: drafts[0].mediaId.slice(-6),
         draftMediaId: drafts[0].mediaId,

@@ -15,6 +15,7 @@ const SUITES = [
   'tests/form-controls.test.mjs',
   'tests/zhihu-video.test.mjs',
   'tests/scaffold-target.test.mjs',
+  'tests/init-and-api-channels.test.mjs',
 ];
 
 let failed = 0;

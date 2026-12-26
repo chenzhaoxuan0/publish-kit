@@ -220,6 +220,246 @@ export async function uploadWeitoutiaoImages(page, imagePaths, { step = STEP } =
   return { ok: true, count: files.length, selector: inputSel };
 }
 
+/**
+ * Wave 5B — 微头条话题（.syl-toolbar-tool.tweet → .byte-tabs「最近使用/热门话题」或 ProseMirror 内联 #<topic>#）。
+ * 严格 skip-unset。
+ */
+export async function setWeitoutiaoTopics(page, topics, { step = STEP } = {}) {
+  const list = (Array.isArray(topics) ? topics : [])
+    .map((t) => String(t || '').trim().replace(/^#+|#+$/g, ''))
+    .filter(Boolean);
+  if (!list.length) return { ok: true, skipped: true, applied: [], missing: [] };
+
+  const applied = [];
+  const missing = [];
+  const readEditor = () =>
+    page
+      .evaluate(() => {
+        const ed = document.querySelector('.syl-editor .ProseMirror, .ProseMirror');
+        return ed ? String(ed.innerText || ed.textContent || '').replace(/[\u200b]/g, '') : '';
+      })
+      .catch(() => '');
+
+  for (const topic of list) {
+    const cur = await readEditor();
+    if (cur.includes(`#${topic}#`)) {
+      applied.push(topic);
+      continue;
+    }
+    const toolbarBtn = await page
+      .evaluate(() => {
+        const btn = document.querySelector('.syl-toolbar-tool.tweet');
+        if (!btn) return null;
+        const r = btn.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return null;
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+    let pickedFromTabs = false;
+    if (toolbarBtn) {
+      await clickVerified(page, {
+        locate: async () => toolbarBtn,
+        want: {},
+        center: true,
+        settleMs: 180,
+        label: `打开微头条话题面板:${topic}`,
+        log: (_t, m) => log(step, m),
+      });
+      const tabOpt = await waitFor(
+        async () =>
+          page
+            .evaluate((want) => {
+              const tabs = document.querySelector('.byte-tabs');
+              if (!tabs) return null;
+              const items = [...tabs.querySelectorAll('li, [class*="topic"], [class*="item"], span, div')].filter((el) => {
+                const t = String(el.textContent || '').trim().replace(/^#+|#+$/g, '');
+                const r = el.getBoundingClientRect();
+                return t === want && r.width > 10 && r.height > 10;
+              });
+              if (!items.length) return null;
+              items.sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+              const r = items[0].getBoundingClientRect();
+              return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+            }, topic)
+            .catch(() => null),
+        { timeout: 1500, interval: 150, step }
+      ).catch(() => null);
+      if (tabOpt) {
+        await clickVerified(page, {
+          locate: async () => tabOpt,
+          want: {},
+          center: true,
+          settleMs: 150,
+          label: `选择微头条热门话题:${topic}`,
+          log: (_t, m) => log(step, m),
+        });
+        pickedFromTabs = true;
+      } else {
+        await page.keyboard?.press?.('Escape').catch(() => {});
+      }
+    }
+    if (!pickedFromTabs) {
+      const edLoc = await page
+        .evaluate(() => {
+          const ed = document.querySelector('.syl-editor .ProseMirror, .ProseMirror');
+          if (!ed) return null;
+          const r = ed.getBoundingClientRect();
+          return { x: r.x + Math.min(80, Math.max(20, r.width / 2)), y: r.y + Math.min(40, Math.max(16, r.height / 2)), w: Math.max(r.width, 60), h: Math.max(r.height, 30) };
+        })
+        .catch(() => null);
+      if (edLoc) {
+        await clickVerified(page, {
+          locate: async () => edLoc,
+          want: {},
+          center: true,
+          settleMs: 80,
+          label: `聚焦微头条正文插入话题:${topic}`,
+          log: (_t, m) => log(step, m),
+        });
+        if (typeof page.keyboard?.insertText === 'function') await page.keyboard.insertText(` #${topic}# `);
+        else if (typeof page.keyboard?.type === 'function') await page.keyboard.type(` #${topic}# `);
+      }
+    }
+    await sleep(150);
+    const after = await readEditor();
+    if (after.includes(`#${topic}#`) || after.toLowerCase().includes(topic.toLowerCase())) applied.push(topic);
+    else missing.push(topic);
+  }
+  return { ok: missing.length === 0, applied, missing, why: missing.length ? `topics_readback_mismatch:${missing.join(',')}` : '' };
+}
+
+/**
+ * Wave 5B — 微头条位置（先关引导 popover「我知道了」→ .position-select.byte-select →
+ * .byte-select-popup > ul.byte-select-popup-inner > li.byte-select-option；未命中报 location_not_found）。
+ */
+export async function setWeitoutiaoLocation(page, location, { step = STEP } = {}) {
+  const kw = String(location || '').trim();
+  if (!kw) return { ok: true, skipped: true };
+
+  await dismissWeitoutiaoPopovers(page, { step });
+
+  const selLoc = await page
+    .evaluate(() => {
+      const sel = document.querySelector('.position-select.byte-select, .position-select');
+      if (!sel) return null;
+      sel.scrollIntoView && sel.scrollIntoView({ block: 'center' });
+      const r = sel.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (!selLoc) {
+    return await setToutiaoLocation(page, kw, { step });
+  }
+  await clickVerified(page, {
+    locate: async () => selLoc,
+    want: {},
+    center: true,
+    settleMs: 150,
+    label: '打开微头条位置下拉',
+    log: (_t, m) => log(step, m),
+  });
+  if (typeof page.keyboard?.insertText === 'function') await page.keyboard.insertText(kw);
+  else if (typeof page.keyboard?.type === 'function') await page.keyboard.type(kw);
+  await sleep(250);
+
+  const opt = await waitFor(
+    async () =>
+      page
+        .evaluate((want) => {
+          const items = [...document.querySelectorAll('.byte-select-popup > ul.byte-select-popup-inner > li.byte-select-option, .byte-select-option')].filter((el) => {
+            const t = (el.textContent || '').trim();
+            const r = el.getBoundingClientRect();
+            return t.includes(want) && r.width > 10 && r.height > 10;
+          });
+          if (!items.length) return null;
+          items.sort((a, b) => {
+            const ea = (a.textContent || '').trim() === want ? 0 : 1;
+            const eb = (b.textContent || '').trim() === want ? 0 : 1;
+            return ea - eb;
+          });
+          const r = items[0].getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, text: (items[0].textContent || '').trim() };
+        }, kw)
+        .catch(() => null),
+    { timeout: 2500, interval: 150, step }
+  ).catch(() => null);
+
+  if (!opt) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return { ok: false, why: 'location_not_found', keyword: kw };
+  }
+  await clickVerified(page, {
+    locate: async () => opt,
+    want: {},
+    center: true,
+    settleMs: 150,
+    label: `选择微头条位置:${opt.text}`,
+    log: (_t, m) => log(step, m),
+  });
+  const readBack = await page
+    .evaluate(() => String(document.querySelector('.position-select.byte-select, .position-select')?.textContent || '').trim())
+    .catch(() => '');
+  return { ok: readBack.includes(kw) || opt.text.includes(kw), text: readBack || opt.text };
+}
+
+/**
+ * Wave 5B — 微头条文档导入（.syl-toolbar-tool.weitoutiao-import-plugin → input[type=file][accept*="pdf,.doc,.docx"]
+ * 或 waitForFileChooser 兜底；支持 .txt/.doc/.docx/.pdf）。严格 skip-unset。
+ */
+export async function importWeitoutiaoDocument(page, docFile, { step = STEP } = {}) {
+  const file = docFile ? abs(String(docFile)) : '';
+  if (!file) return { ok: true, skipped: true };
+  if (!fs.existsSync(file)) return { ok: false, why: 'document_file_missing', file };
+  if (!/\.(txt|doc|docx|pdf)$/i.test(file)) return { ok: false, why: 'document_format_unsupported', file };
+
+  const btn = await page
+    .evaluate(() => {
+      const el = document.querySelector('.syl-toolbar-tool.weitoutiao-import-plugin');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (!btn) return { ok: false, why: 'doc_import_button_not_found' };
+
+  const chooserP = page.waitForFileChooser ? page.waitForFileChooser({ timeout: 3000 }).catch(() => null) : Promise.resolve(null);
+  await clickVerified(page, {
+    locate: async () => btn,
+    want: {},
+    center: true,
+    settleMs: 180,
+    label: '打开微头条文档导入',
+    log: (_t, m) => log(step, m),
+  });
+  const chooser = await chooserP;
+  if (chooser) {
+    await chooser.setFiles([slash(file)]);
+    await sleep(300);
+    return { ok: true, via: 'filechooser', file: path.basename(file) };
+  }
+  const inputSel = await waitFor(
+    async () =>
+      page
+        .evaluate(() => {
+          const inp =
+            document.querySelector('input[type="file"][accept*="pdf,.doc,.docx"]') ||
+            document.querySelector('input[type="file"][accept*=".docx"]') ||
+            document.querySelector('input[type="file"][accept*=".txt"]');
+          if (!inp) return null;
+          inp.setAttribute('data-op-wtt-doc', '1');
+          return 'input[data-op-wtt-doc="1"]';
+        })
+        .catch(() => null),
+    { timeout: 3000, interval: 150, step }
+  ).catch(() => '');
+  if (!inputSel) return { ok: false, why: 'doc_import_input_not_mounted' };
+  await page.setInputFiles(inputSel, [slash(file)]);
+  await sleep(300);
+  return { ok: true, via: inputSel, file: path.basename(file) };
+}
+
 if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
   assertAutoAllowed('toutiao-post');
 
@@ -235,6 +475,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
       args.bodyFile = path.isAbsolute(bf) ? bf : path.join(path.dirname(path.dirname(job.job_file)), bf);
     }
     if (!args.images && Array.isArray(job.assets?.images)) args.images = job.assets.images;
+    if (!args.documentFile && job.assets?.document_file) args.documentFile = job.assets.document_file;
     if (args.location === undefined && job.fields?.location !== undefined) args.location = job.fields.location;
     if (args.declarations === undefined && job.fields?.declarations !== undefined) args.declarations = job.fields.declarations;
     if (args.aiGenerated === undefined && job.fields?.ai_generated !== undefined) args.aiGenerated = job.fields.ai_generated;
@@ -316,16 +557,16 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     }
   }
 
-  // 可选位置（严格 skip-unset）
+  // 可选位置（Wave 5B：先关引导 popover，再用 .position-select.byte-select，严格 skip-unset）
   const wantLocation = args.location ? String(args.location).trim() : '';
   if (!wantLocation) {
     fieldsReport.skippedUnset('location', 'unset');
   } else {
-    const lr = await setToutiaoLocation(page, wantLocation, { step: STEP });
+    const lr = await setWeitoutiaoLocation(page, wantLocation, { step: STEP });
     if (lr.ok) fieldsReport.applied('location', job?.field_sources?.location || 'args', wantLocation, lr.text);
     else {
       await clearToutiaoLocation(page, { step: STEP }).catch(() => {});
-      fieldsReport.unverified('location', job?.field_sources?.location || 'args', wantLocation, lr.why || 'location_not_set');
+      fieldsReport.unverified('location', job?.field_sources?.location || 'args', wantLocation, lr.why || 'location_not_found');
     }
   }
 
@@ -355,13 +596,24 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     }
   }
 
-  // 可选话题（严格 skip-unset）
+  // 可选话题（Wave 5B：工具条 .tweet -> .byte-tabs 或内联 #<topic>#，严格 skip-unset）
   const topics = Array.isArray(args.topics) ? args.topics.filter(Boolean) : [];
   if (!topics.length) {
     fieldsReport.skippedUnset('topics', 'unset');
   } else {
-    warn(STEP, `微头条话题 ${JSON.stringify(topics)} 已记录，请交接后核对联想选落`);
-    fieldsReport.unverified('topics', job?.field_sources?.topics || 'args', topics, 'manual_topic_verify_required');
+    const tr = await setWeitoutiaoTopics(page, topics, { step: STEP });
+    if (tr.ok) fieldsReport.applied('topics', job?.field_sources?.topics || 'args', topics, tr.applied);
+    else fieldsReport.unverified('topics', job?.field_sources?.topics || 'args', topics, tr.why || 'topics_unverified');
+  }
+
+  // 可选文档导入（Wave 5B：.weitoutiao-import-plugin，严格 skip-unset）
+  const docFile = args.documentFile ? abs(String(args.documentFile)) : '';
+  if (!docFile) {
+    fieldsReport.skippedUnset('document_file', 'unset');
+  } else {
+    const docRes = await importWeitoutiaoDocument(page, docFile, { step: STEP });
+    if (docRes.ok) fieldsReport.applied('document_file', 'job', path.basename(docFile), docRes.file, docRes.via);
+    else fieldsReport.unverified('document_file', 'job', path.basename(docFile), docRes.why);
   }
 
   await humanDelay(300, 600, STEP);
@@ -384,7 +636,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     job,
     fieldsReport,
     risks: args.risks || [],
-    expectedFields: ['body_file', 'images', 'location', 'declarations', 'topics', 'ai_generated'],
+    expectedFields: ['body_file', 'images', 'location', 'declarations', 'topics', 'document_file', 'ai_generated'],
     spaceId: task.spaceId,
     spaceName,
   });

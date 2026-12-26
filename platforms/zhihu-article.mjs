@@ -503,7 +503,7 @@ export async function setZhihuArticleContentDeclaration(page, value, { step = 'd
   };
 }
 
-export async function setZhihuArticleRewardSetting(page, want, { step = 'declare', timeoutMs = 1500 } = {}) {
+export async function setZhihuArticleRewardSetting(page, want, { step = 'declare', timeoutMs = 2500 } = {}) {
   if (typeof want !== 'boolean') return { ok: false, status: 'failed', reason: 'invalid_type_boolean_expected' };
   const read = (scrollTargetId = '') =>
     page
@@ -554,72 +554,289 @@ export async function setZhihuArticleRewardSetting(page, want, { step = 'declare
         return { current, on: a, off: b };
       }, scrollTargetId)
       .catch(() => null);
+
+  const readRewardModal = () =>
+    page
+      .evaluate(() => {
+        const modal = [...document.querySelectorAll('.Modal.RewardForm-rewardModal, .RewardForm-rewardModal')].find((m) => {
+          const r = m.getBoundingClientRect ? m.getBoundingClientRect() : { width: 1, height: 1 };
+          return r.width > 0 && r.height > 0 && !/Modal-exit/.test(String(m.className || ''));
+        });
+        if (!modal) return { open: false, submit: null, close: null };
+        const sub =
+          modal.querySelector('button.RewardForm-rewardSubmit') ||
+          [...modal.querySelectorAll('button')].find((b) => /^确定$/.test(String(b.textContent || '').trim()));
+        let submit = null;
+        if (sub) {
+          sub.scrollIntoView && sub.scrollIntoView({ block: 'center' });
+          const r = sub.getBoundingClientRect();
+          submit = {
+            disabled: Boolean(sub.disabled) || sub.getAttribute?.('aria-disabled') === 'true',
+            x: r.x + r.width / 2,
+            y: r.y + r.height / 2,
+            w: Math.max(r.width, 24),
+            h: Math.max(r.height, 24),
+          };
+        }
+        const cls = modal.querySelector('button.Modal-closeButton[aria-label="关闭"]');
+        let close = null;
+        if (cls) {
+          const r = cls.getBoundingClientRect();
+          close = { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+        }
+        return { open: true, submit, close };
+      })
+      .catch(() => ({ open: false, submit: null, close: null }));
+
+  const closeRewardModalIfOpen = async () => {
+    const m = await readRewardModal();
+    if (!m?.open) return true;
+    if (m.close) {
+      await zhaClickAt(page, m.close, '关闭送礼物确认弹窗', step);
+      await sleep(200);
+      if (!(await readRewardModal())?.open) return true;
+    }
+    await page
+      .evaluate(() => {
+        const modal = [...document.querySelectorAll('.Modal.RewardForm-rewardModal, .RewardForm-rewardModal')].find(
+          (el) => !/Modal-exit/.test(String(el.className || ''))
+        );
+        const closeBtn = modal?.querySelector('button.Modal-closeButton[aria-label="关闭"]');
+        if (closeBtn) closeBtn.click();
+      })
+      .catch(() => {});
+    await sleep(200);
+    if (!(await readRewardModal())?.open) return true;
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    await sleep(200);
+    return !(await readRewardModal())?.open;
+  };
+
   const targetId = want ? 'PublishPanel-RewardSetting-0' : 'PublishPanel-RewardSetting-1';
   const cur = await read(targetId);
   if (!cur || cur.current === null) return { ok: false, status: 'unverified', reason: 'reward_setting_control_not_found' };
-  if (cur.current === want) return { ok: true, status: 'already_matched', actual: want };
+  const initDiag = want ? cur.on : cur.off;
+  if (cur.current === want) {
+    return {
+      ok: true,
+      status: 'already_matched',
+      actual: want,
+      diag: { modalAppeared: false, confirmClicked: false, modalClosed: true, inpChecked: initDiag?.inpChecked ?? null, svgOn: initDiag?.svgOn ?? null },
+    };
+  }
   const target = want ? cur.on : cur.off;
   if (!target) return { ok: false, status: 'unverified', reason: 'reward_setting_target_not_found' };
-  // R19-B2：优先真实鼠标点可见 .RadioButtonSet-label 文案，未翻转再点外层 label.css-1is1x4f
-  await zhaClickAt(page, target, `送礼物设置=${want ? '开启送礼物' : '关闭送礼物'}`, step);
-  await humanDelay(400, 700, step);
-  let after = await read();
-  if (after && after.current === want) return { ok: true, status: 'applied', actual: want };
-  if (target.outerPt) {
-    await zhaClickAt(page, target.outerPt, `送礼物设置外层标签=${want ? '开启送礼物' : '关闭送礼物'}`, step);
-    await humanDelay(300, 600, step);
-    after = await read();
-    if (after && after.current === want) return { ok: true, status: 'applied', actual: want };
-  }
-  // 知乎嵌套 <label for><label.RadioButton><input/></label></label> → 依次试 inner / input / outer DOM click
-  const domStrategies = ['inner', 'input', 'outer'];
-  for (const mode of domStrategies) {
-    await page
-      .evaluate(({ id, m }) => {
-        const inp = document.querySelector(`input#${id}`);
-        if (!inp) return;
-        const inner = inp.closest('label.RadioButton');
-        const outer = document.querySelector(`label[for="${id}"]`);
-        const el = m === 'inner' ? inner || inp : m === 'input' ? inp : outer || inp;
-        el.click();
-      }, { id: targetId, m: mode })
-      .catch(() => {});
-    const deadline = Date.now() + Math.max(400, Math.floor(timeoutMs / domStrategies.length));
-    while (Date.now() < deadline) {
+
+  let modalAppeared = false;
+  let confirmClicked = false;
+  let modalClosed = true;
+  let after = cur;
+
+  try {
+    // R19-C1（Wave 4P-2 实测）：点「开启送礼物」(.RadioButtonSet-label 或 svg) 不直接翻转，而是弹出 .RewardForm-rewardModal，
+    // 必须点 button.RewardForm-rewardSubmit「确定」后 radio 才置 true；关闭（「关闭送礼物」）无弹窗直接翻转。
+    await zhaClickAt(page, target, `送礼物设置=${want ? '开启送礼物' : '关闭送礼物'}`, step);
+    const openWaitMs = want ? Math.max(timeoutMs, 3000) : Math.max(timeoutMs, 2000);
+    const openDeadline = Date.now() + openWaitMs;
+    let triedOuter = false;
+    let domIdx = 0;
+    const domStrategies = ['inner', 'input', 'outer'];
+    const clickTime = Date.now();
+    let lastFallbackAt = clickTime;
+
+    while (Date.now() < openDeadline) {
       await sleep(150);
+      const modal = await readRewardModal();
+      if (modal?.open) {
+        modalAppeared = true;
+        modalClosed = false;
+        break;
+      }
       after = await read();
-      if (after && after.current === want) return { ok: true, status: 'applied', actual: want };
+      if (after && after.current === want) {
+        return {
+          ok: true,
+          status: 'applied',
+          actual: want,
+          diag: {
+            modalAppeared: false,
+            confirmClicked: false,
+            modalClosed: true,
+            inpChecked: (want ? after.on : after.off)?.inpChecked ?? null,
+            svgOn: (want ? after.on : after.off)?.svgOn ?? null,
+          },
+        };
+      }
+      if (!triedOuter && Date.now() - lastFallbackAt >= 450) {
+        triedOuter = true;
+        lastFallbackAt = Date.now();
+        if (target.outerPt) {
+          await zhaClickAt(page, target.outerPt, `送礼物设置外层标签=${want ? '开启送礼物' : '关闭送礼物'}`, step);
+          continue;
+        }
+      }
+      if (triedOuter && domIdx < domStrategies.length && Date.now() - lastFallbackAt >= 450) {
+        const mode = domStrategies[domIdx++];
+        lastFallbackAt = Date.now();
+        await page
+          .evaluate(({ id, m }) => {
+            const inp = document.querySelector(`input#${id}`);
+            if (!inp) return;
+            const inner = inp.closest('label.RadioButton');
+            const outer = document.querySelector(`label[for="${id}"]`);
+            const el = m === 'inner' ? inner || inp : m === 'input' ? inp : outer || inp;
+            el.click();
+          }, { id: targetId, m: mode })
+          .catch(() => {});
+      }
     }
+
+    if (modalAppeared) {
+      const m = await readRewardModal();
+      if (!m?.submit || m.submit.disabled) {
+        const tDiag = want ? after?.on : after?.off;
+        return {
+          ok: false,
+          status: 'unverified',
+          reason: 'reward_setting_confirm_button_not_found',
+          diag: { modalAppeared, confirmClicked: false, modalClosed: false, inpChecked: tDiag?.inpChecked ?? null, svgOn: tDiag?.svgOn ?? null },
+        };
+      }
+      confirmClicked = true;
+      await zhaClickAt(page, m.submit, '确认开启送礼物', step, { texts: ['确定'], cls: 'RewardForm-rewardSubmit', contains: true });
+      const confirmDeadline = Date.now() + Math.max(timeoutMs, 2500);
+      const confirmStart = Date.now();
+      let retriedConfirmDom = false;
+      while (Date.now() < confirmDeadline) {
+        await sleep(150);
+        const ms = await readRewardModal();
+        after = await read();
+        if (!ms?.open) {
+          modalClosed = true;
+          if (after && after.current === want) {
+            const tDiag = want ? after.on : after.off;
+            return {
+              ok: true,
+              status: 'applied',
+              actual: want,
+              diag: { modalAppeared, confirmClicked, modalClosed, inpChecked: tDiag?.inpChecked ?? null, svgOn: tDiag?.svgOn ?? null },
+            };
+          }
+          break;
+        }
+        if (!retriedConfirmDom && Date.now() - confirmStart >= 900) {
+          retriedConfirmDom = true;
+          await page
+            .evaluate(() => {
+              const modal = [...document.querySelectorAll('.Modal.RewardForm-rewardModal, .RewardForm-rewardModal')].find(
+                (el) => !/Modal-exit/.test(String(el.className || ''))
+              );
+              const btn =
+                modal?.querySelector('button.RewardForm-rewardSubmit') ||
+                [...(modal?.querySelectorAll('button') || [])].find((b) => /^确定$/.test(String(b.textContent || '').trim()));
+              if (btn && !btn.disabled) btn.click();
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    after = await read();
+    const finalModal = modalAppeared ? await readRewardModal() : { open: false };
+    modalClosed = !finalModal?.open;
+    const tDiag = want ? after?.on : after?.off;
+    if (after && after.current === want && modalClosed) {
+      return {
+        ok: true,
+        status: 'applied',
+        actual: want,
+        diag: { modalAppeared, confirmClicked, modalClosed, inpChecked: tDiag?.inpChecked ?? null, svgOn: tDiag?.svgOn ?? null },
+      };
+    }
+    const reason = modalAppeared && !modalClosed
+      ? 'reward_setting_modal_not_closed'
+      : `reward_setting_readback_mismatch:${after?.current ?? 'null'}`;
+    return {
+      ok: false,
+      status: 'unverified',
+      reason,
+      diag: {
+        modalAppeared,
+        confirmClicked,
+        modalClosed,
+        inpChecked: tDiag?.inpChecked ?? null,
+        svgOn: tDiag?.svgOn ?? null,
+        disabled: tDiag?.disabled ?? null,
+        hasInner: tDiag?.hasInner ?? false,
+        hasOuter: tDiag?.hasOuter ?? false,
+        hasText: tDiag?.hasText ?? false,
+        labelText: tDiag?.labelText || '',
+      },
+    };
+  } finally {
+    if (modalAppeared) await closeRewardModalIfOpen().catch(() => {});
   }
-  const tDiag = want ? after?.on : after?.off;
-  return {
-    ok: false,
-    status: 'unverified',
-    reason: `reward_setting_readback_mismatch:${after?.current ?? 'null'}`,
-    diag: {
-      inpChecked: tDiag?.inpChecked ?? null,
-      svgOn: tDiag?.svgOn ?? null,
-      disabled: tDiag?.disabled ?? null,
-      hasInner: tDiag?.hasInner ?? false,
-      hasOuter: tDiag?.hasOuter ?? false,
-      hasText: tDiag?.hasText ?? false,
-      labelText: tDiag?.labelText || '',
-    },
-  };
+}
+
+function normalizeZhihuRegion(s) {
+  return String(s || '')
+    .replace(/[\s\u200b*]+/g, '')
+    .replace(/(特别行政区|维吾尔自治区|壮族自治区|回族自治区|自治区|省|市)$/, '');
+}
+
+function parseSelfShotDate(raw) {
+  const s = String(raw || '').trim();
+  if (/^today$/i.test(s)) return { mode: 'today', raw: s };
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return { mode: 'invalid', raw: s };
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return { mode: 'invalid', raw: s };
+  }
+  return { mode: 'ymd', year, month, day, raw: s };
+}
+
+async function closeZhihuOpenPopoverIfAny(page) {
+  const open = await page
+    .evaluate(() => {
+      const isVis = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+        return r.width > 0 && r.height > 0;
+      };
+      return [...document.querySelectorAll('div.Calendar.Calendar--hasBottomTool, div.Calendar, div.Popover-content')].some(isVis);
+    })
+    .catch(() => false);
+  if (!open) return false;
+  await page.keyboard?.press?.('Escape').catch(() => {});
+  await sleep(150);
+  return true;
 }
 
 async function closeZhihuContentSourceModalIfOpen(page, step = 'declare') {
   const isOpen = () =>
     page
-      .evaluate(() => [...document.querySelectorAll('.Modal')].some((m) => /添加内容来源/.test(m.textContent || '')))
+      .evaluate(() =>
+        [...document.querySelectorAll('.Modal')].some((m) => {
+          const r = m.getBoundingClientRect ? m.getBoundingClientRect() : { width: 1, height: 1 };
+          return r.width > 0 && r.height > 0 && !/Modal-exit/.test(String(m.className || '')) && /添加内容来源/.test(m.textContent || '');
+        })
+      )
       .catch(() => false);
   if (!(await isOpen())) return true;
   // 优先「取消添加」，其次右上角关闭按钮，最后 Escape 兜底
   const cancelBtn = await page
     .evaluate(() => {
-      const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+      const modal = [...document.querySelectorAll('.Modal')].find((m) => {
+        const r = m.getBoundingClientRect ? m.getBoundingClientRect() : { width: 1, height: 1 };
+        return r.width > 0 && r.height > 0 && !/Modal-exit/.test(String(m.className || '')) && /添加内容来源/.test(m.textContent || '');
+      });
       if (!modal) return null;
       const btn =
+        modal.querySelector('button.css-8qkguk') ||
         [...modal.querySelectorAll('button')].find((b) => /取消添加|取消/.test(String(b.textContent || ''))) ||
         modal.querySelector('button.Modal-closeButton[aria-label="关闭"]');
       if (!btn) return null;
@@ -648,7 +865,12 @@ async function closeZhihuContentSourceModalIfOpen(page, step = 'declare') {
   return !(await isOpen());
 }
 
-export async function setZhihuArticleContentSource(page, value, selfShot, { step = 'declare', timeoutMs = 3000 } = {}) {
+export async function setZhihuArticleContentSource(
+  page,
+  value,
+  selfShot,
+  { step = 'declare', timeoutMs = 3000, selfShotDate, selfShotProvince, selfShotCity } = {}
+) {
   const key = String(value || '').trim();
   const label = ZHIHU_ARTICLE_CONTENT_SOURCES[key];
   if (!label) return { ok: false, status: 'failed', reason: `unknown_content_source:${key}` };
@@ -669,7 +891,12 @@ export async function setZhihuArticleContentSource(page, value, selfShot, { step
   const isSourceModalReady = () =>
     page
       .evaluate(() =>
-        [...document.querySelectorAll('h3.Modal-title, .Modal')].some((h) => String(h.textContent || '').includes('添加内容来源'))
+        [...document.querySelectorAll('.Modal')].some((m) => {
+          const r = m.getBoundingClientRect ? m.getBoundingClientRect() : { width: 1, height: 1 };
+          if (r.width <= 0 || r.height <= 0 || /Modal-exit/.test(String(m.className || ''))) return false;
+          const t = m.querySelector('.Modal-title, h3.Modal-title');
+          return t ? String(t.textContent || '').trim() === '添加内容来源' : String(m.textContent || '').includes('添加内容来源');
+        })
       )
       .catch(() => false);
   await zhaClickAt(page, opened, '打开添加内容来源', step);
@@ -705,6 +932,76 @@ export async function setZhihuArticleContentSource(page, value, selfShot, { step
   }
 
   let selfShotResult = null;
+  const queryRequiredButtons = async () =>
+    (await page
+      .evaluate(() => {
+        const modal = [...document.querySelectorAll('.Modal')].find((m) => {
+          const r = m.getBoundingClientRect ? m.getBoundingClientRect() : { width: 1, height: 1 };
+          return r.width > 0 && r.height > 0 && !/Modal-exit/.test(String(m.className || '')) && /添加内容来源/.test(m.textContent || '');
+        });
+        if (!modal) return [];
+        return [...modal.querySelectorAll('button')]
+          .filter((b) => {
+            if (/Modal-closeButton/.test(String(b.className || ''))) return false;
+            return Boolean(b.querySelector?.('.css-1gq2p79')) || String(b.textContent || '').includes('*');
+          })
+          .map((b) => String(b.textContent || '').replace(/[\s\u200b]+/g, ' ').trim());
+      })
+      .catch(() => [])) || [];
+
+  const pickPortalOption = async (wantExact, wantNorm, labelPrefix) => {
+    const waitDeadline = Date.now() + timeoutMs;
+    let snap = { hit: null, count: 0, texts: [] };
+    while (Date.now() < waitDeadline) {
+      snap = await page
+        .evaluate(
+          ({ exact, norm }) => {
+            const isVis = (el) => {
+              if (!el) return false;
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            };
+            const normRegion = (s) =>
+              String(s || '')
+                .replace(/[\s\u200b*]+/g, '')
+                .replace(/(特别行政区|维吾尔自治区|壮族自治区|回族自治区|自治区|省|市)$/, '');
+            const opts = [
+              ...document.querySelectorAll(
+                'div.Popover-content div.Select-list[role="listbox"] button.Select-option[role="option"], div.Popover-content [role="option"], div.Select-list[role="listbox"] button.Select-option, [role="listbox"] [role="option"]'
+              ),
+            ].filter(isVis);
+            const texts = opts.map((b) => String(b.textContent || '').replace(/[\s\u200b]+/g, ' ').trim()).filter(Boolean);
+            const hit =
+              opts.find((b) => String(b.textContent || '').replace(/[\s\u200b]+/g, '') === exact) ||
+              (norm ? opts.find((b) => normRegion(b.textContent) === norm) : null) ||
+              opts.find((b) => String(b.textContent || '').replace(/[\s\u200b]+/g, '').includes(exact));
+            if (!hit) return { hit: null, count: opts.length, texts: texts.slice(0, 12) };
+            hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+            const r = hit.getBoundingClientRect();
+            return {
+              hit: {
+                x: r.x + r.width / 2,
+                y: r.y + r.height / 2,
+                w: Math.max(r.width, 16),
+                h: Math.max(r.height, 16),
+                text: String(hit.textContent || '').replace(/[\s\u200b]+/g, ' ').trim(),
+              },
+              count: opts.length,
+              texts: texts.slice(0, 12),
+            };
+          },
+          { exact: wantExact, norm: wantNorm }
+        )
+        .catch(() => ({ hit: null, count: 0, texts: [] }));
+      if (snap.count > 0) break;
+      await sleep(150);
+    }
+    if (!snap.hit) return { ok: false, snap };
+    await zhaClickAt(page, snap.hit, `${labelPrefix}:${snap.hit.text || wantExact}`, step);
+    await humanDelay(300, 600, step);
+    return { ok: true, snap };
+  };
+
   try {
     const combo = await page
       .evaluate(() => {
@@ -718,71 +1015,538 @@ export async function setZhihuArticleContentSource(page, value, selfShot, { step
       .catch(() => null);
     if (!combo) return { ok: false, status: 'unverified', reason: 'content_source_combobox_not_found', selfShotResult };
     await zhaClickAt(page, combo, '打开内容来源枚举', step);
-    await humanDelay(500, 900, step);
-    const optSnap = await page
-      .evaluate((want) => {
-        const isVis = (el) => {
-          if (!el) return false;
-          const r = el.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
-        };
-        const opts = [
-          ...document.querySelectorAll(
-            'div.Popover-content [role="option"], div.Select-list[role="listbox"] button.Select-option, [role="listbox"] [role="option"]'
-          ),
-        ].filter(isVis);
-        const texts = opts.map((b) => String(b.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
-        const hit = opts.find((b) => String(b.textContent || '').replace(/\s+/g, '').includes(want));
-        if (!hit) return { hit: null, count: opts.length, texts: texts.slice(0, 12) };
-        hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
-        const r = hit.getBoundingClientRect();
-        return { hit: { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) }, count: opts.length, texts: texts.slice(0, 12) };
-      }, zhihuCompact(label))
-      .catch(() => ({ hit: null, count: 0, texts: [] }));
-    const opt = optSnap?.hit || null;
-    if (!opt) {
+    await humanDelay(300, 600, step);
+    const srcPick = await pickPortalOption(zhihuCompact(label), '', '选择内容来源');
+    if (!srcPick.ok) {
       return {
         ok: false,
         status: 'unverified',
         reason: `content_source_option_not_found:${label}`,
-        diag: { optionsFound: optSnap?.count || 0, optionTexts: optSnap?.texts || [] },
+        diag: { optionsFound: srcPick.snap?.count || 0, optionTexts: srcPick.snap?.texts || [] },
         selfShotResult,
       };
     }
-    await zhaClickAt(page, opt, `选择内容来源:${label}`, step);
-    await humanDelay(500, 900, step);
+    const srcRead = await page
+      .evaluate((want) => {
+        const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+        const btn = modal?.querySelector('button[role="combobox"]');
+        if (!btn) return { ok: false, text: '', expanded: null };
+        const txt = String(btn.querySelector?.('span')?.textContent || btn.textContent || '').replace(/[\s\u200b]+/g, '');
+        const expanded = btn.getAttribute?.('aria-expanded') ?? null;
+        return { ok: !txt || txt.includes(want), text: txt, expanded };
+      }, zhihuCompact(label))
+      .catch(() => ({ ok: true, text: label, expanded: 'false' }));
+    if (srcRead && srcRead.expanded === 'true') {
+      await closeZhihuOpenPopoverIfAny(page);
+    }
+
     if (selfShot !== undefined && selfShot !== null) {
       if (typeof selfShot !== 'boolean') {
         selfShotResult = { ok: false, status: 'failed', reason: 'invalid_type_boolean_expected:self_shot' };
         return { ok: false, status: 'failed', reason: 'invalid_type_boolean_expected:self_shot', selfShotResult };
       }
-      await page
-        .evaluate((want) => {
-          const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
-          const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
-          if (!inp) return;
-          if (Boolean(inp.checked) !== want) inp.click();
-        }, selfShot)
-        .catch(() => {});
-      await humanDelay(300, 600, step);
-      const selfOk = await page
-        .evaluate((want) => {
-          const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
-          const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
-          return inp ? Boolean(inp.checked) === want : null;
-        }, selfShot)
-        .catch(() => null);
-      if (selfOk !== true) {
-        selfShotResult = { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified' };
-        return { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified', selfShotResult };
+      if (selfShot === true) {
+        const dateStr = selfShotDate !== undefined && selfShotDate !== null ? String(selfShotDate).trim() : '';
+        const provStr = selfShotProvince !== undefined && selfShotProvince !== null ? String(selfShotProvince).trim() : '';
+        const cityStr = selfShotCity !== undefined && selfShotCity !== null ? String(selfShotCity).trim() : '';
+        const missing = [];
+        if (!dateStr) missing.push('date');
+        if (!provStr) missing.push('province');
+        if (!cityStr) missing.push('city');
+        if (missing.length) {
+          selfShotResult = { ok: false, status: 'unverified', reason: `self_shot_missing_required_meta:${missing.join(',')}` };
+          return {
+            ok: false,
+            status: 'unverified',
+            reason: selfShotResult.reason,
+            diag: { missingMeta: missing },
+            selfShotResult,
+          };
+        }
+        const parsedDate = parseSelfShotDate(dateStr);
+        if (parsedDate.mode === 'invalid') {
+          selfShotResult = { ok: false, status: 'failed', reason: `self_shot_invalid_date:${parsedDate.raw}` };
+          return { ok: false, status: 'failed', reason: selfShotResult.reason, diag: { date: parsedDate.raw }, selfShotResult };
+        }
+
+        // 切换 label.Switch 到 ON
+        const swInfo = await page
+          .evaluate(() => {
+            const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+            const lbl = modal?.querySelector('label.Switch');
+            const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+            if (!inp) return null;
+            const target = lbl || inp;
+            target.scrollIntoView && target.scrollIntoView({ block: 'center' });
+            const r = target.getBoundingClientRect();
+            return {
+              checked: Boolean(inp.checked),
+              x: r.x + r.width / 2,
+              y: r.y + r.height / 2,
+              w: Math.max(r.width, 16),
+              h: Math.max(r.height, 16),
+            };
+          })
+          .catch(() => null);
+        if (!swInfo) {
+          selfShotResult = { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified' };
+          return { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified', selfShotResult };
+        }
+        if (!swInfo.checked) {
+          await zhaClickAt(page, swInfo, '开启自行拍摄开关', step);
+          await sleep(250);
+          const flipped = await page
+            .evaluate(() => {
+              const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+              const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+              return inp ? Boolean(inp.checked) : null;
+            })
+            .catch(() => null);
+          if (flipped !== true) {
+            await page
+              .evaluate(() => {
+                const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+                const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+                if (inp && !inp.checked) inp.click();
+              })
+              .catch(() => {});
+            await sleep(250);
+          }
+        }
+        // 等 switch=true 及三必填 * 控件挂载
+        const mountDeadline = Date.now() + timeoutMs;
+        let swMounted = false;
+        while (Date.now() < mountDeadline) {
+          const st = await page
+            .evaluate(() => {
+              const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+              const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+              const dp = modal?.querySelector('button.DatePicker-Button');
+              return { checked: Boolean(inp?.checked), hasDate: Boolean(dp) };
+            })
+            .catch(() => null);
+          if (st?.checked && st?.hasDate) {
+            swMounted = true;
+            break;
+          }
+          await sleep(150);
+        }
+        if (!swMounted) {
+          selfShotResult = { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified' };
+          return { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified', selfShotResult };
+        }
+
+        // ① 选择拍摄时间*（Calendar portal）
+        const dpBtn = await page
+          .evaluate(() => {
+            const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+            const btn = modal?.querySelector('button.DatePicker-Button');
+            if (!btn) return null;
+            btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
+            const r = btn.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 24), h: Math.max(r.height, 24) };
+          })
+          .catch(() => null);
+        if (!dpBtn) {
+          selfShotResult = { ok: false, status: 'unverified', reason: 'self_shot_date_button_not_found' };
+          return { ok: false, status: 'unverified', reason: selfShotResult.reason, selfShotResult };
+        }
+        await zhaClickAt(page, dpBtn, '打开拍摄时间选择器', step);
+        const calDeadline = Date.now() + timeoutMs;
+        let calReady = false;
+        while (Date.now() < calDeadline) {
+          calReady = await page
+            .evaluate(() =>
+              Boolean(document.querySelector('div.Calendar.Calendar--hasBottomTool, div.Calendar'))
+            )
+            .catch(() => false);
+          if (calReady) break;
+          await sleep(150);
+        }
+        if (!calReady) {
+          selfShotResult = { ok: false, status: 'unverified', reason: 'self_shot_calendar_not_opened' };
+          return { ok: false, status: 'unverified', reason: selfShotResult.reason, selfShotResult };
+        }
+
+        let dayCell = null;
+        if (parsedDate.mode === 'today') {
+          dayCell = await page
+            .evaluate(() => {
+              const td =
+                document.querySelector('div.Calendar td.Calendar-day.is-today:not(.is-disabled)') ||
+                document.querySelector('td.Calendar-day.is-today:not(.is-disabled)');
+              if (!td) return null;
+              td.scrollIntoView && td.scrollIntoView({ block: 'center' });
+              const r = td.getBoundingClientRect();
+              return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16), text: String(td.textContent || '').trim() };
+            })
+            .catch(() => null);
+        } else {
+          for (let nav = 0; nav < 24; nav++) {
+            const curYM = await page
+              .evaluate(() => {
+                const el = document.querySelector('div.Calendar .Calendar-topToolDate, .Calendar-topToolDate');
+                const t = String(el?.textContent || '').replace(/\s+/g, '');
+                const m = /(\d{4})年(\d{1,2})月/.exec(t);
+                if (!m) return null;
+                return { year: Number(m[1]), month: Number(m[2]), raw: t };
+              })
+              .catch(() => null);
+            if (!curYM) break;
+            const curIdx = curYM.year * 12 + curYM.month;
+            const wantIdx = parsedDate.year * 12 + parsedDate.month;
+            if (curIdx === wantIdx) break;
+            const dirSel = wantIdx < curIdx ? '.Calendar-topToolButton--prevMonth' : '.Calendar-topToolButton--nextMonth';
+            const navBtn = await page
+              .evaluate((sel) => {
+                const b = document.querySelector(`div.Calendar ${sel}, ${sel}`);
+                if (!b) return null;
+                const r = b.getBoundingClientRect();
+                return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+              }, dirSel)
+              .catch(() => null);
+            if (!navBtn) break;
+            await zhaClickAt(page, navBtn, `翻页拍摄日期:${wantIdx < curIdx ? '上月' : '下月'}`, step);
+            await sleep(150);
+          }
+          dayCell = await page
+            .evaluate(({ day, year, month }) => {
+              const header = String(document.querySelector('div.Calendar .Calendar-topToolDate, .Calendar-topToolDate')?.textContent || '').replace(/\s+/g, '');
+              const m = /(\d{4})年(\d{1,2})月/.exec(header);
+              if (m && (Number(m[1]) !== year || Number(m[2]) !== month)) return null;
+              const tds = [...document.querySelectorAll('div.Calendar td.Calendar-day:not(.is-disabled):not(.is-not-this-month), td.Calendar-day:not(.is-disabled):not(.is-not-this-month)')];
+              const hit = tds.find((td) => String(td.textContent || '').trim() === String(day));
+              if (!hit) return null;
+              hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+              const r = hit.getBoundingClientRect();
+              return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16), text: String(hit.textContent || '').trim() };
+            }, { day: parsedDate.day, year: parsedDate.year, month: parsedDate.month })
+            .catch(() => null);
+        }
+        if (!dayCell) {
+          selfShotResult = { ok: false, status: 'unverified', reason: `self_shot_date_day_not_available:${parsedDate.raw}` };
+          return { ok: false, status: 'unverified', reason: selfShotResult.reason, selfShotResult };
+        }
+        await zhaClickAt(page, dayCell, `选择拍摄日期:${parsedDate.raw}`, step);
+        const dateVerifyDeadline = Date.now() + Math.min(timeoutMs, 1500);
+        let dateOk = false;
+        while (Date.now() < dateVerifyDeadline) {
+          dateOk = await page
+            .evaluate(() => {
+              const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+              const btn = modal?.querySelector('button.DatePicker-Button');
+              if (!btn) return false;
+              return !btn.querySelector?.('.css-1gq2p79') && !String(btn.textContent || '').includes('*');
+            })
+            .catch(() => false);
+          if (dateOk) break;
+          await sleep(120);
+        }
+        if (!dateOk) {
+          selfShotResult = { ok: false, status: 'unverified', reason: `self_shot_date_not_verified:${parsedDate.raw}` };
+          return { ok: false, status: 'unverified', reason: selfShotResult.reason, selfShotResult };
+        }
+
+        // R19-D1 级联下拉加固 helper：确认 Calendar 已关闭 → 滚入视口并重测触发器 → clickVerified 打开
+        // → 等待 aria-expanded="true" 与 body portal options 挂载（首轮未展开或 0 项时仅 DOM .click() 重试 1 次）
+        const openAndPickCascadingOption = async ({
+          kind,
+          wrapperSel,
+          textPrefix,
+          triggerLabel,
+          pickLabel,
+          wantExact,
+          wantNorm,
+          ensureCalendarClosed = false,
+        }) => {
+          let calendarClosed = true;
+          if (ensureCalendarClosed) {
+            const isCalVis = () =>
+              page
+                .evaluate(() =>
+                  [...document.querySelectorAll('div.Calendar.Calendar--hasBottomTool, div.Calendar')].some((el) => {
+                    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+                    return r.width > 0 && r.height > 0;
+                  })
+                )
+                .catch(() => false);
+            if (await isCalVis()) {
+              calendarClosed = false;
+              const calDeadline = Date.now() + 1000;
+              let escSent = false;
+              while (Date.now() < calDeadline) {
+                await sleep(150);
+                if (!(await isCalVis())) {
+                  calendarClosed = true;
+                  break;
+                }
+                if (!escSent && calDeadline - Date.now() < 750) {
+                  escSent = true;
+                  await page.keyboard?.press?.('Escape').catch(() => {});
+                }
+              }
+            }
+          }
+
+          const readTrigger = (doScroll = false) =>
+            page
+              .evaluate(
+                ({ wSel, prefix, scroll }) => {
+                  const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+                  const btn =
+                    modal?.querySelector(`${wSel} button[role="combobox"]`) ||
+                    [...(modal?.querySelectorAll('button[role="combobox"]') || [])].find((b) =>
+                      String(b.textContent || '').replace(/[\s\u200b]+/g, '').startsWith(prefix)
+                    );
+                  if (!btn) return null;
+                  if (scroll && btn.scrollIntoView) btn.scrollIntoView({ block: 'center' });
+                  const r = btn.getBoundingClientRect();
+                  return {
+                    x: r.x + r.width / 2,
+                    y: r.y + r.height / 2,
+                    w: Math.max(r.width, 24),
+                    h: Math.max(r.height, 24),
+                    ariaExpanded: btn.getAttribute?.('aria-expanded') ?? null,
+                  };
+                },
+                { wSel: wrapperSel, prefix: textPrefix, scroll: doScroll }
+              )
+              .catch(() => null);
+
+          const firstTrig = await readTrigger(true);
+          if (!firstTrig) {
+            return {
+              ok: false,
+              reason: `${kind}_combobox_not_found`,
+              diag: { calendarClosed, triggerFound: false, ariaExpanded: null, popoverCount: 0, optionsFound: 0, optionTexts: [] },
+            };
+          }
+          await sleep(120);
+          const freshTrig = (await readTrigger(false)) || firstTrig;
+          await zhaClickAt(page, freshTrig, triggerLabel, step);
+
+          const scanPortal = () =>
+            page
+              .evaluate(
+                ({ wSel, prefix, exact, norm }) => {
+                  const isVis = (el) => {
+                    if (!el) return false;
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                  };
+                  const normRegion = (s) =>
+                    String(s || '')
+                      .replace(/[\s\u200b*]+/g, '')
+                      .replace(/(特别行政区|维吾尔自治区|壮族自治区|回族自治区|自治区|省|市)$/, '');
+                  const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+                  const trig =
+                    modal?.querySelector(`${wSel} button[role="combobox"]`) ||
+                    [...(modal?.querySelectorAll('button[role="combobox"]') || [])].find((b) =>
+                      String(b.textContent || '').replace(/[\s\u200b]+/g, '').startsWith(prefix)
+                    );
+                  const ariaExpanded = trig?.getAttribute?.('aria-expanded') ?? null;
+                  const popoverCount = [...document.querySelectorAll('div.Popover-content')].filter(isVis).length;
+                  const opts = [
+                    ...document.querySelectorAll(
+                      'div.Popover-content div.Select-list[role="listbox"] button.Select-option[role="option"], div.Popover-content [role="option"], div.Select-list[role="listbox"] button.Select-option, [role="listbox"] [role="option"]'
+                    ),
+                  ].filter(isVis);
+                  const texts = opts.map((b) => String(b.textContent || '').replace(/[\s\u200b]+/g, ' ').trim()).filter(Boolean);
+                  const hit =
+                    opts.find((b) => String(b.textContent || '').replace(/[\s\u200b]+/g, '') === exact) ||
+                    (norm ? opts.find((b) => normRegion(b.textContent) === norm) : null) ||
+                    opts.find((b) => String(b.textContent || '').replace(/[\s\u200b]+/g, '').includes(exact));
+                  let hitLoc = null;
+                  if (hit) {
+                    hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+                    const r = hit.getBoundingClientRect();
+                    hitLoc = {
+                      x: r.x + r.width / 2,
+                      y: r.y + r.height / 2,
+                      w: Math.max(r.width, 16),
+                      h: Math.max(r.height, 16),
+                      text: String(hit.textContent || '').replace(/[\s\u200b]+/g, ' ').trim(),
+                    };
+                  }
+                  return { ariaExpanded, popoverCount, optionsFound: opts.length, optionTexts: texts.slice(0, 12), hit: hitLoc };
+                },
+                { wSel: wrapperSel, prefix: textPrefix, exact: wantExact, norm: wantNorm }
+              )
+              .catch(() => ({ ariaExpanded: null, popoverCount: 0, optionsFound: 0, optionTexts: [], hit: null }));
+
+          const waitStart = Date.now();
+          const waitDeadline = waitStart + timeoutMs;
+          let retriedDom = false;
+          let snap = { ariaExpanded: null, popoverCount: 0, optionsFound: 0, optionTexts: [], hit: null };
+          while (Date.now() < waitDeadline) {
+            snap = await scanPortal();
+            if (snap.optionsFound > 0) break;
+            if (!retriedDom && Date.now() - waitStart >= Math.min(900, Math.floor(timeoutMs / 2))) {
+              retriedDom = true;
+              if (snap.ariaExpanded !== 'true' || snap.optionsFound === 0) {
+                await page
+                  .evaluate(
+                    ({ wSel, prefix }) => {
+                      const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+                      const btn =
+                        modal?.querySelector(`${wSel} button[role="combobox"]`) ||
+                        [...(modal?.querySelectorAll('button[role="combobox"]') || [])].find((b) =>
+                          String(b.textContent || '').replace(/[\s\u200b]+/g, '').startsWith(prefix)
+                        );
+                      if (btn && btn.getAttribute?.('aria-expanded') !== 'true') btn.click();
+                      else if (btn) {
+                        btn.click();
+                      }
+                    },
+                    { wSel: wrapperSel, prefix: textPrefix }
+                  )
+                  .catch(() => {});
+              }
+            }
+            await sleep(150);
+          }
+
+          const diag = {
+            calendarClosed,
+            triggerFound: true,
+            ariaExpanded: snap.ariaExpanded,
+            popoverCount: snap.popoverCount,
+            optionsFound: snap.optionsFound,
+            optionTexts: snap.optionTexts,
+          };
+          if (!snap.hit) {
+            return { ok: false, reason: `${kind}_not_found:${wantExact}`, diag };
+          }
+          await sleep(80);
+          const freshOptSnap = await scanPortal();
+          const targetOpt = freshOptSnap.hit || snap.hit;
+          await zhaClickAt(page, targetOpt, `${pickLabel}:${targetOpt.text || wantExact}`, step);
+          await humanDelay(300, 600, step);
+          return { ok: true, diag: { ...diag, picked: targetOpt.text || wantExact } };
+        };
+
+        // ② 省份*（portal 级联 combobox，确保 Calendar 已完全关闭）
+        const provPick = await openAndPickCascadingOption({
+          kind: 'self_shot_province',
+          wrapperSel: 'div.css-1n25x0z',
+          textPrefix: '省份',
+          triggerLabel: '打开省份下拉',
+          pickLabel: '选择省份',
+          wantExact: zhihuCompact(provStr),
+          wantNorm: normalizeZhihuRegion(provStr),
+          ensureCalendarClosed: true,
+        });
+        if (!provPick.ok) {
+          const reason =
+            provPick.reason === 'self_shot_province_combobox_not_found'
+              ? 'self_shot_province_combobox_not_found'
+              : `self_shot_province_not_found:${provStr}`;
+          selfShotResult = { ok: false, status: 'unverified', reason };
+          return { ok: false, status: 'unverified', reason, diag: provPick.diag, selfShotResult };
+        }
+        const provOk = await page
+          .evaluate(() => {
+            const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+            const btn = modal?.querySelector('div.css-1n25x0z button[role="combobox"]');
+            if (!btn) return true;
+            return !btn.querySelector?.('.css-1gq2p79') && !String(btn.textContent || '').includes('*');
+          })
+          .catch(() => true);
+        if (!provOk) {
+          selfShotResult = { ok: false, status: 'unverified', reason: `self_shot_province_not_verified:${provStr}` };
+          return { ok: false, status: 'unverified', reason: selfShotResult.reason, diag: provPick.diag, selfShotResult };
+        }
+
+        // ③ 城市*（严格在选省之后打开；复用同一级联加固 helper）
+        const cityPick = await openAndPickCascadingOption({
+          kind: 'self_shot_city',
+          wrapperSel: 'div.css-4m2qh9',
+          textPrefix: '城市',
+          triggerLabel: '打开城市下拉',
+          pickLabel: '选择城市',
+          wantExact: zhihuCompact(cityStr),
+          wantNorm: normalizeZhihuRegion(cityStr),
+          ensureCalendarClosed: false,
+        });
+        if (!cityPick.ok) {
+          const reason =
+            cityPick.reason === 'self_shot_city_combobox_not_found'
+              ? 'self_shot_city_combobox_not_found'
+              : `self_shot_city_not_found:${cityStr}`;
+          selfShotResult = { ok: false, status: 'unverified', reason };
+          return { ok: false, status: 'unverified', reason, diag: cityPick.diag, selfShotResult };
+        }
+        const cityOk = await page
+          .evaluate(() => {
+            const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+            const btn = modal?.querySelector('div.css-4m2qh9 button[role="combobox"]');
+            if (!btn) return true;
+            return !btn.querySelector?.('.css-1gq2p79') && !String(btn.textContent || '').includes('*');
+          })
+          .catch(() => true);
+        if (!cityOk) {
+          selfShotResult = { ok: false, status: 'unverified', reason: `self_shot_city_not_verified:${cityStr}` };
+          return { ok: false, status: 'unverified', reason: selfShotResult.reason, diag: cityPick.diag, selfShotResult };
+        }
+
+        selfShotResult = { ok: true, status: 'applied', actual: true, date: dateStr, province: provStr, city: cityStr };
+      } else {
+        // selfShot === false：不开启，若当前为 ON 则点击关闭并回读
+        const curSw = await page
+          .evaluate(() => {
+            const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+            const lbl = modal?.querySelector('label.Switch');
+            const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+            if (!inp) return null;
+            const target = lbl || inp;
+            const r = target.getBoundingClientRect();
+            return { checked: Boolean(inp.checked), x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 16), h: Math.max(r.height, 16) };
+          })
+          .catch(() => null);
+        if (curSw?.checked) {
+          await zhaClickAt(page, curSw, '关闭自行拍摄开关', step);
+          await sleep(250);
+          await page
+            .evaluate(() => {
+              const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+              const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+              if (inp && inp.checked) inp.click();
+            })
+            .catch(() => {});
+          await sleep(200);
+        }
+        const selfOk = await page
+          .evaluate(() => {
+            const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
+            const inp = modal?.querySelector('label.Switch > input.Switch-input[type="checkbox"], input.Switch-input[type="checkbox"]');
+            return inp ? Boolean(inp.checked) === false : null;
+          })
+          .catch(() => null);
+        if (selfOk !== true) {
+          selfShotResult = { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified' };
+          return { ok: false, status: 'unverified', reason: 'content_source_self_shot_not_verified', selfShotResult };
+        }
+        selfShotResult = { ok: true, status: 'applied', actual: false };
       }
-      selfShotResult = { ok: true, status: 'applied', actual: selfShot };
     }
-    // R19-A2 / 4C-4：等「确认添加」按钮变为可用后再点击（按文案精确匹配并过滤退出态弹窗）
-    const confirmDeadline = Date.now() + timeoutMs;
-    let confirm = null;
-    while (Date.now() < confirmDeadline) {
-      confirm = await page
+
+    // R19-C2 确认前双守卫：
+    // ① button 自身 disabled=false && aria-disabled!=='true'
+    // ② 弹窗内不再有含 '*' / .css-1gq2p79 的必填未填按钮（self_shot=true 时「确认添加」全程不是 DOM disabled！）
+    const remainingRequired = await queryRequiredButtons();
+    if (remainingRequired.length > 0) {
+      return {
+        ok: false,
+        status: 'unverified',
+        reason: 'content_source_required_fields_remaining',
+        diag: { remainingRequired },
+        selfShotResult,
+      };
+    }
+
+    // 重新量取「确认添加」矩形（self_shot=true 展开后弹窗变高，绝不缓存旧坐标）
+    const measureConfirm = () =>
+      page
         .evaluate(() => {
           const modal = [...document.querySelectorAll('.Modal')].find((m) => {
             const r = m.getBoundingClientRect ? m.getBoundingClientRect() : { width: 1, height: 1 };
@@ -790,20 +1554,26 @@ export async function setZhihuArticleContentSource(page, value, selfShot, { step
           });
           const btn =
             [...(modal?.querySelectorAll('button') || [])].find((b) => /确认添加/.test(String(b.textContent || ''))) ||
-            modal?.querySelector('button.css-1m4nhvn, button.Button--primary');
+            modal?.querySelector('button.Button--primary.Button--blue, button.css-7uw0ru, button.css-1m4nhvn, button.Button--primary');
           if (!btn) return null;
           const ariaDis = btn.getAttribute?.('aria-disabled') === 'true';
           if (btn.disabled || ariaDis) return { disabled: true, ariaDisabled: ariaDis };
+          btn.scrollIntoView && btn.scrollIntoView({ block: 'center' });
           const r = btn.getBoundingClientRect();
           return { disabled: false, x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 24), h: Math.max(r.height, 24) };
         })
         .catch(() => null);
+
+    const confirmDeadline = Date.now() + timeoutMs;
+    let confirm = null;
+    while (Date.now() < confirmDeadline) {
+      confirm = await measureConfirm();
       if (confirm && !confirm.disabled) break;
       await sleep(150);
     }
     if (!confirm || confirm.disabled) return { ok: false, status: 'unverified', reason: 'content_source_confirm_disabled', selfShotResult };
-    await zhaClickAt(page, confirm, '确认添加内容来源', step);
-    const deadline = Date.now() + timeoutMs;
+    await zhaClickAt(page, confirm, '确认添加内容来源', step, { texts: ['确认添加'], cls: 'Button--primary', contains: true });
+    const deadline = Date.now() + Math.max(timeoutMs, 2500);
     let closed = false;
     let rowText = '';
     let retriedConfirm = false;
@@ -830,14 +1600,14 @@ export async function setZhihuArticleContentSource(page, value, selfShot, { step
         rowText = st.rowText;
         break;
       }
-      if (!retriedConfirm && deadline - Date.now() < timeoutMs - 900) {
+      if (!retriedConfirm && deadline - Date.now() < Math.max(timeoutMs, 2500) - 900) {
         retriedConfirm = true;
         await page
           .evaluate(() => {
             const modal = [...document.querySelectorAll('.Modal')].find((m) => /添加内容来源/.test(m.textContent || ''));
             const btn =
               [...(modal?.querySelectorAll('button') || [])].find((b) => /确认添加/.test(String(b.textContent || ''))) ||
-              modal?.querySelector('button.css-1m4nhvn, button.Button--primary');
+              modal?.querySelector('button.Button--primary.Button--blue, button.css-7uw0ru, button.css-1m4nhvn, button.Button--primary');
             if (btn && !btn.disabled) btn.click();
           })
           .catch(() => {});
@@ -848,13 +1618,21 @@ export async function setZhihuArticleContentSource(page, value, selfShot, { step
         ok: false,
         status: 'unverified',
         reason: 'content_source_modal_not_closed',
-        diag: { modalSnippet: lastModalDiag?.modalSnippet || '', rowText: lastModalDiag?.rowText || '' },
+        diag: { modalSnippet: lastModalDiag?.modalSnippet || '', rowText: lastModalDiag?.rowText || '', remainingRequired },
         selfShotResult,
       };
     }
-    return { ok: true, status: 'applied', actual: label, rowText: rowText || label, selfShotResult };
+    return {
+      ok: true,
+      status: 'applied',
+      actual: label,
+      rowText: rowText || label,
+      selfShotResult,
+      diag: { sourceSelected: label, srcExpanded: srcRead?.expanded ?? null, selfShot: selfShot ?? null, remainingRequired: [], confirmClicked: true, modalClosed: true },
+    };
   } finally {
-    // R19-A2：无论成功/失败，退出前必须收起残留弹窗，避免遮挡后续 schedule_at！
+    // R19-A2 / R19-C2：无论成功/失败，退出前先收起 Calendar/Popover，再收起残留弹窗，避免遮挡后续 schedule_at！
+    await closeZhihuOpenPopoverIfAny(page).catch(() => {});
     await closeZhihuContentSourceModalIfOpen(page, step).catch(() => {});
   }
 }
@@ -893,6 +1671,9 @@ async function afterBody({ page, args, STEP, job, fieldsReport }) {
   const wantReward = args.rewardSetting ?? job?.fields?.reward_setting;
   const wantSource = args.contentSource ?? job?.fields?.content_source;
   const wantSelfShot = args.selfShot ?? job?.fields?.self_shot;
+  const wantSelfShotDate = args.selfShotDate ?? job?.fields?.self_shot_date;
+  const wantSelfShotProvince = args.selfShotProvince ?? job?.fields?.self_shot_province;
+  const wantSelfShotCity = args.selfShotCity ?? job?.fields?.self_shot_city;
   const wantSchedule = args.scheduleAt ?? job?.fields?.schedule_at;
   const expectLabels = [];
   if (wantDecl !== undefined && wantDecl !== null && String(wantDecl).trim() !== '') expectLabels.push('创作声明');
@@ -955,26 +1736,53 @@ async function afterBody({ page, args, STEP, job, fieldsReport }) {
     }
   }
 
-  // Wave 4C 内容来源（enum + 可选自行拍摄）；两个都未设 → 严格 skip-unset
+  // Wave 4C / R19-C2 内容来源（enum + 可选自行拍摄及三必填项）；未设 → 严格 skip-unset
   if ((wantSource === undefined || wantSource === null || String(wantSource).trim() === '') && (wantSelfShot === undefined || wantSelfShot === null)) {
     if (fieldsReport) {
       fieldsReport.skippedUnset('content_source', 'unset');
       fieldsReport.skippedUnset('self_shot', 'unset');
+      fieldsReport.skippedUnset('self_shot_date', 'unset');
+      fieldsReport.skippedUnset('self_shot_province', 'unset');
+      fieldsReport.skippedUnset('self_shot_city', 'unset');
     }
   } else if (wantSource === undefined || wantSource === null || String(wantSource).trim() === '') {
     warn(STEP, '内容来源未选择，self_shot 需配合 content_source，整组跳过');
     if (fieldsReport) {
       fieldsReport.skippedUnset('content_source', 'unset');
       fieldsReport.unverified('self_shot', job?.field_sources?.self_shot || 'args', String(wantSelfShot), 'content_source_required');
+      fieldsReport.skippedUnset('self_shot_date', 'unset');
+      fieldsReport.skippedUnset('self_shot_province', 'unset');
+      fieldsReport.skippedUnset('self_shot_city', 'unset');
     }
   } else {
-    const cr = await setZhihuArticleContentSource(page, wantSource, wantSelfShot, { step: STEP });
+    const cr = await setZhihuArticleContentSource(page, wantSource, wantSelfShot, {
+      step: STEP,
+      selfShotDate: wantSelfShotDate,
+      selfShotProvince: wantSelfShotProvince,
+      selfShotCity: wantSelfShotCity,
+    });
     if (cr.ok) {
       if (fieldsReport) fieldsReport.applied('content_source', job?.field_sources?.content_source || 'args', String(wantSource), 'applied', cr.actual);
       if (wantSelfShot === undefined || wantSelfShot === null) {
-        if (fieldsReport) fieldsReport.skippedUnset('self_shot', 'unset');
+        if (fieldsReport) {
+          fieldsReport.skippedUnset('self_shot', 'unset');
+          fieldsReport.skippedUnset('self_shot_date', 'unset');
+          fieldsReport.skippedUnset('self_shot_province', 'unset');
+          fieldsReport.skippedUnset('self_shot_city', 'unset');
+        }
       } else {
         if (fieldsReport) fieldsReport.applied('self_shot', job?.field_sources?.self_shot || 'args', wantSelfShot, 'applied', String(wantSelfShot));
+        if (wantSelfShot === true) {
+          if (fieldsReport) {
+            fieldsReport.applied('self_shot_date', job?.field_sources?.self_shot_date || 'args', String(wantSelfShotDate), 'applied', cr.selfShotResult?.date || String(wantSelfShotDate));
+            fieldsReport.applied('self_shot_province', job?.field_sources?.self_shot_province || 'args', String(wantSelfShotProvince), 'applied', cr.selfShotResult?.province || String(wantSelfShotProvince));
+            fieldsReport.applied('self_shot_city', job?.field_sources?.self_shot_city || 'args', String(wantSelfShotCity), 'applied', cr.selfShotResult?.city || String(wantSelfShotCity));
+          }
+        } else if (fieldsReport) {
+          fieldsReport.skippedUnset('self_shot_date', 'unset');
+          fieldsReport.skippedUnset('self_shot_province', 'unset');
+          fieldsReport.skippedUnset('self_shot_city', 'unset');
+        }
       }
     } else if (cr.status === 'failed') {
       warn(STEP, `内容来源失败（${cr.reason}）`);

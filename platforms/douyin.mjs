@@ -69,6 +69,7 @@ import { selectMusic, readApplied, closeMusicPanel } from '../lib/douyin-music.m
 import { selectAlbum, assertAlbum } from '../lib/douyin-album.mjs';
 import { resolveScheduleAt } from '../lib/douyin-schedule.mjs';
 import { closeSyncPublishSwitch, readDouyinPublishRadios, setDouyinVisibilityRadio, setDouyinDownloadRadio, setDouyinLocationSelect } from '../lib/form-controls.mjs';
+import { verifyDouyinSchedule, editDouyinImageCover } from '../lib/form-controls.mjs';
 
 const STEP = 'douyin';
 
@@ -105,6 +106,9 @@ runDriver(async () => {
     if (args.visibility === undefined && job.fields?.visibility !== undefined) args.visibility = job.fields.visibility;
     if (args.allowDownload === undefined && job.fields?.allow_download !== undefined) args.allowDownload = job.fields.allow_download;
     if (args.location === undefined && job.fields?.location !== undefined) args.location = job.fields.location;
+    // Wave 5A-1：schedule_at 只读校验 + fields.cover 独立封面路由
+    if (args.scheduleAt === undefined && job.fields?.schedule_at !== undefined) args.scheduleAt = job.fields.schedule_at;
+    if (args.cover === undefined && job.fields?.cover !== undefined) args.cover = job.fields.cover;
     if (args.autoPublish === undefined && args['auto-publish'] === undefined) {
       args.autoPublish = job.allowed_endpoint === 'auto_publish';
     }
@@ -143,7 +147,10 @@ runDriver(async () => {
   //   抖音支持「定时发布」：上传时把发布时间设成未来某刻，平台到点自动发。
   //   这条路径会**代替**「停在发布前」——脚本自己点「发布」提交定时。
   //   其他线不传 → 行为与从前完全一样（仍停在发布前等人工点）。
-  const scheduleSpec = args.scheduleAt || args['schedule-at'] || '';
+  const rawScheduleSpec = args.scheduleAt !== undefined ? args.scheduleAt : (args['schedule-at'] ?? '');
+  const isScheduleReadonlyVerify =
+    rawScheduleSpec === true || /^(readonly_verify|verified_readonly)$/i.test(String(rawScheduleSpec || '').trim());
+  const scheduleSpec = isScheduleReadonlyVerify ? '' : String(rawScheduleSpec || '').trim();
   const scheduleAt = scheduleSpec ? resolveScheduleAt(scheduleSpec) : null;
   // 合集：**显式值才动**（R11 选择性执行收敛）：publish.json/命令行没给 = 不再回退 config
   // 自动选合集（旧兜底让「上游删字段=关字段」失效，R10 code-audit F-2）。
@@ -879,6 +886,9 @@ runDriver(async () => {
     const needRadioScan = anyRadioVal(args.visibility) || anyRadioVal(args.allowDownload) || anyRadioVal(args.location);
     if (!needRadioScan) {
       log(STEP, '发布设置 3 项（visibility/allow_download/location）全部未给值 → 跳过发布设置读数与写操作（skip-unset 快速通道，零扫描零写；「同时发布」防误开兜底已在 8.4 无条件跑过）');
+      fieldsReport.skippedUnset('visibility', 'unset');
+      fieldsReport.skippedUnset('allow_download', 'unset');
+      fieldsReport.skippedUnset('location', 'unset');
     } else {
       const radioRead = await readDouyinPublishRadios(page);
       log(STEP, '发布设置读数（R16-A）：' + JSON.stringify(radioRead));
@@ -911,15 +921,32 @@ runDriver(async () => {
     }
   }
 
-  // ── 8.5 定时发布（picture 线已撤，douyin.image 定时标 unsupported）──────
-  //   WP0 封口：移除独立定时直点分支；即便传了 scheduleAt 也不选定时、不点发布，
-  //   更禁止从定时静默降级为立即发布。
+  // ── 8.45 定时发布（Wave 6A-fix D1：先于 /poster/ 封面编辑运行，避免跨路由后设置区 DOM 未水合导致 datetime_input_not_shown）──
+  let scheduleVerifyRes = null;
+  if (isScheduleReadonlyVerify) {
+    scheduleVerifyRes = await verifyDouyinSchedule(page, { step: STEP });
+    if (!scheduleVerifyRes.ok) {
+      warn(STEP, `图文定时发布只读校验未通过：${scheduleVerifyRes.reason || 'unknown'}`);
+    }
+  }
   const scheduleBlocked = Boolean(scheduleSpec || scheduleAt);
   if (scheduleBlocked) {
     warn(
       STEP,
       `douyin.image 不支持定时发布（scheduleAt=${scheduleSpec || scheduleAt?.target}）—— 已阻止定时操作，不会立即发布`
     );
+  }
+
+  // ── 8.48 Wave 5A-1：图文编辑封面（独立路由 /publish/poster/，严格 skip-unset）────
+  const wantImageCover = args.cover !== undefined && args.cover !== null && String(args.cover).trim() !== '' && args.cover !== false ? args.cover : null;
+  let coverEditRes = null;
+  if (wantImageCover !== null) {
+    coverEditRes = await editDouyinImageCover(page, wantImageCover, { step: STEP });
+    if (coverEditRes.ok) {
+      log(STEP, `图文封面编辑完成 ✓（mode=${coverEditRes.mode}, grid=${coverEditRes.gridAfter}）`);
+    } else {
+      warn(STEP, `图文封面编辑未确认：${coverEditRes.reason || 'unknown'}`);
+    }
   }
 
   // ── 8. 收尾复核：图集必须在**最后**是齐的 ───────────────────────────
@@ -1080,7 +1107,7 @@ runDriver(async () => {
     job,
     fieldsReport,
     risks: driverRisks,
-    expectedFields: ['title', 'body_file', 'images', 'tags', 'collection', 'music', 'ai_generated', 'same_publish', 'visibility', 'allow_download', 'location'],
+    expectedFields: ['title', 'body_file', 'images', 'tags', 'collection', 'music', 'ai_generated', 'same_publish', 'visibility', 'allow_download', 'location', 'schedule_at', 'cover'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {
@@ -1113,6 +1140,28 @@ runDriver(async () => {
       } else if (job?.fields?.ai_generated === false) {
         fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', false, false);
       } else fieldsReport.skippedUnset('ai_generated', 'unset');
+      if (isScheduleReadonlyVerify) {
+        if (scheduleVerifyRes?.ok) {
+          fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(rawScheduleSpec), 'verified_readonly', scheduleVerifyRes.defaultAt);
+        } else {
+          fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(rawScheduleSpec), scheduleVerifyRes?.reason || 'verify_failed');
+        }
+      } else if (scheduleBlocked) {
+        fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', scheduleSpec || scheduleAt?.target, 'schedule_blocked_unsupported');
+      } else {
+        fieldsReport.skippedUnset('schedule_at', 'unset');
+      }
+      if (wantImageCover !== null) {
+        if (coverEditRes?.ok) {
+          fieldsReport.applied('cover', job?.field_sources?.cover || 'args', String(wantImageCover), coverEditRes.status || 'applied', { mode: coverEditRes.mode, gridAfter: coverEditRes.gridAfter });
+        } else if (coverEditRes?.status === 'failed') {
+          fieldsReport.failed('cover', job?.field_sources?.cover || 'args', String(wantImageCover), 'failed', coverEditRes.reason);
+        } else {
+          fieldsReport.unverified('cover', job?.field_sources?.cover || 'args', String(wantImageCover), coverEditRes?.reason || 'cover_edit_unverified');
+        }
+      } else {
+        fieldsReport.skippedUnset('cover', 'unset');
+      }
     },
   });
 

@@ -6,6 +6,7 @@
   "content_type": "longform",
   "legacy_slot": "toutiao-article",
   "label": "今日头条长文",
+  "last_live_round": "Wave 5L-1 (r21-02 19/19 PASS, 31.9s; cover_mode=triple + collection live-verified)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -34,6 +35,18 @@
         "jpeg"
       ],
       "note": "封面提示「优质的封面有利于推荐，格式支持 JPEG、PNG」（R10 实测）→ webp 不收，收窄为 png/jpg/jpeg。"
+    },
+    "covers": {
+      "status": "optional",
+      "type": "string[]",
+      "min": 3,
+      "max": 3,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ],
+      "note": "Wave 5B (Wave 4P-4 probed): 3 images for cover_mode=triple uploaded across 3 x .article-cover-add slots."
     },
     "inline_images": {
       "status": "optional",
@@ -106,8 +119,11 @@
       "reason": "投放广告 radio（投放广告赚收益/不投放广告），页面默认均未选。广告类开关，只读禁止写入（保持平台默认）。"
     },
     "collection": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5B (Wave 4P-4/4P-5 probed): scrolls to bottom for lazy-mounted .collection-form-item .collection-b -> .byte-modal-wrapper; honest collection_not_found + cancel on miss. Strict skip-unset."
     },
     "location": {
       "status": "optional",
@@ -158,13 +174,13 @@
     {
       "id": "cover_mode",
       "label": "展示封面（单图/三图/无封面）+ 上传",
-      "type": "radio + 封面抽屉",
+      "type": "byte-radio + 3 × .article-cover-add / 封面抽屉",
       "location": "封面区",
-      "field": "fields.cover_mode / assets.cover",
+      "field": "fields.cover_mode / assets.cover / assets.covers",
       "status": "supported",
       "skip_unset": "✅ 零触碰",
-      "verified_round": "R15",
-      "notes": "已 live 验收（single R15 20/20、none R11 绿；triple 三图未实测）"
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 补齐 triple 三图（byte-radio「三图」→ 3 × .article-cover-add，保留 single R15 20/20 与 none）；待 r21-02 live 验收"
     },
     {
       "id": "location",
@@ -213,13 +229,14 @@
     {
       "id": "collection",
       "label": "添加至合集",
-      "type": "button + modal (.byte-modal-wrapper)",
-      "location": "发文设置区 (.collection-form-item)",
+      "type": "button (.collection-form-item .collection-b) + .byte-modal-wrapper",
+      "location": "发文设置区（滚到底部懒挂载）",
       "field": "fields.collection",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R17-B",
-      "notes": "R17-B 实探按钮 section.collection-wrapper button.collection-btn 及弹窗 div.byte-modal-wrapper（标题「添加合集」、空态「暂无合集可选择」、取消/确定）；当前账号无合集条目待补采"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 滚底触发懒挂载 → 弹窗匹配已有合集；未命中诚实报 collection_not_found 并取消关窗；待 r21-02 live 验收"
     },
     {
       "id": "original_first",

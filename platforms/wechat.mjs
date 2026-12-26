@@ -202,13 +202,13 @@ async function uploadImage(token, file, retry = true) {
   }
 }
 
-async function pushDraft(token, { title, content, mediaIds, openComment = false }) {
+async function pushDraft(token, { title, content, mediaIds, openComment = false, onlyFansComment = false }) {
   return addDraft(token, {
     article_type: 'newspic',
     title,
     content,
     need_open_comment: openComment ? 1 : 0,
-    only_fans_can_comment: 0,
+    only_fans_can_comment: onlyFansComment ? 1 : 0,
     image_info: { image_list: mediaIds.map((image_media_id) => ({ image_media_id })) },
   });
 }
@@ -476,6 +476,24 @@ async function main() {
     args.openComment === true ||
     args['open-comment'] === true ||
     job?.fields?.open_comment === true;
+  const hasOnlyFans =
+    args.onlyFansComment !== undefined ||
+    args['only-fans-comment'] !== undefined ||
+    job?.fields?.only_fans_comment !== undefined;
+  const onlyFansComment =
+    args.onlyFansComment === true ||
+    args['only-fans-comment'] === true ||
+    job?.fields?.only_fans_comment === true;
+  const hasReward =
+    args.rewardEnabled !== undefined ||
+    args['reward-enabled'] !== undefined ||
+    job?.fields?.reward_enabled !== undefined;
+  const rewardEnabled =
+    args.rewardEnabled === true ||
+    args.rewardEnabled === 'true' ||
+    args['reward-enabled'] === true ||
+    args['reward-enabled'] === 'true' ||
+    job?.fields?.reward_enabled === true;
   const collection = String(args.collection || job?.fields?.collection || '').trim();
   const claimSource =
     args.claimSource !== undefined
@@ -487,7 +505,7 @@ async function main() {
           : '';
   const wantAi = args.aiGenerated === true || job?.fields?.ai_generated === true || claimSource === '1';
 
-  const draft = await pushDraft(token, { title, content, mediaIds, openComment });
+  const draft = await pushDraft(token, { title, content, mediaIds, openComment, onlyFansComment });
   if (!draft.media_id) {
     if (draft.errcode === 48001) {
       fail('48001：账号无 draft/add 权限（接口权限被回收？）。到后台「设置与开发-接口权限」核对。');
@@ -532,9 +550,9 @@ async function main() {
     const needBrowserSettings =
       !args['no-browser-settings'] &&
       process.env.CI !== '1' &&
-      Boolean(collection || claimSource || openComment);
+      Boolean(collection || claimSource || openComment || hasReward);
     if (needBrowserSettings && fs.existsSync(DRAFT_SETTINGS_SCRIPT)) {
-      console.log('· 进入 EgoLite 公众号草稿箱补填设置（留言/合集/创作来源，绝不点发布）…');
+      console.log('· 进入 EgoLite 公众号草稿箱补填设置（留言/合集/创作来源/赞赏，绝不点发布）…');
       const settingsResultFile = job?.receipt_file
         ? job.receipt_file.replace(/\.receipt\.json$/, '.draft-settings.json')
         : '';
@@ -551,6 +569,7 @@ async function main() {
           collection,
           claimSource,
           aiGenerated: wantAi,
+          ...(hasReward ? { rewardEnabled } : {}),
           handoff: true,
           configPath: args.configPath ?? (process.env.OP_CONFIG_PATH || ''),
           stateless: args.stateless ?? (process.env.OP_STATELESS === '1'),
@@ -599,6 +618,20 @@ async function main() {
       } else {
         fieldsReport.skippedUnset('open_comment', 'unset');
       }
+      if (hasOnlyFans) {
+        fieldsReport.applied('only_fans_comment', job.field_sources?.only_fans_comment || 'args', onlyFansComment, onlyFansComment ? 1 : 0, 'draft_api_per_draft');
+      } else {
+        fieldsReport.skippedUnset('only_fans_comment', 'unset');
+      }
+      if (hasReward) {
+        if (browserSettings?.settings?.reward_enabled?.applied) {
+          fieldsReport.applied('reward_enabled', job.field_sources?.reward_enabled || 'args', rewardEnabled, rewardEnabled, browserSettings.settings.reward_enabled.detail || '');
+        } else {
+          fieldsReport.unverified('reward_enabled', job.field_sources?.reward_enabled || 'args', rewardEnabled, browserSettings?.settings?.reward_enabled?.detail || 'browser_settings_not_applied');
+        }
+      } else {
+        fieldsReport.skippedUnset('reward_enabled', 'unset');
+      }
       if (collection) {
         if (browserSettings?.settings?.collection?.applied) {
           fieldsReport.applied('collection', job.field_sources?.collection || 'job', collection, collection);
@@ -643,7 +676,7 @@ async function main() {
         ok: true,
         endpoint: 'draft',
         sideEffect: slotState.sideEffect,
-        fieldsReport: fieldsReport.finalize(['title', 'body_file', 'images', 'open_comment', 'collection', 'ai_generated', 'claim_source']),
+        fieldsReport: fieldsReport.finalize(['title', 'body_file', 'images', 'open_comment', 'only_fans_comment', 'reward_enabled', 'collection', 'ai_generated', 'claim_source']),
         spaceId: browserSettings?.spaceId || '',
         spaceName: browserSettings?.spaceName || '',
         extra: {

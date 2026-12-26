@@ -63,6 +63,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {readArgs, requireArg, log, fail, warn, humanDelay, waitFor, shot, openSpaceAuto, getPage, closeStalePages, fillGuard, materialGuard, abs, slash, sleep, toPlainContent, spaceNameFor, pickFileWithRetry, result, runDriver, markSideEffect, createSlotFinisher } from '../lib/runtime.mjs';
+import { clickVerified } from '../lib/click.mjs';
 import * as cfg from '../lib/config.mjs';
 import { assertAutoAllowed } from '../lib/platforms.mjs';
 import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledger.mjs';
@@ -352,6 +353,462 @@ export async function setWeiboPostVisibility(page, vis, { step = STEP, hitAtFn =
     : { ok: false, why: 'visibility_readback_mismatch', visibility: key, label, actual: readBack.curText || readBack.trigText };
 }
 
+/**
+ * Wave 5B — 微博图文话题（TEXTAREA._input_1rz8r_8 内联输入 #<topic> 触发 _title_tmqhb_18 / _item_tmqhb_19 联想）。
+ * 严格 skip-unset：未传入或空数组直接跳过零点击。
+ */
+export async function setWeiboPostTopics(page, topics, { step = STEP } = {}) {
+  const list = (Array.isArray(topics) ? topics : [])
+    .map((t) => String(t || '').trim().replace(/^#+|#+$/g, ''))
+    .filter(Boolean);
+  if (!list.length) return { ok: true, skipped: true, applied: [], missing: [] };
+
+  const readVal = () =>
+    page
+      .evaluate(() => {
+        const ta = document.querySelector('textarea._input_1rz8r_8, textarea');
+        return ta ? String(ta.value || '') : '';
+      })
+      .catch(() => '');
+
+  const applied = [];
+  const missing = [];
+  for (const topic of list) {
+    const cur = await readVal();
+    if (cur.includes(`#${topic}#`)) {
+      applied.push(topic);
+      continue;
+    }
+    const taLoc = await page
+      .evaluate(() => {
+        const ta = document.querySelector('textarea._input_1rz8r_8, textarea');
+        if (!ta) return null;
+        ta.scrollIntoView && ta.scrollIntoView({ block: 'center' });
+        const r = ta.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 24) };
+      })
+      .catch(() => null);
+    if (!taLoc) {
+      missing.push(topic);
+      continue;
+    }
+    await clickVerified(page, {
+      locate: async () => taLoc,
+      want: {},
+      center: true,
+      settleMs: 80,
+      label: `聚焦微博正文框添加话题:${topic}`,
+      log: (_t, m) => log(step, m),
+    });
+    const sep = cur && !/\s$/.test(cur) ? ' ' : '';
+    const token = `${sep}#${topic}`;
+    if (typeof page.keyboard?.insertText === 'function') await page.keyboard.insertText(token);
+    else if (typeof page.keyboard?.type === 'function') await page.keyboard.type(token);
+
+    const opt = await waitFor(
+      async () =>
+        page
+          .evaluate((want) => {
+            const norm = (s) => String(s || '').replace(/^#+|#+$/g, '').replace(/\s+/g, '').toLowerCase();
+            const wantN = norm(want);
+            const items = [...document.querySelectorAll('div._item_tmqhb_19, li._item_tmqhb_19, [class*="_item_tmqhb_"]')].filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 10 && r.height > 8;
+            });
+            const hit =
+              items.find((el) => norm(el.textContent) === wantN) ||
+              items.find((el) => norm(el.textContent).includes(wantN));
+            if (!hit) return null;
+            const r = hit.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, text: String(hit.textContent || '').trim() };
+          }, topic)
+          .catch(() => null),
+      { timeout: 2000, interval: 150, step }
+    ).catch(() => null);
+
+    if (opt) {
+      await clickVerified(page, {
+        locate: async () => opt,
+        want: {},
+        center: true,
+        settleMs: 120,
+        label: `选择微博话题联想:${topic}`,
+        log: (_t, m) => log(step, m),
+      });
+    } else {
+      if (typeof page.keyboard?.insertText === 'function') await page.keyboard.insertText('#');
+      else if (typeof page.keyboard?.type === 'function') await page.keyboard.type('#');
+    }
+    await sleep(150);
+    const after = await readVal();
+    if (after.includes(`#${topic}#`) || after.toLowerCase().includes(`#${topic.toLowerCase()}#`)) {
+      applied.push(topic);
+    } else {
+      // Ensure closing # if suggestion click didn't insert one
+      if (after.includes(`#${topic}`) && !after.includes(`#${topic}#`)) {
+        if (typeof page.keyboard?.insertText === 'function') await page.keyboard.insertText('#');
+        await sleep(100);
+      }
+      const after2 = await readVal();
+      if (after2.includes(`#${topic}#`) || after2.toLowerCase().includes(`#${topic.toLowerCase()}#`)) applied.push(topic);
+      else missing.push(topic);
+    }
+  }
+  log(step, `微博话题 applied=${JSON.stringify(applied)} missing=${JSON.stringify(missing)}`);
+  return { ok: missing.length === 0, applied, missing, why: missing.length ? `topics_readback_mismatch:${missing.join(',')}` : '' };
+}
+
+async function openWeiboMoreMenuItem(page, itemLabel, { step = STEP } = {}) {
+  const findMore = () =>
+    page
+      .evaluate(() => {
+        const form = document.querySelector('.wbpro-form') || document;
+        const cands = [...form.querySelectorAll('span.woo-pop-ctrl, button, div, span, a')].filter((el) => {
+          const t = (el.textContent || '').trim();
+          const r = el.getBoundingClientRect();
+          return t === '更多' && r.width > 8 && r.height > 8 && r.width < 160;
+        });
+        if (!cands.length) return null;
+        cands.sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+        const r = cands[0].getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+
+  const moreBtn = await findMore();
+  if (!moreBtn) return { ok: false, why: 'more_menu_trigger_not_found' };
+  await clickVerified(page, {
+    locate: async () => moreBtn,
+    want: {},
+    center: true,
+    settleMs: 180,
+    label: '打开微博更多菜单',
+    log: (_t, m) => log(step, m),
+  });
+
+  const item = await waitFor(
+    async () =>
+      page
+        .evaluate((want) => {
+          const send = [...document.querySelectorAll('button')].find(
+            (b) => (b.textContent || '').trim() === '发送' && b.getBoundingClientRect().width > 0
+          );
+          const sr = send ? send.getBoundingClientRect() : null;
+          const sc = sr ? { x: sr.x + sr.width / 2, y: sr.y + sr.height / 2 } : null;
+          const items = [...document.querySelectorAll('.woo-pop-item-main, [role="menuitem"], div, li, span')].filter((el) => {
+            const r = el.getBoundingClientRect();
+            return (el.textContent || '').trim() === want && r.width > 10 && r.height > 8;
+          });
+          const safe = items.filter((el) => {
+            const r = el.getBoundingClientRect();
+            return !sc || Math.hypot(r.x + r.width / 2 - sc.x, r.y + r.height / 2 - sc.y) > 40;
+          });
+          if (!safe.length) return null;
+          safe.sort((a, b) => {
+            const pa = /woo-pop-item-main/.test(String(a.className || '')) ? 0 : 1;
+            const pb = /woo-pop-item-main/.test(String(b.className || '')) ? 0 : 1;
+            if (pa !== pb) return pa - pb;
+            return a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height;
+          });
+          const r = safe[0].getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+        }, itemLabel)
+        .catch(() => null),
+    { timeout: 3500, interval: 200, step }
+  ).catch(() => null);
+  if (!item) return { ok: false, why: `more_menu_item_not_found:${itemLabel}` };
+
+  await clickVerified(page, {
+    locate: async () => item,
+    want: {},
+    center: true,
+    settleMs: 250,
+    label: `点击更多菜单:${itemLabel}`,
+    log: (_t, m) => log(step, m),
+  });
+  return { ok: true };
+}
+
+/**
+ * Wave 5B — 微博图文地点（更多 → woo-pop-item-main「地点」→ woo-pop-main → 搜索添加相关地点）。
+ * 严格 skip-unset；未命中如实返回 location_not_found 并干净关闭弹层。
+ */
+export async function setWeiboPostLocation(page, location, { step = STEP } = {}) {
+  const kw = String(location || '').trim();
+  if (!kw) return { ok: true, skipped: true };
+
+  const opened = await openWeiboMoreMenuItem(page, '地点', { step });
+  if (!opened.ok) return { ok: false, why: opened.why, keyword: kw };
+
+  const searchInp = await waitFor(
+    async () =>
+      page
+        .evaluate(() => {
+          const pops = [...document.querySelectorAll('div.woo-pop-main.woo-pop-down.woo-pop-start, div.woo-pop-main')].filter((p) => {
+            const r = p.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+          for (const pop of pops) {
+            const inp =
+              pop.querySelector('input.woo-input-main[placeholder="搜索添加相关地点，获得更多曝光"]') ||
+              pop.querySelector('input[placeholder*="搜索添加相关地点"]');
+            if (!inp) continue;
+            const r = inp.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+          }
+          const inp =
+            document.querySelector('input.woo-input-main[placeholder="搜索添加相关地点，获得更多曝光"]') ||
+            document.querySelector('input[placeholder*="搜索添加相关地点"]');
+          if (!inp) return null;
+          const r = inp.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return null;
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+        })
+        .catch(() => null),
+    { timeout: 4000, interval: 200, step }
+  ).catch(() => null);
+
+  if (!searchInp) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return { ok: false, why: 'location_panel_not_opened', keyword: kw };
+  }
+
+  await clickVerified(page, {
+    locate: async () => searchInp,
+    want: {},
+    center: true,
+    settleMs: 100,
+    label: '聚焦微博地点搜索框',
+    log: (_t, m) => log(step, m),
+  });
+  if (typeof page.fill === 'function') {
+    await page.fill('input.woo-input-main[placeholder="搜索添加相关地点，获得更多曝光"]', kw).catch(async () => {
+      await page.keyboard?.insertText?.(kw);
+    });
+  } else {
+    await page.keyboard?.insertText?.(kw);
+  }
+  await sleep(300);
+
+  const matchOpt = await waitFor(
+    async () =>
+      page
+        .evaluate((want) => {
+          const pops = [...document.querySelectorAll('div.woo-pop-main.woo-pop-down.woo-pop-start, div.woo-pop-main')].filter((p) => {
+            const r = p.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && Boolean(p.querySelector('input[placeholder*="搜索添加相关地点"]'));
+          });
+          const pop = pops[0];
+          if (!pop) return null;
+          const send = [...document.querySelectorAll('button')].find(
+            (b) => (b.textContent || '').trim() === '发送' && b.getBoundingClientRect().width > 0
+          );
+          const sr = send ? send.getBoundingClientRect() : null;
+          const sc = sr ? { x: sr.x + sr.width / 2, y: sr.y + sr.height / 2 } : null;
+          const cands = [...pop.querySelectorAll('.woo-pop-item-main, li, div[role="option"], [class*="item"]')].filter((el) => {
+            const t = (el.textContent || '').trim();
+            const r = el.getBoundingClientRect();
+            if (!t || r.width < 20 || r.height < 14) return false;
+            if (/^取消$|^完成$|^搜索添加相关地点/.test(t)) return false;
+            if (sc && Math.hypot(r.x + r.width / 2 - sc.x, r.y + r.height / 2 - sc.y) <= 40) return false;
+            return t.includes(want);
+          });
+          if (!cands.length) return null;
+          cands.sort((a, b) => {
+            const ea = (a.textContent || '').trim() === want ? 0 : 1;
+            const eb = (b.textContent || '').trim() === want ? 0 : 1;
+            if (ea !== eb) return ea - eb;
+            return a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height;
+          });
+          const r = cands[0].getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, text: (cands[0].textContent || '').trim() };
+        }, kw)
+        .catch(() => null),
+    { timeout: 3000, interval: 200, step }
+  ).catch(() => null);
+
+  if (!matchOpt) {
+    await page.keyboard?.press?.('Escape').catch(() => {});
+    return { ok: false, why: 'location_not_found', keyword: kw };
+  }
+
+  await clickVerified(page, {
+    locate: async () => matchOpt,
+    want: {},
+    center: true,
+    settleMs: 180,
+    label: `选择微博地点:${matchOpt.text}`,
+    log: (_t, m) => log(step, m),
+  });
+  return { ok: true, actual: matchOpt.text, keyword: kw };
+}
+
+/**
+ * Wave 5B (Wave 4P-5 B2 闭环) — 微博超话：
+ *   更多 → woo-pop-item-main「超话」→ 全 document.body 扫 .woo-modal-wrap (z-index 9999，非 .woo-pop-main！)
+ *   → 搜索超话 input.woo-input-main[placeholder="搜索超话"] → 勾 woo-checkbox-input → 点「完成」（绝不点「发送」）。
+ *   未命中/异常 → 点「取消」或 Escape 关窗并如实返回 super_topic_not_found。
+ */
+export async function setWeiboPostSuperTopic(page, superTopic, { step = STEP, modalTimeoutMs = 5000 } = {}) {
+  const kw = String(superTopic || '').trim();
+  if (!kw) return { ok: true, skipped: true };
+
+  const opened = await openWeiboMoreMenuItem(page, '超话', { step });
+  if (!opened.ok) return { ok: false, why: opened.why, keyword: kw };
+
+  const closeModal = async () => {
+    const cancelBtn = await page
+      .evaluate(() => {
+        const modal = [...document.querySelectorAll('.woo-modal-wrap')].find((m) => m.getBoundingClientRect().width > 100);
+        if (!modal) return null;
+        const b = [...modal.querySelectorAll('button, span, div')].find(
+          (el) => (el.textContent || '').trim() === '取消' && el.getBoundingClientRect().width > 10
+        );
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+    if (cancelBtn) {
+      await clickVerified(page, {
+        locate: async () => cancelBtn,
+        want: {},
+        center: true,
+        settleMs: 120,
+        label: '取消关闭微博超话弹窗',
+        log: (_t, m) => log(step, m),
+      }).catch(() => {});
+    } else {
+      await page.keyboard?.press?.('Escape').catch(() => {});
+    }
+  };
+
+  const searchInp = await waitFor(
+    async () =>
+      page
+        .evaluate(() => {
+          const modals = [...document.querySelectorAll('.woo-modal-wrap')].filter((m) => {
+            const r = m.getBoundingClientRect();
+            return r.width > 100 && r.height > 100;
+          });
+          for (const m of modals) {
+            const inp =
+              m.querySelector('input.woo-input-main[placeholder="搜索超话"]') ||
+              m.querySelector('input[placeholder*="搜索超话"]');
+            if (!inp) continue;
+            const r = inp.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+          }
+          return null;
+        })
+        .catch(() => null),
+    { timeout: modalTimeoutMs, interval: 250, step }
+  ).catch(() => null);
+
+  if (!searchInp) {
+    await closeModal();
+    return { ok: false, why: 'super_topic_modal_not_opened', keyword: kw };
+  }
+
+  await clickVerified(page, {
+    locate: async () => searchInp,
+    want: {},
+    center: true,
+    settleMs: 100,
+    label: '聚焦微博超话搜索框',
+    log: (_t, m) => log(step, m),
+  });
+  if (typeof page.fill === 'function') {
+    await page.fill('.woo-modal-wrap input.woo-input-main[placeholder="搜索超话"]', kw).catch(async () => {
+      await page.keyboard?.insertText?.(kw);
+    });
+  } else {
+    await page.keyboard?.insertText?.(kw);
+  }
+  await sleep(300);
+
+  const matchRow = await waitFor(
+    async () =>
+      page
+        .evaluate((want) => {
+          const modal = [...document.querySelectorAll('.woo-modal-wrap')].find((m) => m.getBoundingClientRect().width > 100);
+          if (!modal) return null;
+          const norm = (s) => String(s || '').replace(/\s+/g, '').replace(/超话$/i, '').toLowerCase();
+          const wantN = norm(want);
+          const checks = [...modal.querySelectorAll('input.woo-checkbox-input, .woo-checkbox-input, label')];
+          const hits = [];
+          for (const ch of checks) {
+            const card = ch.closest('label, li, [class*="card"], [class*="item"], div') || ch;
+            const cardText = String(card.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!cardText) continue;
+            const cardN = norm(cardText.split(/\s+/)[0] || cardText);
+            if (cardN === wantN || cardText.toLowerCase().includes(want.toLowerCase())) {
+              const target = ch.getBoundingClientRect().width > 0 ? ch : card;
+              const r = target.getBoundingClientRect();
+              if (r.width > 0 && r.height > 0) {
+                hits.push({
+                  x: r.x + r.width / 2,
+                  y: r.y + r.height / 2,
+                  w: Math.max(r.width, 16),
+                  h: Math.max(r.height, 16),
+                  exact: cardN === wantN ? 0 : 1,
+                  text: cardText.slice(0, 60),
+                });
+              }
+            }
+          }
+          if (!hits.length) return null;
+          hits.sort((a, b) => a.exact - b.exact);
+          return hits[0];
+        }, kw)
+        .catch(() => null),
+    { timeout: 3000, interval: 200, step }
+  ).catch(() => null);
+
+  if (!matchRow) {
+    await closeModal();
+    return { ok: false, why: 'super_topic_not_found', keyword: kw };
+  }
+
+  await clickVerified(page, {
+    locate: async () => matchRow,
+    want: {},
+    center: true,
+    settleMs: 180,
+    label: `勾选微博超话:${kw}`,
+    log: (_t, m) => log(step, m),
+  });
+
+  // 必须点弹窗内「完成」，绝不点「发送」！
+  const doneBtn = await page
+    .evaluate(() => {
+      const modal = [...document.querySelectorAll('.woo-modal-wrap')].find((m) => m.getBoundingClientRect().width > 100);
+      if (!modal) return null;
+      const b = [...modal.querySelectorAll('button')].find(
+        (el) => (el.textContent || '').trim() === '完成' && el.getBoundingClientRect().width > 10
+      );
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+
+  if (!doneBtn) {
+    await closeModal();
+    return { ok: false, why: 'super_topic_done_button_not_found', keyword: kw };
+  }
+
+  await clickVerified(page, {
+    locate: async () => doneBtn,
+    want: { texts: ['完成'] },
+    center: true,
+    settleMs: 200,
+    label: '确认微博超话选择（点完成，绝不点发送）',
+    log: (_t, m) => log(step, m),
+  });
+  return { ok: true, actual: matchRow.text, keyword: kw };
+}
+
 if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
   // 自动化闸门：平台脚本开头必须调，防止「不小心」给 manual 平台跑自动化
   assertAutoAllowed('weibo');
@@ -377,6 +834,15 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     }
     if (args.visibility === undefined && job.fields?.visibility !== undefined) {
       args.visibility = job.fields.visibility;
+    }
+    if (args.topics === undefined && job.fields?.topics !== undefined) {
+      args.topics = job.fields.topics;
+    }
+    if (args.location === undefined && job.fields?.location !== undefined) {
+      args.location = job.fields.location;
+    }
+    if (args.superTopic === undefined && job.fields?.super_topic !== undefined) {
+      args.superTopic = job.fields.super_topic;
     }
     if (args.autoPublish === undefined && args['auto-publish'] === undefined) {
       args.autoPublish = job.allowed_endpoint === 'auto_publish';
@@ -829,6 +1295,34 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     }
   }
 
+  // ── 8.6 话题 / 地点 / 超话（Wave 5B，严格 skip-unset）──────────────────
+  const topicsWanted = Array.isArray(args.topics) ? args.topics.filter(Boolean) : [];
+  let topicsResult = null;
+  if (!topicsWanted.length) {
+    fieldsReport.skippedUnset('topics', 'unset');
+  } else {
+    topicsResult = await setWeiboPostTopics(page, topicsWanted, { step: STEP });
+    if (!topicsResult.ok) warn(STEP, `话题未完全确认：${topicsResult.why}`);
+  }
+
+  const locationWanted = args.location !== undefined ? String(args.location || '').trim() : '';
+  let locationResult = null;
+  if (!locationWanted) {
+    fieldsReport.skippedUnset('location', 'unset');
+  } else {
+    locationResult = await setWeiboPostLocation(page, locationWanted, { step: STEP });
+    if (!locationResult.ok) warn(STEP, `地点未确认：${locationResult.why}`);
+  }
+
+  const superTopicWanted = args.superTopic !== undefined ? String(args.superTopic || '').trim() : '';
+  let superTopicResult = null;
+  if (!superTopicWanted) {
+    fieldsReport.skippedUnset('super_topic', 'unset');
+  } else {
+    superTopicResult = await setWeiboPostSuperTopic(page, superTopicWanted, { step: STEP });
+    if (!superTopicResult.ok) warn(STEP, `超话未确认：${superTopicResult.why}`);
+  }
+
   // ── 9. 契约：停在「发送」前 ──────────────────────────────────────────
   const sendBtn = await page.evaluate(() => {
     const el = [...document.querySelectorAll('button')].find(
@@ -871,7 +1365,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     job,
     fieldsReport,
     risks: args.risks || [],
-    expectedFields: ['body_file', 'images', 'content_declaration', 'visibility'],
+    expectedFields: ['body_file', 'images', 'content_declaration', 'visibility', 'topics', 'location', 'super_topic'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {
@@ -885,6 +1379,18 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
       if (visMode) {
         if (visResult?.ok) fieldsReport.applied('visibility', job?.field_sources?.visibility || 'job', visMode, visResult.actual || visMode);
         else fieldsReport.unverified('visibility', job?.field_sources?.visibility || 'job', visMode, visResult?.why || 'readback_mismatch');
+      }
+      if (topicsWanted.length) {
+        if (topicsResult?.ok) fieldsReport.applied('topics', job?.field_sources?.topics || 'args', topicsWanted, topicsResult.applied);
+        else fieldsReport.unverified('topics', job?.field_sources?.topics || 'args', topicsWanted, topicsResult?.why || 'topics_unverified');
+      }
+      if (locationWanted) {
+        if (locationResult?.ok) fieldsReport.applied('location', job?.field_sources?.location || 'args', locationWanted, locationResult.actual);
+        else fieldsReport.unverified('location', job?.field_sources?.location || 'args', locationWanted, locationResult?.why || 'location_not_found');
+      }
+      if (superTopicWanted) {
+        if (superTopicResult?.ok) fieldsReport.applied('super_topic', job?.field_sources?.super_topic || 'args', superTopicWanted, superTopicResult.actual);
+        else fieldsReport.unverified('super_topic', job?.field_sources?.super_topic || 'args', superTopicWanted, superTopicResult?.why || 'super_topic_not_found');
       }
     },
   });

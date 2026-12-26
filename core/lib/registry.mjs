@@ -555,6 +555,55 @@ export const REGISTRY = {
     spaceSuffix: '',
     url: 'https://creator.xiaohongshu.com',
   },
+
+  // ── Official API International Targets (Wave 6A, 100% API coverage) ─────
+  'youtube-video': {
+    key: 'youtube-video',
+    contentType: 'video',
+    kind: 'video',
+    automation: 'auto',
+    enabled: true,
+    label: 'YouTube',
+    aliases: ['youtube', 'youtube-video', 'yt', '油管'],
+    transport: 'api',
+    script: 'platforms/youtube-video.mjs',
+    fallbackScript: null,
+    degradeCharLimit: null,
+    limits: {
+      title_max: 100,
+      body_max: 5000,
+      forbid_url: false,
+      forbid_contact: false,
+    },
+    measured: 12,
+    measuredVideo: 12,
+    spaceSuffix: '-video',
+    url: 'https://studio.youtube.com',
+  },
+
+  'x-post': {
+    key: 'x-post',
+    contentType: 'image-text',
+    kind: 'image',
+    automation: 'auto',
+    enabled: true,
+    label: 'X',
+    aliases: ['x', 'x-post', 'twitter'],
+    transport: 'api',
+    script: 'platforms/x-post.mjs',
+    fallbackScript: null,
+    degradeCharLimit: null,
+    limits: {
+      body_max: 280,
+      images_max: 4,
+      forbid_url: false,
+      forbid_contact: false,
+    },
+    measured: 8,
+    measuredVideo: null,
+    spaceSuffix: '',
+    url: 'https://x.com/compose/post',
+  },
 };
 
 export function applySchemaOverlay(schemasDir) {

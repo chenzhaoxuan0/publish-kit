@@ -42,7 +42,7 @@ import { runLongformBrowser } from '../lib/longform-browser.mjs';
 import { pasteLongformBody, findLeafByText, setAiDeclarationByText, detectBusinessField } from '../lib/longform-images.mjs';
 import { findInput, fillTitle } from '../lib/paste-html.mjs';
 import { log, warn, humanDelay, abs, pickFileWithRetry, slash, waitFor } from '../lib/runtime.mjs';
-import { setDouyinArticleVisibility, verifyDouyinArticleSchedule } from '../lib/form-controls.mjs';
+import { setDouyinArticleVisibility, verifyDouyinArticleSchedule, setDouyinArticleTopics, setDouyinArticleHeaderImage } from '../lib/form-controls.mjs';
 import { selectMusic, clearMusic, closeMusicPanel } from '../lib/douyin-music.mjs';
 import { resolveScheduleAt, selectSchedule } from '../lib/douyin-schedule.mjs';
 import * as cfg from '../lib/config.mjs';
@@ -295,10 +295,66 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     }
   }
 
-  // ── 谁可以看 / 发布时间 / 配乐（2026-12-21 合成轮 D27–D29 固化的控件路径）────
-  //    显式给值才动（args / job.fields），绝不猜（红线#3）；话题仍然不碰（内容侧业务字段）。
-  const talk = await detectBusinessField(page, ['点击添加话题', '添加话题']);
-  if (talk.found) warn(STEP, '检测到「' + talk.text + '」入口（上限 5 个）→ **不替你选**（话题是内容侧决定的事）');
+  // ── 文章头图（Wave 5A-1）：显式 has_header_image / header_image 才动，严格 skip-unset ──
+  const wantHasHeader =
+    args.hasHeaderImage !== undefined
+      ? args.hasHeaderImage
+      : job?.fields?.has_header_image !== undefined
+        ? job.fields.has_header_image
+        : undefined;
+  const rawHeaderImg = String(args.headerImage || job?.assets?.header_image || job?.fields?.header_image || '').trim();
+  const headerImgPath = rawHeaderImg ? abs(rawHeaderImg) : '';
+  if (wantHasHeader === undefined && !headerImgPath) {
+    if (fieldsReport) {
+      fieldsReport.skippedUnset('has_header_image', 'unset');
+      fieldsReport.skippedUnset('header_image', 'unset');
+    }
+  } else if (wantHasHeader === true && headerImgPath && !fs.existsSync(headerImgPath)) {
+    warn(STEP, '文章头图文件不存在：' + headerImgPath);
+    if (fieldsReport) {
+      fieldsReport.failed('header_image', job?.field_sources?.header_image || 'job', headerImgPath, 'missing', 'header_image_file_missing');
+      fieldsReport.unverified('has_header_image', job?.field_sources?.has_header_image || 'args', true, 'header_image_file_missing');
+    }
+  } else {
+    const hr = await setDouyinArticleHeaderImage(page, wantHasHeader, headerImgPath, { step: STEP });
+    if (hr.ok) {
+      log(STEP, `文章头图：${hr.label}${hr.uploaded ? '（已上传）' : ''}`);
+      if (fieldsReport) {
+        if (wantHasHeader !== undefined) fieldsReport.applied('has_header_image', job?.field_sources?.has_header_image || 'args', Boolean(wantHasHeader), hr.hasHeader, hr.label);
+        else fieldsReport.skippedUnset('has_header_image', 'unset');
+        if (headerImgPath) fieldsReport.applied('header_image', job?.field_sources?.header_image || 'job', headerImgPath, hr.uploaded ? headerImgPath : 'not_uploaded');
+        else fieldsReport.skippedUnset('header_image', 'unset');
+      }
+    } else {
+      warn(STEP, `文章头图设置未确认：${hr.reason || 'unknown'}`);
+      if (fieldsReport) {
+        if (wantHasHeader !== undefined) fieldsReport.unverified('has_header_image', job?.field_sources?.has_header_image || 'args', Boolean(wantHasHeader), hr.reason || 'header_image_unverified');
+        else fieldsReport.skippedUnset('has_header_image', 'unset');
+        if (headerImgPath) fieldsReport.unverified('header_image', job?.field_sources?.header_image || 'job', headerImgPath, hr.reason || 'header_image_upload_unverified');
+        else fieldsReport.skippedUnset('header_image', 'unset');
+      }
+    }
+  }
+
+  // ── 谁可以看 / 发布时间 / 话题 / 配乐（Wave 5A-1 固化）────
+  const wantTopics = args.topics !== undefined ? args.topics : job?.fields?.topics;
+  if (wantTopics === undefined || wantTopics === null || (Array.isArray(wantTopics) && wantTopics.length === 0)) {
+    const talk = await detectBusinessField(page, ['点击添加话题', '添加话题']);
+    if (talk.found) warn(STEP, '检测到「' + talk.text + '」入口（上限 5 个）→ 未显式给 topics，保持零触碰（话题是内容侧决定的事）');
+    if (fieldsReport) fieldsReport.skippedUnset('topics', 'unset');
+  } else {
+    const tr = await setDouyinArticleTopics(page, wantTopics, { step: STEP });
+    if (tr.ok) {
+      log(STEP, `抖音长文话题已选：${(tr.selected || []).join('/')}（${tr.countText || ''}）`);
+      if (fieldsReport) fieldsReport.applied('topics', job?.field_sources?.topics || 'args', wantTopics, tr.selected, tr.countText);
+    } else if (tr.status === 'failed') {
+      warn(STEP, `抖音长文话题失败：${tr.reason}`);
+      if (fieldsReport) fieldsReport.failed('topics', job?.field_sources?.topics || 'args', wantTopics, 'failed', tr.reason);
+    } else {
+      warn(STEP, `抖音长文话题未确认：${tr.reason || 'unknown'}`);
+      if (fieldsReport) fieldsReport.unverified('topics', job?.field_sources?.topics || 'args', wantTopics, tr.reason || 'topics_unverified');
+    }
+  }
 
   const wantVisibility =
     args.visibility !== undefined ? String(args.visibility).trim() : job?.fields?.visibility !== undefined ? String(job.fields.visibility).trim() : undefined;
@@ -317,11 +373,22 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     if (fieldsReport) fieldsReport.skippedUnset('visibility', 'unset');
   }
 
-  // 发布时间（D29）：schedule_at 显式给值 → 走 lib/douyin-schedule.mjs selectSchedule
-  //   （文章页与图文页同构，round1 实测；平台规则 ≥2h、≤14 天；**停在任何发布按钮前**）。
-  //   没给值但 args.verifySchedule=true → 只读校验（切定时→读默认时间→回立即）。
+  // 发布时间（Wave 5A-1 统一 cancel-only 契约）：
+  //   显式 readonly_verify / verified_readonly / true，或 review 模式（非 autoPublish 且未显式放行 allowScheduleWrite）
+  //   → 一律走 verifyDouyinArticleSchedule 恢复「立即发布」，不留定时副作用。
   const rawScheduleAt = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
-  if (rawScheduleAt !== undefined && rawScheduleAt !== '' && rawScheduleAt !== false) {
+  const isSchedReadonly =
+    rawScheduleAt === true || /^(readonly_verify|verified_readonly)$/i.test(String(rawScheduleAt || '').trim());
+  if (isSchedReadonly || args.verifySchedule || (rawScheduleAt !== undefined && rawScheduleAt !== '' && rawScheduleAt !== false && !args.autoPublish && args.allowScheduleWrite !== true)) {
+    const sv = await verifyDouyinArticleSchedule(page, { step: STEP });
+    if (sv.ok) {
+      log(STEP, `发布时间控件校验 ✓ 定时 radio 可选、时间输入框默认值「${sv.defaultAt}」（未改）→ 已回选「立即发布」`);
+      if (fieldsReport) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'verify_only', rawScheduleAt ? String(rawScheduleAt) : 'readonly_verify', 'verified_readonly', sv.defaultAt);
+    } else {
+      warn(STEP, `发布时间控件校验没过：${sv.why} —— 请人工在页面里核对`);
+      if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'verify_only', rawScheduleAt ? String(rawScheduleAt) : 'readonly_verify', sv.why || 'verify_failed');
+    }
+  } else if (rawScheduleAt !== undefined && rawScheduleAt !== '' && rawScheduleAt !== false) {
     try {
       const target = resolveScheduleAt(String(rawScheduleAt), { now: new Date(), minAheadMin: 120 });
       log(STEP, `定时发布目标 ${target.target}（${target.minutesAhead} 分钟后）→ 填时间后停在任何发布按钮前`);
@@ -335,15 +402,6 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     } catch (e) {
       warn(STEP, `schedule_at 解析失败：${e && e.message ? e.message : e} —— 保持「立即发布」，请人工确认`);
       if (fieldsReport) fieldsReport.failed('schedule_at', job?.field_sources?.schedule_at || 'args', rawScheduleAt, null, 'schedule_parse_failed');
-    }
-  } else if (args.verifySchedule) {
-    const sv = await verifyDouyinArticleSchedule(page, { step: STEP });
-    if (sv.ok) {
-      log(STEP, `发布时间控件校验 ✓ 定时 radio 可选、时间输入框默认值「${sv.defaultAt}」（未改）→ 已回选「立即发布」`);
-      if (fieldsReport) fieldsReport.applied('schedule_at', 'verify_only', 'control_opens', 'verified');
-    } else {
-      warn(STEP, `发布时间控件校验没过：${sv.why} —— 请人工在页面里核对`);
-      if (fieldsReport) fieldsReport.unverified('schedule_at', 'verify_only', 'control_opens', sv.why || 'verify_failed');
     }
   } else {
     if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');

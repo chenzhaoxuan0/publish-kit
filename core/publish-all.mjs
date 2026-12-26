@@ -603,7 +603,10 @@ export async function publishAll(opts = {}) {
     let script = '';
 
     if (isLongform) {
-      const d = decideLongformChannel({ key, bodyText });
+      const needsBrowserControls =
+        key === 'wechat-article' &&
+        (p.recommend_enabled !== undefined || (Array.isArray(p.topics) && p.topics.length > 0));
+      const d = decideLongformChannel({ key, bodyText, needsBrowserControls });
       channelNote = d.reason;
       if (d.channel === 'api' && isApiTransport(key, line, bodyLen)) {
         isApi = true;
@@ -739,11 +742,22 @@ export async function publishAll(opts = {}) {
       ...(p.reward_setting !== undefined ? { rewardSetting: p.reward_setting } : {}),
       ...(p.content_source !== undefined ? { contentSource: p.content_source } : {}),
       ...(p.self_shot !== undefined ? { selfShot: p.self_shot } : {}),
+      ...(p.self_shot_date !== undefined ? { selfShotDate: p.self_shot_date } : {}),
+      ...(p.self_shot_province !== undefined ? { selfShotProvince: p.self_shot_province } : {}),
+      ...(p.self_shot_city !== undefined ? { selfShotCity: p.self_shot_city } : {}),
       ...(p.question_submit !== undefined ? { questionSubmit: p.question_submit } : {}),
       ...(p.collection !== undefined ? { collection: p.collection } : {}),
       ...(p.allow_clip !== undefined ? { allowClip: p.allow_clip } : {}),
       ...(p.related_original !== undefined ? { relatedOriginal: p.related_original } : {}),
       ...(p.link !== undefined ? { link: p.link } : {}),
+      ...(p.activity !== undefined ? { activity: p.activity } : {}),
+      ...(p.only_fans_comment !== undefined ? { onlyFansComment: p.only_fans_comment } : {}),
+      ...(p.recommend_enabled !== undefined ? { recommendEnabled: p.recommend_enabled } : {}),
+      ...(p.super_topic !== undefined ? { superTopic: p.super_topic } : {}),
+      ...(p.reward_enabled !== undefined ? { rewardEnabled: p.reward_enabled } : {}),
+      ...(p.document_file !== undefined
+        ? { documentFile: path.isAbsolute(String(p.document_file)) ? p.document_file : path.join(deliveryDir, String(p.document_file)) }
+        : {}),
       ...(p.location !== undefined ? { location: p.location } : {}),
       ...(p.comment_policy !== undefined ? { commentPolicy: p.comment_policy } : {}),
       ...(p.visibility !== undefined ? { visibility: p.visibility } : {}),
@@ -755,6 +769,11 @@ export async function publishAll(opts = {}) {
       ...(p.fans_only_read !== undefined ? { fansOnlyRead: p.fans_only_read } : {}),
       ...(p.recommend_article !== undefined ? { recommendArticle: p.recommend_article } : {}),
       ...(p.cover_mode !== undefined ? { coverMode: p.cover_mode } : {}),
+      ...(p.anthology !== undefined ? { anthology: p.anthology } : {}),
+      ...(p.has_header_image !== undefined ? { hasHeaderImage: p.has_header_image } : {}),
+      ...(p.header_image !== undefined
+        ? { headerImage: path.isAbsolute(String(p.header_image)) ? p.header_image : path.join(deliveryDir, String(p.header_image)) }
+        : {}),
       // 编排层预算好的内容风险 → 驱动并进自己的核验清单
       risks: contentRisks,
     };
@@ -801,7 +820,10 @@ export async function publishAll(opts = {}) {
       a.bodyFile = bodyFile;
       a.title = title;
       if (p.media) a.mediaDir = path.join(deliveryDir, p.media);
-      if (p.cover) a.cover = path.join(deliveryDir, p.cover);
+      if (p.cover) a.cover = /^(confirm|cancel|readonly_verify)$/i.test(String(p.cover)) ? String(p.cover) : path.join(deliveryDir, p.cover);
+      if (Array.isArray(p.covers) && p.covers.length) {
+        a.covers = p.covers.map((c) => (path.isAbsolute(String(c)) ? String(c) : path.join(deliveryDir, String(c))));
+      }
       a.space = `${prefix}-${key}-${safeId}`;
       if (p.digest) a.digest = p.digest;
       if (p.source_url) a['source-url'] = p.source_url;
@@ -1212,11 +1234,20 @@ export async function publishAll(opts = {}) {
 
     if (item.api || item.apiLongform) {
       const a = item.args;
-      const argv = [path.join(WORKSPACE, item.script), 'push'];
+      const isGenericApi = item.key === 'youtube-video' || item.key === 'x-post' || /\/(youtube-video|x-post)\.mjs$/.test(String(item.script || ''));
+      const argv = isGenericApi
+        ? [path.join(WORKSPACE, item.script)]
+        : [path.join(WORKSPACE, item.script), 'push'];
       if (item.args?.jobFile) argv.push('--job-file', item.args.jobFile);
       // API 驱动也落统一结果文件（失败归类 / 副作用等级 / 核验清单），和浏览器驱动同一套
       if (attemptFile) argv.push('--result-json', attemptFile.replace(/\.log$/, '.json'));
-      if (item.api) {
+      if (isGenericApi) {
+        argv.push('--mode', a.autoPublish ? 'auto' : 'review');
+        if (dryRun) argv.push('--dry-run');
+        if (a.video) argv.push('--video', a.video);
+        if (a.bodyFile) argv.push('--body-file', a.bodyFile);
+        if (item.title) argv.push('--title', item.title);
+      } else if (item.api) {
         argv.push(
           '--media', a.media,
           '--body-file', a.bodyFile,

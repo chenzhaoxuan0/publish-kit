@@ -6,6 +6,7 @@
   "content_type": "video",
   "legacy_slot": "douyin-video",
   "label": "抖音",
+  "last_live_round": "Wave 5L-1 (r20-01 22/22 PASS, 27.2s; schedule_at cancel-only live-verified)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -130,8 +131,11 @@
       "note": "扩展信息·位置（输入地理位置）。显式给值才动；选不中候选如实 unverified，不猜。"
     },
     "schedule_at": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): cancel-only verifyDouyinSchedule (label.radio-d4zkru 定时发布 -> .date-picker-ioPchj + .semi-datepicker -> 恢复立即发布), strict skip-unset, ready for r20-01 live verification."
     },
     "visibility": {
       "status": "optional",
@@ -318,14 +322,15 @@
     },
     {
       "id": "schedule_at",
-      "label": "定时发布（立即/定时）",
-      "type": "radio + 日期时间选择",
+      "label": "定时发布（立即/定时，cancel-only 校验）",
+      "type": "label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker",
       "location": "发布设置区",
       "field": "fields.schedule_at",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R10 探明默认态；驱动未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-1 offline implemented: verifyDouyinSchedule 只读校验并恢复「立即发布」；待 r20-01 live 验收"
     },
     {
       "id": "paid_switch",

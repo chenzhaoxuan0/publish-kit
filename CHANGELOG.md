@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-26
+
+### Added
+- **22 活跃目标 + 0 待建（19 自动 + 3 人工），自动化覆盖率 80.5%（190/236），`❓=0 / 298` 控件**：新增官方 API 零浏览器通道 **`youtube.video`**（YouTube Data API v3 Resumable，14/14 = 100%，`--mode review` 强制 `privacyStatus: "private"`）与 **`x.post`**（X API v2 + v1.1 Media，7/7 = 100%，`--mode review` 硬拦 dry-run 绝不发线上 `POST /2/tweets`）。
+- **`init` CLI 子命令**：`publish-kit init --targets <csv> [--out <file>] [--json]` 一键生成可通过 `validate` 的最小单文件 `publish.json` v2。
+- **自动同步 `README.md` 能力总览门禁**：新增 `npm run check:readme`（`core/gen-capability-matrix.mjs --check-readme README.md`）并接入 GitHub Actions CI，强制价值/速度/成本基准与 22 目标表格零漂移。
+- **Flash-first 双语 `SKILL.md` 与多 Agent 安装增强**：`bin/install-skill.mjs` 新增 `--agent claude|codex|cursor|agents|all`（兼容 `--target` 别名）。
+- **新增 `tests/init-and-api-channels.test.mjs`**：覆盖 `publish-kit init`、`youtube.video` mock-HTTP review 强制 `private`、`x.post` mock-HTTP review 硬拦，以及空 `PUBLISH_KIT_HOME` 下 `check:readme` 确定性洁净校验。
+
+### Live Milestones
+- **R17–R21 22/22 live PASS**：`r17` 6/6、`r18` 3/3、`r19` 4/4、`r20a` 4/4、`r20b` 2/2、`r21` 3/3（Wave 5L 10/10 FULL GREEN，含 `r20-02` `douyin.image` 22/22、`r20-05` `shipinhao.video` 23/23、`r20-06` `wechat.article` 21/21）。
+
+### Fixed
+- **Wave 5A–6A 稳定性修复**：补齐 `douyin.image` `skipped_unset` 与定时校验顺序、`wechat.article` browser 路由与 `digest` `skipped_unset` 上报、`weibo.post` / `toutiao.post` 话题与定位控件、`shipinhao.video` 与 `wechat.article` 新增控件及 `PLAN_BLOCKED` 预留自动释放。
+
 ## [2.1.0] - 2026-12-26
 
 ### Added

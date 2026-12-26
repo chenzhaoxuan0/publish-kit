@@ -6,6 +6,7 @@
   "content_type": "longform",
   "legacy_slot": "bilibili-opus",
   "label": "B站专栏文章",
+  "last_live_round": "Wave 5L-1 (r20-04 22/22 PASS, 24.0s; topics + anthology live-verified)",
   "automation": "auto",
   "enabled": true,
   "transports": [
@@ -99,12 +100,17 @@
       "readback": true
     },
     "topics": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string[]",
+      "max_items": 10,
+      "readback": true,
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): button.vui_button.topic-button -> .topic-dialog search + .topic-item-name + blank-outside close (Escape unsupported); strict skip-unset."
     },
     "anthology": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "status": "optional",
+      "type": "string",
+      "readback": true,
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): button.vui_button.collection-button -> .collection-dialog exact match .collection-name[title]; NEVER auto-creates anthology (honest anthology_not_found + .vui_dialog--close); strict skip-unset."
     }
   },
   "page_controls": [
@@ -232,24 +238,26 @@
     {
       "id": "topics",
       "label": "添加话题",
-      "type": "button + picker",
+      "type": "button.vui_button.topic-button + .topic-dialog",
       "location": "「发布设置」面板",
       "field": "fields.topics",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R9/R10 已探明入口，业务字段未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-1 offline implemented: 搜索 + .topic-item-name 选中 + 点空白区关闭（Escape 无效）；待 r20-04 live 验收"
     },
     {
       "id": "anthology",
       "label": "选择文集",
-      "type": "button + picker",
+      "type": "button.vui_button.collection-button + .collection-dialog",
       "location": "「发布设置」面板",
       "field": "fields.anthology",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "R9/R10 已探明入口，业务字段未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-1 offline implemented: 仅匹配现有文集，绝不自动新建（未命中诚实报 anthology_not_found 并点 .vui_dialog--close）；待 r20-04 live 验收"
     },
     {
       "id": "publish_btn",

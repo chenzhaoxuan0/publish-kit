@@ -500,7 +500,273 @@ async function setCoverModeRadio(page, label, o = {}) {
   return { ok: false, why: lastWhy || `「${label}」radio 点击未生效` };
 }
 
-/** 正文之后：封面 + 作品声明（引用AI）+ crosspost_weitoutiao + 业务字段告警 */
+/** Wave 5B — 头条长文「三图」封面上传（byte-radio 三图 → 3 × .article-cover-add）。 */
+async function uploadTripleCovers(page, files, { step = 'cover-triple' } = {}) {
+  const list = (Array.isArray(files) ? files : []).map((f) => abs(String(f || ''))).filter(Boolean);
+  if (list.length !== 3) {
+    return { ok: false, why: `triple_requires_3_covers:${list.length}` };
+  }
+  const missing = list.filter((f) => !fs.existsSync(f));
+  if (missing.length) {
+    return { ok: false, why: `triple_cover_file_missing:${missing.length}` };
+  }
+  const radioRes = await setCoverModeRadio(page, '三图', { step });
+  if (!radioRes.ok) {
+    return { ok: false, why: `triple_radio_failed:${radioRes.why || 'unknown'}` };
+  }
+  let uploaded = 0;
+  for (let i = 0; i < 3; i++) {
+    const slotLoc = await page
+      .evaluate((idx) => {
+        const slots = [...document.querySelectorAll('.article-cover-add')].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width >= 40 && r.height >= 40;
+        });
+        const target = slots[idx] || slots[0];
+        if (!target) return null;
+        target.scrollIntoView && target.scrollIntoView({ block: 'center', inline: 'center' });
+        const r = target.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, count: slots.length };
+      }, i)
+      .catch(() => null);
+    if (!slotLoc) {
+      return { ok: false, why: `triple_slot_missing:${i}`, uploaded };
+    }
+    const directP = page.waitForFileChooser ? page.waitForFileChooser({ timeout: 3000 }).catch(() => null) : Promise.resolve(null);
+    await clickVerified(page, {
+      locate: async () => slotLoc,
+      want: {},
+      center: true,
+      settleMs: 180,
+      label: `打开头条三图封面槽位#${i + 1}`,
+      log: (_t, m) => log(step, m),
+    });
+    let chooser = await directP;
+    if (!chooser) {
+      const tab = await openCoverUploadTab(page, step);
+      if (tab.ok) log(step, `三图槽位#${i + 1} 抽屉已切「上传图片」tab`);
+      const modalLocate = async () =>
+        page
+          .evaluate(() => {
+            const btn = [...document.querySelectorAll('button.upload-btn, .upload-btn, button')].find((b) => {
+              const t = (b.textContent || '').trim();
+              const r = b.getBoundingClientRect();
+              return (t === '本地上传' || t === '上传本地图片') && r.width > 30 && r.height > 15;
+            });
+            if (!btn) return null;
+            const r = btn.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+          })
+          .catch(() => null);
+      const localBtn = await modalLocate();
+      if (localBtn) {
+        const ch2P = page.waitForFileChooser ? page.waitForFileChooser({ timeout: 5000 }).catch(() => null) : Promise.resolve(null);
+        await clickVerified(page, {
+          locate: async () => localBtn,
+          want: {},
+          center: true,
+          settleMs: 150,
+          label: `点击三图槽位#${i + 1}本地上传`,
+          log: (_t, m) => log(step, m),
+        });
+        chooser = await ch2P;
+      }
+    }
+    if (chooser) {
+      await chooser.setFiles([slash(list[i])]);
+      uploaded++;
+    } else {
+      const exactSel = await page
+        .evaluate(() => {
+          if (document.querySelector('.btn-upload-handle input[type="file"]')) return '.btn-upload-handle input[type="file"]';
+          if (document.querySelector('.upload-handler-drag input[type="file"]')) return '.upload-handler-drag input[type="file"]';
+          const all = [...document.querySelectorAll('input[type="file"]')];
+          if (!all.length) return '';
+          all[0].setAttribute('data-op-triple-input', '1');
+          return 'input[data-op-triple-input="1"]';
+        })
+        .catch(() => '');
+      if (!exactSel) return { ok: false, why: `triple_input_missing:${i}`, uploaded };
+      await page.setInputFiles(exactSel, [slash(list[i])]);
+      uploaded++;
+    }
+    await humanDelay(600, 1000, step);
+    const cropOk = await page
+      .evaluate(() => {
+        const mods = [...document.querySelectorAll('.byte-modal, .arco-modal, [role="dialog"], [class*="drawer"]')].filter(
+          (m) => m.getBoundingClientRect().width > 200 && /确定|裁剪|封面|本地上传/.test(m.textContent || '')
+        );
+        for (const m of mods.reverse()) {
+          const b = [...m.querySelectorAll('button')].find(
+            (x) => /^(确定|确认|完成)$/.test((x.textContent || '').trim()) && !x.disabled && x.getBoundingClientRect().width > 20
+          );
+          if (b) {
+            const r = b.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+          }
+        }
+        return null;
+      })
+      .catch(() => null);
+    if (cropOk) {
+      await clickVerified(page, {
+        locate: async () => cropOk,
+        want: {},
+        center: true,
+        settleMs: 250,
+        label: `确认三图槽位#${i + 1}裁剪`,
+        log: (_t, m) => log(step, m),
+      });
+    }
+  }
+  const radioSt = await readCoverModeRadio(page, '三图');
+  return uploaded === 3
+    ? { ok: true, uploaded, radioChecked: Boolean(radioSt.found && radioSt.checked) }
+    : { ok: false, why: `triple_incomplete:${uploaded}/3`, uploaded };
+}
+
+/**
+ * Wave 5B — 头条长文「添加至合集」：先滚动到底触发懒挂载 .collection-form-item .collection-b，
+ * 再点击打开 .byte-modal-wrapper 匹配已有合集；未命中如实返回 collection_not_found 并点取消关窗。
+ * 严格 skip-unset，绝不硬编码任何个人合集名。
+ */
+async function setToutiaoArticleCollection(page, collection, { step = 'collection' } = {}) {
+  const want = String(collection || '').trim();
+  if (!want) return { ok: true, skipped: true };
+
+  // 滚动到底触发懒挂载（Wave 4P-5 B1 实测）
+  await page
+    .evaluate(() => {
+      window.scrollTo && window.scrollTo(0, document.body?.scrollHeight || 4000);
+    })
+    .catch(() => {});
+  await humanDelay(250, 450, step);
+
+  let trig = null;
+  for (let i = 0; i < 6; i++) {
+    trig = await page
+      .evaluate(() => {
+        const el =
+          document.querySelector('.collection-form-item .collection-b') ||
+          document.querySelector('section.collection-wrapper button.collection-btn') ||
+          [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '添加至合集');
+        if (!el) return null;
+        el.scrollIntoView && el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return null;
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+    if (trig) break;
+    await humanDelay(250, 400, step);
+  }
+  if (!trig) return { ok: false, why: 'collection_trigger_not_mounted', wanted: want };
+
+  await clickVerified(page, {
+    locate: async () => trig,
+    want: {},
+    center: true,
+    settleMs: 250,
+    label: '打开头条文章合集弹窗',
+    log: (_t, m) => log(step, m),
+  });
+
+  const closeModal = async () => {
+    const cancelBtn = await page
+      .evaluate(() => {
+        const modal = document.querySelector('.byte-modal-wrapper');
+        if (!modal) return null;
+        const b = [...modal.querySelectorAll('button')].find(
+          (x) => (x.textContent || '').trim() === '取消' && x.getBoundingClientRect().width > 10
+        );
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      })
+      .catch(() => null);
+    if (cancelBtn) {
+      await clickVerified(page, {
+        locate: async () => cancelBtn,
+        want: { texts: ['取消'] },
+        center: true,
+        settleMs: 120,
+        label: '取消关闭头条文章合集弹窗',
+        log: (_t, m) => log(step, m),
+      }).catch(() => {});
+    } else {
+      await page.keyboard?.press?.('Escape').catch(() => {});
+    }
+  };
+
+  let modalReady = false;
+  for (let i = 0; i < 6; i++) {
+    modalReady = await page
+      .evaluate(() => {
+        const m = document.querySelector('.byte-modal-wrapper');
+        return Boolean(m && m.getBoundingClientRect().width > 100);
+      })
+      .catch(() => false);
+    if (modalReady) break;
+    await humanDelay(200, 350, step);
+  }
+  if (!modalReady) return { ok: false, why: 'collection_modal_not_opened', wanted: want };
+
+  const matchOpt = await page
+    .evaluate((name) => {
+      const modal = document.querySelector('.byte-modal-wrapper');
+      if (!modal) return null;
+      const items = [...modal.querySelectorAll('li, label, [class*="item"], div, span')].filter((el) => {
+        const t = (el.textContent || '').trim();
+        const r = el.getBoundingClientRect();
+        return t === name && r.width > 16 && r.height > 12;
+      });
+      if (!items.length) return null;
+      items.sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+      const r = items[0].getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    }, want)
+    .catch(() => null);
+
+  if (!matchOpt) {
+    await closeModal();
+    return { ok: false, why: 'collection_not_found', wanted: want };
+  }
+
+  await clickVerified(page, {
+    locate: async () => matchOpt,
+    want: {},
+    center: true,
+    settleMs: 150,
+    label: `选择头条文章合集:${want}`,
+    log: (_t, m) => log(step, m),
+  });
+
+  const okBtn = await page
+    .evaluate(() => {
+      const modal = document.querySelector('.byte-modal-wrapper');
+      if (!modal) return null;
+      const b = [...modal.querySelectorAll('button')].find(
+        (x) => /^(确定|确认)$/.test((x.textContent || '').trim()) && !x.disabled && x.getBoundingClientRect().width > 10
+      );
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (okBtn) {
+    await clickVerified(page, {
+      locate: async () => okBtn,
+      want: {},
+      center: true,
+      settleMs: 200,
+      label: '确认头条文章合集',
+      log: (_t, m) => log(step, m),
+    });
+  }
+  return { ok: true, actual: want };
+}
+
+/** 正文之后：封面 + 作品声明（引用AI）+ crosspost_weitoutiao + 合集 + 业务字段告警 */
 async function afterBody({ page, args, job, fieldsReport, STEP }) {
   // ── 封面（头条封面三选一；R11 cover_mode 显式给值时按契约走）────────────
   const coverMode = args.coverMode ? String(args.coverMode).trim() : '';
@@ -520,9 +786,20 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     }
     if (fieldsReport) fieldsReport.skippedUnset('cover', 'unset');
   } else if (coverMode === 'triple') {
-    // 三图需要 3 张图槽位素材，本期驱动只有单图上传通路 → 如实 unverified，不猜
-    warn(STEP, 'cover_mode=triple：三图上传通路本期未实现（驱动只有单图通路）→ 如实记录，请人工设置三图');
-    if (fieldsReport) fieldsReport.unverified('cover_mode', job?.field_sources?.cover_mode || 'args', 'triple', 'triple_not_implemented');
+    const rawCovers = Array.isArray(args.covers)
+      ? args.covers
+      : Array.isArray(job?.assets?.covers)
+        ? job.assets.covers
+        : [];
+    const r = await uploadTripleCovers(page, rawCovers, { step: STEP });
+    if (r.ok) {
+      log(STEP, `展示封面=三图（已上传 ${r.uploaded}/3 张）`);
+      if (fieldsReport) fieldsReport.applied('cover_mode', job?.field_sources?.cover_mode || 'args', 'triple', '三图', { uploaded: r.uploaded, radioChecked: r.radioChecked });
+      if (fieldsReport) fieldsReport.applied('covers', 'job', rawCovers.length, r.uploaded);
+    } else {
+      warn(STEP, `cover_mode=triple 未完全完成（${r.why}）→ 请人工核对三图`);
+      if (fieldsReport) fieldsReport.unverified('cover_mode', job?.field_sources?.cover_mode || 'args', 'triple', r.why);
+    }
     if (fieldsReport) fieldsReport.skippedUnset('cover', 'unset');
   } else if (coverMode === 'single') {
     if (!cover || !fs.existsSync(cover)) {
@@ -682,9 +959,22 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
   }
 
-  // ── 业务字段 → **不猜**──────────────────────────────────────────
-  const coll = await detectBusinessField(page, ['添加至合集', '合集']);
-  if (coll.found) warn(STEP, '检测到「' + coll.text + '」入口 → **不替你选**（合集归属是业务判断）');
+  // ── 合集（Wave 5B，显式传值才动；未命中如实报 collection_not_found）──
+  const wantCollection = String(args.collection ?? job?.fields?.collection ?? '').trim();
+  if (wantCollection) {
+    const cr = await setToutiaoArticleCollection(page, wantCollection, { step: STEP });
+    if (cr.ok) {
+      log(STEP, `合集已选「${wantCollection}」✓`);
+      if (fieldsReport) fieldsReport.applied('collection', job?.field_sources?.collection || 'args', wantCollection, cr.actual);
+    } else {
+      warn(STEP, `合集未设成（${cr.why}）→ 已关闭弹窗，请人工核对`);
+      if (fieldsReport) fieldsReport.unverified('collection', job?.field_sources?.collection || 'args', wantCollection, cr.why);
+    }
+  } else {
+    const coll = await detectBusinessField(page, ['添加至合集', '合集']);
+    if (coll.found) warn(STEP, '检测到「' + coll.text + '」入口 → **不替你选**（合集归属是业务判断）');
+    if (fieldsReport) fieldsReport.skippedUnset('collection', 'unset');
+  }
   const first = await detectBusinessField(page, ['头条首发']);
   if (first.found) warn(STEP, '检测到「头条首发」声明 → **保持平台默认**，请人工确认（首发声明是业务事实）');
 
@@ -770,6 +1060,8 @@ export {
   afterBody as toutiaoArticleAfterBody,
   readCoverModeRadio as toutiaoReadCoverModeRadio,
   setCoverModeRadio as toutiaoSetCoverModeRadio,
+  uploadTripleCovers as toutiaoUploadTripleCovers,
+  setToutiaoArticleCollection,
 };
 
 (globalThis.__OP_NO_AUTORUN ? null : runLongformBrowser({

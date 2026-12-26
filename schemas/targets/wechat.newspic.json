@@ -63,8 +63,10 @@
       "readback": true
     },
     "only_fans_comment": {
-      "status": "unsupported",
-      "reason": "Appendix B column 3: API defaults to 0"
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Wave 5A-2: wired per-draft to official WeChat Draft API (only_fans_can_comment: 1|0, default 0). Browser account-level 留言 modal is strictly guarded. Strict skip-unset."
     },
     "collection": {
       "status": "optional",
@@ -88,8 +90,10 @@
       "reason": "api_only"
     },
     "reward_enabled": {
-      "status": "unsupported",
-      "reason": "api_only"
+      "status": "optional",
+      "type": "boolean",
+      "readback": true,
+      "note": "Wave 5B (Wave 4P-4 probed): browser draft-settings supplement toggles .setting-group__switch.js_reward_open (read-first). Strict skip-unset."
     },
     "extended_link": {
       "status": "unsupported",
@@ -165,14 +169,15 @@
     },
     {
       "id": "only_fans_comment",
-      "label": "仅粉丝/7天+留言档",
-      "type": "API only_fans_can_comment",
-      "location": "留言设置",
+      "label": "仅关注可留言（Draft API 单草稿）",
+      "type": "API only_fans_can_comment (0|1)",
+      "location": "草稿箱 API",
       "field": "fields.only_fans_comment",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R9",
-      "notes": "固定写 0（所有人），未开放切换"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-3",
+      "notes": "Wave 5A-2: 走官方 Draft API 单草稿参数 only_fans_can_comment（默认 0，无全局副作用）"
     },
     {
       "id": "location",
@@ -182,19 +187,20 @@
       "field": "fields.location",
       "status": "unsupported",
       "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "未实现"
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 4P-4 实测：当前贴图编辑器 DOM 全扫无位置/添加位置元素（absent）"
     },
     {
       "id": "reward_enabled",
       "label": "赞赏开关",
-      "type": "switch",
-      "location": "网页贴图编辑器",
+      "type": ".setting-group__switch.js_reward_open",
+      "location": "网页贴图编辑器补项",
       "field": "fields.reward_enabled",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 浏览器后置补项读先行切换（不开启 / 已开启），严禁点发表/群发"
     },
     {
       "id": "extended_link",
@@ -204,8 +210,8 @@
       "field": "fields.extended_link",
       "status": "unsupported",
       "skip_unset": "—",
-      "verified_round": "R10",
-      "notes": "未实现"
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 4P-4 实测：当前贴图编辑器 DOM 全扫无扩展链接/原文链接/阅读原文元素（absent）"
     },
     {
       "id": "publish_btn",

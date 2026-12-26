@@ -122,8 +122,11 @@
       "note": "Wave 4L-3 live-verified (r19-03 22/22 PASS, 30.1s): cancel-only verify (open 定时发布 picker, verify controls, click 取消 only, never confirm); strict skip-unset."
     },
     "collection": {
-      "status": "unsupported",
-      "reason": "「高级设置·合集」选择合集按钮。业务字段（红线#3：合集归属是业务判断），不猜。"
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "note": "Wave 5B (Wave 4P-4 probed): .video-form-item.form-item-collection「选择合集」; honest collection_not_found + close on miss. Strict skip-unset."
     },
     "expand_link": {
       "status": "unsupported",
@@ -212,13 +215,14 @@
     {
       "id": "collection",
       "label": "合集",
-      "type": "button（选择合集）",
+      "type": ".video-form-item.form-item-collection（「选择合集」）",
       "location": "高级设置",
       "field": "fields.collection",
-      "status": "unsupported",
-      "skip_unset": "—",
-      "verified_round": "R12",
-      "notes": "R12 探明入口；业务字段未实现"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "skip_unset_verified": true,
+      "verified_round": "Wave 4P-4",
+      "notes": "Wave 5B: 显式匹配已有合集，未命中诚实报 collection_not_found 并取消关窗"
     },
     {
       "id": "expand_link",

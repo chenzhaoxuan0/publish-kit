@@ -70,6 +70,278 @@ import {
   verifyOpusScheduleSwitch,
   OPUS_SWITCH_KEYWORDS,
 } from '../lib/form-controls.mjs';
+import { clickVerified } from '../lib/click.mjs';
+
+const opusClickAt = (page, pt, label, step = 'bili-opus', want = {}) =>
+  clickVerified(page, {
+    locate: async () => (pt ? { x: pt.x, y: pt.y, w: Math.max(pt.w || 24, 16), h: Math.max(pt.h || 24, 16) } : null),
+    want,
+    center: true,
+    settleMs: 120,
+    label,
+    log: (_t, m) => log(step, m),
+  }).catch(() => ({ ok: false, why: 'click_error' }));
+
+/**
+ * B站专栏添加话题（Wave 4P-3 §4.1）：`.vui_dialog--content.topic-dialog`，
+ * **Escape 无效**，关闭必须点弹层外空白区域（如标题区）。
+ */
+export async function setOpusTopics(page, topics, { step = 'bili-opus', timeoutMs = 4000, intervalMs = 150 } = {}) {
+  if (!Array.isArray(topics)) return { ok: false, status: 'failed', reason: 'topics_array_expected' };
+  const list = topics.map((t) => String(t || '').trim().replace(/^#/, '')).filter(Boolean);
+  if (!list.length) return { ok: true, status: 'already_matched', selected: [], notFound: [] };
+  if (list.length > 10) return { ok: false, status: 'failed', reason: 'topics_max_10_exceeded' };
+
+  const btn = await page
+    .evaluate(() => {
+      const b = document.querySelector('button.vui_button.topic-button, button.topic-button');
+      if (!b) return null;
+      b.scrollIntoView && b.scrollIntoView({ block: 'center' });
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 24) };
+    })
+    .catch(() => null);
+  if (!btn) return { ok: false, status: 'unverified', reason: 'topic_button_not_found' };
+  await opusClickAt(page, btn, '打开B站专栏话题面板', step);
+
+  const openDeadline = Date.now() + timeoutMs;
+  let dialogOpen = false;
+  while (Date.now() < openDeadline) {
+    dialogOpen = await page
+      .evaluate(() => Boolean(document.querySelector('.vui_dialog--content.topic-dialog input.topic-search-input[placeholder="搜索话题"], .topic-dialog .topic-search-input')))
+      .catch(() => false);
+    if (dialogOpen) break;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  if (!dialogOpen) return { ok: false, status: 'unverified', reason: 'topic_dialog_not_opened' };
+
+  const closeByOutsideClick = async () => {
+    const out = await page
+      .evaluate(() => {
+        const dlg = document.querySelector('.vui_dialog--content.topic-dialog, .topic-dialog');
+        if (!dlg) return null;
+        const target = document.querySelector('textarea.title-input__inner') || document.querySelector('.form-item-label');
+        if (target) {
+          const r = target.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return { x: r.x + Math.min(24, r.width / 2), y: r.y + Math.min(16, r.height / 2), w: 24, h: 16 };
+        }
+        return { x: 10, y: 10, w: 16, h: 16 };
+      })
+      .catch(() => null);
+    if (!out) return true;
+    await opusClickAt(page, out, '点击空白处关闭B站话题面板', step);
+    const deadline = Date.now() + Math.min(timeoutMs, 2000);
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 120));
+      const still = await page.evaluate(() => Boolean(document.querySelector('.vui_dialog--content.topic-dialog, .topic-dialog'))).catch(() => false);
+      if (!still) return true;
+    }
+    return false;
+  };
+
+  const selected = [];
+  const notFound = [];
+  let closed = false;
+  try {
+    for (const term of list) {
+      const inpPt = await page
+        .evaluate(() => {
+          const inp = document.querySelector('.vui_dialog--content.topic-dialog input.topic-search-input[placeholder="搜索话题"], input.topic-search-input');
+          if (!inp) return null;
+          const r = inp.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 60), h: Math.max(r.height, 24) };
+        })
+        .catch(() => null);
+      if (!inpPt) return { ok: false, status: 'unverified', reason: 'topic_search_input_not_found', selected, notFound };
+      await opusClickAt(page, inpPt, '聚焦B站话题搜索框', step);
+      await page.keyboard?.press?.('Control+a').catch(() => {});
+      await page.keyboard?.press?.('Backspace').catch(() => {});
+      if (page.keyboard?.insertText) await page.keyboard.insertText(term);
+      else if (page.keyboard?.type) await page.keyboard.type(term);
+
+      const waitDeadline = Date.now() + timeoutMs;
+      let hit = null;
+      while (Date.now() < waitDeadline) {
+        hit = await page
+          .evaluate((want) => {
+            const dlg = document.querySelector('.vui_dialog--content.topic-dialog, .topic-dialog');
+            if (!dlg) return null;
+            const norm = (s) => String(s || '').replace(/\s+/g, '').trim();
+            const names = [...dlg.querySelectorAll('.topic-item-name')];
+            if (!names.length) return null;
+            const exact = names.find((el) => norm(el.textContent) === norm(want));
+            const partial = names.find((el) => norm(el.textContent).includes(norm(want)));
+            const targetName = exact || partial;
+            if (!targetName) return null;
+            const lab = targetName.closest('label') || targetName.parentElement?.closest('label') || targetName;
+            lab.scrollIntoView && lab.scrollIntoView({ block: 'center' });
+            const r = lab.getBoundingClientRect();
+            const val = lab.querySelector?.('input.vui_radio--input-original')?.getAttribute?.('value') || '';
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 24), name: norm(targetName.textContent), value: val };
+          }, term)
+          .catch(() => null);
+        if (hit) break;
+        await new Promise((r) => setTimeout(r, intervalMs));
+      }
+      if (!hit) {
+        notFound.push(term);
+        continue;
+      }
+      await opusClickAt(page, hit, `选择B站话题:${hit.name}`, step);
+      await new Promise((r) => setTimeout(r, 150));
+      const checked = await page
+        .evaluate((name) => {
+          const dlg = document.querySelector('.vui_dialog--content.topic-dialog, .topic-dialog');
+          if (!dlg) return true; // dialog auto-closed after selection
+          const inputs = [...dlg.querySelectorAll('input.vui_radio--input-original')];
+          return inputs.some((inp) => inp.checked && String(inp.closest('label')?.textContent || '').replace(/\s+/g, '').includes(name));
+        }, hit.name)
+        .catch(() => false);
+      if (checked) selected.push(hit.name);
+      else notFound.push(term);
+    }
+    closed = await closeByOutsideClick();
+    if (!selected.length) {
+      return { ok: false, status: 'unverified', reason: `topic_not_found:${notFound.join(',')}`, selected, notFound, closed };
+    }
+    return { ok: true, status: 'applied', selected, notFound, closed };
+  } finally {
+    if (!closed) await closeByOutsideClick().catch(() => {});
+  }
+}
+
+/**
+ * B站专栏选择文集（Wave 4P-3 §4.2）：`.vui_dialog--content.collection-dialog`。
+ * **绝不**自动点击「创建文集」；未命中时诚实返回 `anthology_not_found`（不泄露账号现有文集名），
+ * 并用 `.vui_dialog--close` 关闭弹层。
+ */
+export async function setOpusAnthology(page, anthology, { step = 'bili-opus', timeoutMs = 4000, intervalMs = 150 } = {}) {
+  const want = String(anthology || '').trim();
+  if (!want) return { ok: true, status: 'already_matched', skipped: true };
+
+  const btn = await page
+    .evaluate(() => {
+      const b = document.querySelector('button.vui_button.collection-button, button.collection-button');
+      if (!b) return null;
+      b.scrollIntoView && b.scrollIntoView({ block: 'center' });
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 24) };
+    })
+    .catch(() => null);
+  if (!btn) return { ok: false, status: 'unverified', reason: 'anthology_button_not_found' };
+  await opusClickAt(page, btn, '打开B站专栏文集弹窗', step);
+
+  const openDeadline = Date.now() + timeoutMs;
+  let dialogOpen = false;
+  while (Date.now() < openDeadline) {
+    dialogOpen = await page
+      .evaluate(() => Boolean(document.querySelector('.vui_dialog--content.collection-dialog, .collection-dialog')))
+      .catch(() => false);
+    if (dialogOpen) break;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  if (!dialogOpen) return { ok: false, status: 'unverified', reason: 'anthology_dialog_not_opened' };
+
+  const closeDialog = async () => {
+    const cls = await page
+      .evaluate(() => {
+        const dlg = document.querySelector('.vui_dialog--content.collection-dialog, .collection-dialog');
+        if (!dlg) return null;
+        const x = dlg.querySelector('.vui_dialog--close');
+        if (!x) return null;
+        const r = x.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 20), h: Math.max(r.height, 20) };
+      })
+      .catch(() => null);
+    if (!cls) return true;
+    await opusClickAt(page, cls, '关闭B站专栏文集弹窗', step);
+    await new Promise((r) => setTimeout(r, 200));
+    const still = await page.evaluate(() => Boolean(document.querySelector('.vui_dialog--content.collection-dialog, .collection-dialog'))).catch(() => false);
+    if (still) {
+      await page
+        .evaluate(() => {
+          const x = document.querySelector('.vui_dialog--content.collection-dialog .vui_dialog--close, .collection-dialog .vui_dialog--close');
+          if (x && typeof x.click === 'function') x.click();
+        })
+        .catch(() => {});
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return !(await page.evaluate(() => Boolean(document.querySelector('.vui_dialog--content.collection-dialog, .collection-dialog'))).catch(() => false));
+  };
+
+  try {
+    const scan = await page
+      .evaluate((targetName) => {
+        const dlg = document.querySelector('.vui_dialog--content.collection-dialog, .collection-dialog');
+        if (!dlg) return { count: 0, hit: null };
+        const labels = [...dlg.querySelectorAll('.vui_radio-group.collection-list label.collection-radio, label.collection-radio')];
+        let hit = null;
+        for (const lab of labels) {
+          const nameEl = lab.querySelector('.collection-name');
+          const title = String(nameEl?.getAttribute?.('title') || nameEl?.textContent || '').trim();
+          if (title === targetName) {
+            lab.scrollIntoView && lab.scrollIntoView({ block: 'center' });
+            const r = lab.getBoundingClientRect();
+            hit = { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 40), h: Math.max(r.height, 24), title };
+            break;
+          }
+        }
+        return { count: labels.length, hit };
+      }, want)
+      .catch(() => ({ count: 0, hit: null }));
+
+    if (!scan.hit) {
+      // 严禁自动点「创建文集」；diag 只记计数，绝不泄漏账号已有文集名！
+      return { ok: false, status: 'unverified', reason: 'anthology_not_found', diag: { availableCount: scan.count } };
+    }
+
+    await opusClickAt(page, scan.hit, '选择已有B站文集', step);
+    const confirmDeadline = Date.now() + timeoutMs;
+    let confirmPt = null;
+    while (Date.now() < confirmDeadline) {
+      confirmPt = await page
+        .evaluate(() => {
+          const dlg = document.querySelector('.vui_dialog--content.collection-dialog, .collection-dialog');
+          if (!dlg) return null;
+          const btn2 = [...dlg.querySelectorAll('.vui_dialog--footer button, .collection-action button')].find(
+            (b) => String(b.textContent || '').trim() === '确定'
+          );
+          if (!btn2 || btn2.disabled || /vui_button--disabled/.test(String(btn2.className || ''))) return null;
+          const r = btn2.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 32), h: Math.max(r.height, 24) };
+        })
+        .catch(() => null);
+      if (confirmPt) break;
+      await new Promise((r) => setTimeout(r, intervalMs));
+    }
+    if (!confirmPt) {
+      return { ok: false, status: 'unverified', reason: 'anthology_confirm_disabled' };
+    }
+    await opusClickAt(page, confirmPt, '确认B站文集', step);
+
+    const closeDeadline = Date.now() + timeoutMs;
+    let closed = false;
+    let btnText = '';
+    while (Date.now() < closeDeadline) {
+      await new Promise((r) => setTimeout(r, intervalMs));
+      const st = await page
+        .evaluate(() => ({
+          open: Boolean(document.querySelector('.vui_dialog--content.collection-dialog, .collection-dialog')),
+          btnText: String(document.querySelector('button.vui_button.collection-button, button.collection-button')?.textContent || '').trim(),
+        }))
+        .catch(() => ({ open: true, btnText: '' }));
+      btnText = st.btnText;
+      if (!st.open) {
+        closed = true;
+        break;
+      }
+    }
+    if (!closed) return { ok: false, status: 'unverified', reason: 'anthology_dialog_not_closed' };
+    return { ok: true, status: 'applied', actual: btnText || want };
+  } finally {
+    await closeDialog().catch(() => {});
+  }
+}
 // 并发版 uploadImages（带 SHA-1 磁盘缓存）
 import { uploadMany } from '../lib/picgo-upload.mjs';
 
@@ -977,14 +1249,39 @@ async function afterBody({ page, args, STEP, job, fieldsReport }) {
     fieldsReport.skippedUnset('comment_enabled', 'unset');
   }
 
-  // 话题 / 文集：**业务字段，不猜**
-  for (const [label, why] of [
-    ['添加话题', '话题影响分发'],
-    ['选择文集', '文集是栏目身份，选错会串线'],
-  ]) {
-    const hit = await findClickable(page, [label]);
-    if (hit) {
-      warn(STEP, '检测到「' + label + '」入口，但**不替你选**（' + why + '）。请在 ego lite 窗口里人工选好再点发布。');
+  // 话题 / 文集（Wave 5A-1）：显式传值才操作；未传严格 skip-unset
+  const wantOpusTopics = args.topics !== undefined ? args.topics : job?.fields?.topics;
+  if (wantOpusTopics === undefined || wantOpusTopics === null || (Array.isArray(wantOpusTopics) && wantOpusTopics.length === 0)) {
+    const hit = await findClickable(page, ['添加话题']);
+    if (hit) warn(STEP, '检测到「添加话题」入口，未显式给 topics → 保持零触碰。');
+    if (fieldsReport) fieldsReport.skippedUnset('topics', 'unset');
+  } else {
+    const tr = await setOpusTopics(page, wantOpusTopics, { step: STEP });
+    if (tr.ok) {
+      log(STEP, `B站专栏话题已选：${(tr.selected || []).join('/')}`);
+      if (fieldsReport) fieldsReport.applied('topics', job?.field_sources?.topics || 'args', wantOpusTopics, tr.selected);
+    } else if (tr.status === 'failed') {
+      warn(STEP, `B站专栏话题失败：${tr.reason}`);
+      if (fieldsReport) fieldsReport.failed('topics', job?.field_sources?.topics || 'args', wantOpusTopics, 'failed', tr.reason);
+    } else {
+      warn(STEP, `B站专栏话题未确认：${tr.reason || 'unknown'}`);
+      if (fieldsReport) fieldsReport.unverified('topics', job?.field_sources?.topics || 'args', wantOpusTopics, tr.reason || 'topics_unverified');
+    }
+  }
+
+  const wantAnthology = args.anthology !== undefined ? String(args.anthology || '').trim() : job?.fields?.anthology !== undefined ? String(job.fields.anthology || '').trim() : '';
+  if (!wantAnthology) {
+    const hit = await findClickable(page, ['选择文集']);
+    if (hit) warn(STEP, '检测到「选择文集」入口，未显式给 anthology → 保持零触碰。');
+    if (fieldsReport) fieldsReport.skippedUnset('anthology', 'unset');
+  } else {
+    const ar = await setOpusAnthology(page, wantAnthology, { step: STEP });
+    if (ar.ok) {
+      log(STEP, 'B站专栏文集已选 ✓');
+      if (fieldsReport) fieldsReport.applied('anthology', job?.field_sources?.anthology || 'args', wantAnthology, ar.actual || wantAnthology);
+    } else {
+      warn(STEP, `B站专栏文集未确认：${ar.reason || 'unknown'}`);
+      if (fieldsReport) fieldsReport.unverified('anthology', job?.field_sources?.anthology || 'args', wantAnthology, ar.reason || 'anthology_unverified');
     }
   }
 }

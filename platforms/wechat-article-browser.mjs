@@ -1362,6 +1362,176 @@ async function observeReadonlySettings(page, STEP) {
   return findings;
 }
 
+// ══ Wave 5A-2 · 公众号长文浏览器控件（全部走 clickVerified，严格 skip-unset）══════════
+
+const wxClickAt = (page, pt, label, step = 'wechat-article', want = {}) =>
+  clickVerified(page, {
+    locate: async () => (pt ? { x: pt.x, y: pt.y, w: Math.max(pt.w || 24, 16), h: Math.max(pt.h || 24, 16) } : null),
+    want,
+    center: true,
+    settleMs: 120,
+    label,
+    log: (_t, m) => log(step, m),
+  }).catch(() => ({ ok: false, why: 'click_error' }));
+
+/**
+ * 公众号文章「平台推荐」开关（Wave 4P-3 §2.2）：
+ *   ⚠️ **ID 后缀与语义相反陷阱**：
+ *     - `#not_recomment_1` (`value="0"`) = **开启** (`recommend_enabled: true`)
+ *     - `#not_recomment_0` (`value="1"`) = **不开启** (`recommend_enabled: false`)
+ *   按 `value` + label 文案匹配，绝不盲信 ID 后缀；点完 popover 自动关闭。
+ */
+export async function setWechatRecommendEnabled(page, wantEnabled, { step = 'wechat-article', timeoutMs = 3000 } = {}) {
+  if (typeof wantEnabled !== 'boolean') {
+    return { ok: false, status: 'failed', reason: 'invalid_type_boolean_expected' };
+  }
+  const readCurrent = () =>
+    page
+      .evaluate(() => {
+        const fold = document.querySelector('a.tool_bar__fold-btn.fold');
+        const inp = document.querySelector('input.js_not_recommend');
+        const desc = document.querySelector('#js_not_recommend_area .js_not_recommend_desc');
+        const tips = String(document.querySelector('#js_not_recommend_area .js_not_recommend_tips')?.textContent || '').trim();
+        const defTips = String(document.querySelector('#js_not_recommend_area .lbl_content_desc_default')?.textContent || '').trim();
+        let descPt = null;
+        if (desc) {
+          desc.scrollIntoView && desc.scrollIntoView({ block: 'center' });
+          const r = desc.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) descPt = { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 30), h: Math.max(r.height, 18) };
+        }
+        let foldPt = null;
+        if (fold && /文章设置/.test(String(fold.textContent || ''))) {
+          const r = fold.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) foldPt = { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 30), h: Math.max(r.height, 18) };
+        }
+        return {
+          found: Boolean(inp && desc),
+          notRecommendChecked: inp ? Boolean(inp.checked) : null,
+          tips,
+          defTips,
+          descPt,
+          foldPt,
+        };
+      })
+      .catch(() => null);
+
+  let cur = await readCurrent();
+  if (cur?.foldPt && !cur.descPt) {
+    await wxClickAt(page, cur.foldPt, '展开公众号文章设置', step);
+    await new Promise((r) => setTimeout(r, 300));
+    cur = await readCurrent();
+  }
+  if (!cur?.found || cur.notRecommendChecked === null) {
+    return { ok: false, status: 'unverified', reason: 'recommend_control_not_found' };
+  }
+  // input.js_not_recommend.checked === true 表示「不开启」；false 表示「开启」
+  const curEnabled = !cur.notRecommendChecked;
+  if (curEnabled === wantEnabled) {
+    return { ok: true, status: 'already_matched', actual: wantEnabled, tips: cur.tips || cur.defTips };
+  }
+  if (!cur.descPt) return { ok: false, status: 'unverified', reason: 'recommend_desc_trigger_not_visible' };
+
+  await wxClickAt(page, cur.descPt, '打开公众号平台推荐设置浮层', step);
+  const wantValue = wantEnabled ? '0' : '1';
+  const wantLabelPrefix = wantEnabled ? '开启' : '不开启';
+  const deadline = Date.now() + timeoutMs;
+  let optPt = null;
+  while (Date.now() < deadline) {
+    optPt = await page
+      .evaluate(
+        ({ val, prefix }) => {
+          const pop = document.querySelector('.js_not_recommend_popover, .not_recommend_setting_switch');
+          if (!pop) return null;
+          const labels = [...pop.querySelectorAll('label')];
+          const target = labels.find((lab) => {
+            const inp = lab.querySelector('input[type="radio"]');
+            const txt = String(lab.textContent || '').replace(/\s+/g, ' ').trim();
+            // 严格按 value + 文案双重确认，避开 #not_recomment_1/_0 反转 ID 陷阱！
+            const valOk = inp && String(inp.getAttribute?.('value') ?? inp.value ?? '') === val;
+            const txtOk = prefix === '不开启' ? txt.startsWith('不开启') : txt.startsWith('开启') && !txt.startsWith('不开启');
+            return valOk && txtOk;
+          });
+          if (!target) return null;
+          const span = target.querySelector('.weui-desktop-form__check-content span, .weui-desktop-form__check-content') || target;
+          span.scrollIntoView && span.scrollIntoView({ block: 'center' });
+          const r = span.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, 24), h: Math.max(r.height, 16) };
+        },
+        { val: wantValue, prefix: wantLabelPrefix }
+      )
+      .catch(() => null);
+    if (optPt) break;
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  if (!optPt) return { ok: false, status: 'unverified', reason: 'recommend_popover_option_not_found' };
+
+  await wxClickAt(page, optPt, `公众号平台推荐=${wantLabelPrefix}`, step);
+  const vDeadline = Date.now() + timeoutMs;
+  while (Date.now() < vDeadline) {
+    await new Promise((r) => setTimeout(r, 150));
+    const after = await readCurrent();
+    if (after && after.notRecommendChecked === !wantEnabled) {
+      return { ok: true, status: 'applied', actual: wantEnabled, tips: after.tips || after.defTips };
+    }
+  }
+  return { ok: false, status: 'unverified', reason: 'recommend_readback_mismatch' };
+}
+
+/**
+ * 公众号长文 # 话题插入（Wave 4P-3 §2.5）：
+ *   区分标题 ProseMirror 与更高的正文 ProseMirror；插入 `#<topic>` 并回读 `a.wx_topic_link`。
+ */
+export async function setWechatArticleTopics(page, topics, { step = 'wechat-article', timeoutMs = 3000 } = {}) {
+  if (!Array.isArray(topics)) return { ok: false, status: 'failed', reason: 'topics_array_expected' };
+  const list = topics.map((t) => String(t || '').trim().replace(/^#/, '')).filter(Boolean);
+  if (!list.length) return { ok: true, status: 'already_matched', links: [] };
+
+  const edPt = await page
+    .evaluate(() => {
+      const eds = [...document.querySelectorAll('div.ProseMirror')].filter((el) => {
+        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+        return r.width > 50 && r.height > 20;
+      });
+      if (!eds.length) return null;
+      // 取高度最大者 = 正文编辑器（标题 ProseMirror 高度显著更矮）
+      eds.sort((a, b) => b.getBoundingClientRect().height - a.getBoundingClientRect().height);
+      const bodyEd = eds[0];
+      bodyEd.scrollIntoView && bodyEd.scrollIntoView({ block: 'center' });
+      const r = bodyEd.getBoundingClientRect();
+      return { x: r.x + Math.min(40, r.width / 2), y: r.y + Math.min(30, r.height / 2), w: Math.max(r.width, 60), h: Math.max(r.height, 40) };
+    })
+    .catch(() => null);
+  if (!edPt) return { ok: false, status: 'unverified', reason: 'body_prosemirror_not_found' };
+
+  await wxClickAt(page, edPt, '聚焦公众号正文 ProseMirror 插入话题', step);
+  await page.keyboard?.press?.('End').catch(() => {});
+  for (const tag of list) {
+    if (page.keyboard?.insertText) await page.keyboard.insertText(`#${tag} `);
+    else if (page.keyboard?.type) await page.keyboard.type(`#${tag} `);
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  const deadline = Date.now() + timeoutMs;
+  let links = [];
+  while (Date.now() < deadline) {
+    links = await page
+      .evaluate(() => {
+        const eds = [...document.querySelectorAll('div.ProseMirror')].filter((el) => {
+          const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+          return r.width > 50 && r.height > 20;
+        });
+        if (!eds.length) return [];
+        eds.sort((a, b) => b.getBoundingClientRect().height - a.getBoundingClientRect().height);
+        return [...eds[0].querySelectorAll('a.wx_topic_link')].map((a) => String(a.textContent || '').trim());
+      })
+      .catch(() => []);
+    if (list.every((t) => links.some((l) => l === `#${t}` || l.includes(t)))) {
+      return { ok: true, status: 'applied', links };
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return { ok: false, status: 'unverified', reason: 'wx_topic_link_not_verified', links };
+}
+
 /** 正文之后：浏览器直传并裁剪封面 → 文章设置（doSettings）→ 作者 → 保存为草稿（安全动作，非发布） */
 async function onAfterBody({ page, args, STEP, job, fieldsReport }) {
   // ① 封面：优先在浏览器内直传并按 3.35:1（左 1:1 / 右 2.35:1）自动完成裁剪落地（无需 API）
@@ -1392,6 +1562,44 @@ async function onAfterBody({ page, args, STEP, job, fieldsReport }) {
     warn(STEP, '没给封面文件（args.cover）→ 请人工在编辑器里上传封面');
   }
   await fillArticleSettings({ page, args, STEP, job, fieldsReport });
+  // Wave 5A-2 安全纪律：浏览器端绝不点账号级「留言」弹窗「确定」修改 only_fans_comment
+  const wantOnlyFansBrowser = args.onlyFansComment !== undefined ? args.onlyFansComment : job?.fields?.only_fans_comment;
+  if (wantOnlyFansBrowser !== undefined && wantOnlyFansBrowser !== null) {
+    warn(STEP, 'only_fans_comment 走官方 Draft API 单草稿通道；浏览器账号级留言弹窗已守卫（绝不点「确定」）');
+    if (fieldsReport) fieldsReport.unverified('only_fans_comment', job?.field_sources?.only_fans_comment || 'args', Boolean(wantOnlyFansBrowser), 'account_global_modal_guarded');
+  } else if (fieldsReport) {
+    fieldsReport.skippedUnset('only_fans_comment', 'unset');
+  }
+  // Wave 5A-2：平台推荐（反转 ID 陷阱：#not_recomment_1/value=0=开启，#not_recomment_0/value=1=不开启）
+  const wantRecommend = args.recommendEnabled !== undefined ? args.recommendEnabled : job?.fields?.recommend_enabled;
+  if (wantRecommend === undefined || wantRecommend === null) {
+    if (fieldsReport) fieldsReport.skippedUnset('recommend_enabled', 'unset');
+  } else {
+    const rr = await setWechatRecommendEnabled(page, Boolean(wantRecommend), { step: STEP });
+    if (rr.ok) {
+      log(STEP, `平台推荐=${Boolean(wantRecommend) ? '开启' : '不开启'} ✓`);
+      if (fieldsReport) fieldsReport.applied('recommend_enabled', job?.field_sources?.recommend_enabled || 'args', Boolean(wantRecommend), rr.actual, rr.tips);
+    } else if (rr.status === 'failed') {
+      if (fieldsReport) fieldsReport.failed('recommend_enabled', job?.field_sources?.recommend_enabled || 'args', Boolean(wantRecommend), 'failed', rr.reason);
+    } else {
+      warn(STEP, `平台推荐设置未确认（${rr.reason || 'unknown'}）`);
+      if (fieldsReport) fieldsReport.unverified('recommend_enabled', job?.field_sources?.recommend_enabled || 'args', Boolean(wantRecommend), rr.reason || 'recommend_unverified');
+    }
+  }
+  // Wave 5A-2：# 话题（ProseMirror 正文编辑器插入并回读 a.wx_topic_link）
+  const wantTopicsWx = args.topics !== undefined ? args.topics : job?.fields?.topics;
+  if (wantTopicsWx === undefined || wantTopicsWx === null || (Array.isArray(wantTopicsWx) && wantTopicsWx.length === 0)) {
+    if (fieldsReport) fieldsReport.skippedUnset('topics', 'unset');
+  } else {
+    const tr = await setWechatArticleTopics(page, wantTopicsWx, { step: STEP });
+    if (tr.ok) {
+      log(STEP, `公众号话题已落位：${(tr.links || []).join(',')}`);
+      if (fieldsReport) fieldsReport.applied('topics', job?.field_sources?.topics || 'args', wantTopicsWx, tr.links);
+    } else {
+      warn(STEP, `公众号话题未确认（${tr.reason || 'unknown'}）`);
+      if (fieldsReport) fieldsReport.unverified('topics', job?.field_sources?.topics || 'args', wantTopicsWx, tr.reason || 'topics_unverified');
+    }
+  }
   // R11 只读观察：授权平台自动行为/商业类开关（转视频号视频/贴片/广告过渡/热门划线等）
   // —— 只读不改；发现危险态（转视频号=开）进核验清单，自动发布会被拦下交人。
   const roFindings = await observeReadonlySettings(page, STEP);
@@ -1426,6 +1634,10 @@ async function onAfterBody({ page, args, STEP, job, fieldsReport }) {
   } else {
     if (fieldsReport) fieldsReport.skippedUnset('author', 'unset');
   }
+  const hasDigest = Boolean(String(args.digest || job?.fields?.digest || '').trim());
+  if (!hasDigest && fieldsReport) {
+    fieldsReport.skippedUnset('digest', 'not_provided');
+  }
 
   // 保存为草稿：安全动作（创建草稿，不发表）——编辑器另有自动保存兜底
   const save = await findClickable(page, ['保存为草稿']);
@@ -1457,7 +1669,7 @@ async function onAfterBody({ page, args, STEP, job, fieldsReport }) {
   else warn(STEP, '没等到「保存成功」提示 —— 请人工在编辑器里确认草稿已留存');
 }
 
-runLongformBrowser({
+(globalThis.__OP_NO_AUTORUN ? null : runLongformBrowser({
   platform: PLATFORM,
   url: 'https://mp.weixin.qq.com/',
   // 清理遗留页只认**编辑器** URL——绝不动用户自己开着的 mp 首页标签
@@ -1467,8 +1679,8 @@ runLongformBrowser({
   publishTexts: PUBLISH_TEXTS,
   openEditor,
   onAfterBody,
-  // R11：author 转正后进核验清单的期望字段
-  reportFields: ['title', 'body_file', 'cover', 'inline_images', 'author'],
+  // R11 + Wave 5A-2：期望字段清单
+  reportFields: ['title', 'body_file', 'cover', 'inline_images', 'author', 'digest', 'only_fans_comment', 'recommend_enabled', 'topics'],
 
   /**
    * 自定义正文填充——双模式（args.mode，默认 md-import）：
@@ -1703,4 +1915,4 @@ runLongformBrowser({
   console.error('❌ ' + (e && e.message ? e.message : e));
   if (e && e.stack && process.env.EGO_DEBUG) console.error(e.stack);
   process.exitCode = 1;
-});
+}));

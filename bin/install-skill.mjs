@@ -2,8 +2,9 @@
 // bin/install-skill.mjs — Install publish-kit Agent Skill to local skills directories (ESM)
 //
 // Usage:
-//   node bin/install-skill.mjs [--target agents|claude|codex|all] [--dir <path>] [--dry-run] [--json]
-//   npx publish-kit install-skill [--target claude] [--dry-run] [--json]
+//   node bin/install-skill.mjs [--agent agents|claude|codex|cursor|all] [--dir <path>] [--dry-run] [--json]
+//   npx publish-kit install-skill [--agent claude] [--dry-run] [--json]
+//   (--target is accepted as an alias for --agent)
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,6 +18,7 @@ const TARGET_PRESETS = {
   agents: () => path.join(os.homedir(), '.agents', 'skills', 'publish-kit'),
   claude: () => path.join(os.homedir(), '.claude', 'skills', 'publish-kit'),
   codex: () => path.join(os.homedir(), '.codex', 'skills', 'publish-kit'),
+  cursor: () => path.join(os.homedir(), '.cursor', 'skills', 'publish-kit'),
 };
 
 function parseArgs(argv) {
@@ -73,11 +75,13 @@ Usage:
   npx publish-kit install-skill [options]
 
 Options:
-  --target <name>   agents (default ~/.agents/skills/publish-kit)
-                    claude (~/.claude/skills/publish-kit)
+  --agent <name>    claude (~/.claude/skills/publish-kit)
                     codex  (~/.codex/skills/publish-kit)
-                    all    (all three presets)
-  --dir <path>      Explicit destination directory (overrides --target)
+                    cursor (~/.cursor/skills/publish-kit)
+                    agents (default ~/.agents/skills/publish-kit)
+                    all    (all four presets)
+  --target <name>   Alias for --agent
+  --dir <path>      Explicit destination directory (overrides --agent/--target)
   --dry-run         Preview source and destination paths without writing
   --json            Print structured JSON and exit
   -h, --help        Show this help`;
@@ -117,13 +121,13 @@ export function runInstallSkill(argv = process.argv.slice(2)) {
   if (args.dir && args.dir !== true) {
     targets = [path.resolve(String(args.dir))];
   } else {
-    const rawTarget = String(args.target || 'agents').trim().toLowerCase();
+    const rawTarget = String(args.agent || args.target || 'agents').trim().toLowerCase();
     if (rawTarget === 'all') {
       targets = Object.values(TARGET_PRESETS).map((fn) => fn());
     } else if (TARGET_PRESETS[rawTarget]) {
       targets = [TARGET_PRESETS[rawTarget]()];
     } else {
-      const msg = `Unknown --target: ${rawTarget} (expected: agents | claude | codex | all)`;
+      const msg = `Unknown --agent/--target: ${rawTarget} (expected: agents | claude | codex | cursor | all)`;
       if (!jsonMode) console.error(`ERROR: ${msg}`);
       return emit(2, { error: msg });
     }

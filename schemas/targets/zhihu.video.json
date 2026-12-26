@@ -129,7 +129,7 @@
     },
     "column": {
       "status": "unsupported",
-      "reason": "R17 verified: zhihu.video upload form has no column selector control"
+      "reason": "R17 + Wave 4P-4 verified: zhihu.video VideoUploadForm has no 收录专栏 control (absent)"
     }
   },
   "page_controls": [
@@ -262,8 +262,8 @@
       "field": "",
       "status": "forbidden_write",
       "skip_unset": "—",
-      "verified_round": "R17",
-      "notes": "红线#1 永不点击发布；已移除 R17 证实不存在的收录专栏/合集/字幕/水印/可见范围"
+      "verified_round": "Wave 4P-4",
+      "notes": "红线#1 永不点击发布；R17 + Wave 4P-4（上传 probe-8s.mp4 挂出 VideoUploadForm 全扫）实证收录专栏/合集/字幕/水印/可见范围不存在（absent），skip-unset 获实证支持"
     }
   ]
 }
