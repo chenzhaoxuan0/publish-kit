@@ -27,6 +27,8 @@ import {
   abs,
   slash,
   sleep,
+  shot,
+  markSideEffect,
   runDriver,
   createSlotFinisher,
 } from '../lib/runtime.mjs';
@@ -194,6 +196,78 @@ export async function waitForXComposerOrLogin(
 }
 
 /**
+ * Wait for X media attachment preview (and optional altTextWrapper) + tweetButton return after setInputFiles.
+ * Polls every 300ms up to 6s with immediate early exit once ready (Wave 8X-fix2).
+ */
+export async function waitForXMediaReady(
+  probeFn,
+  {
+    timeoutMs = 6000,
+    pollMs = 300,
+    requireAltWrapper = false,
+    now = () => Date.now(),
+    delayFn = sleep,
+  } = {}
+) {
+  const t0 = now();
+  let last = { hasAttachments: false, hasAltWrapper: false, btnPresent: false, btnEnabled: false };
+  while (true) {
+    try {
+      const st = await probeFn();
+      if (st && typeof st === 'object') last = st;
+    } catch {
+      /* keep polling until timeout */
+    }
+    const ready =
+      last.hasAttachments &&
+      last.btnPresent &&
+      (!requireAltWrapper || last.hasAltWrapper);
+    if (ready) {
+      return { ok: true, ...last };
+    }
+    const elapsed = now() - t0;
+    if (elapsed >= timeoutMs) {
+      return { ok: false, ...last };
+    }
+    await delayFn(Math.min(pollMs, Math.max(50, timeoutMs - elapsed)));
+  }
+}
+
+/**
+ * Pure React-safe finalize helper using the REAL createSlotFinisher from lib/runtime.mjs.
+ * NOTE: createSlotFinisher() returns the callable finish function directly (NOT { finish() }).
+ */
+export function finalizeXBrowserSlot({
+  job = null,
+  fieldsReport = null,
+  fillRes = {},
+  spaceId = '',
+  spaceName = '',
+  endpoint = 'handoff',
+} = {}) {
+  if (fieldsReport) {
+    for (const item of fillRes.applied || []) {
+      fieldsReport.applied(item.field, job?.field_sources?.[item.field] || 'job', item.value, item.readback);
+    }
+    for (const item of fillRes.unverified || []) {
+      fieldsReport.unverified(item.field, job?.field_sources?.[item.field] || 'job', '', item.reason);
+    }
+    for (const field of fillRes.skipped || []) {
+      fieldsReport.skippedUnset(field, 'unset');
+    }
+  }
+  const finish = createSlotFinisher({
+    job,
+    fieldsReport,
+    expectedFields: ['body', 'images', 'video', 'alt_texts', 'reply_settings', 'poll', 'schedule_at'],
+    spaceId,
+    spaceName,
+    endpoint,
+  });
+  return finish('ready', fillRes, true);
+}
+
+/**
  * Pure, fake-DOM-testable X composer form-filler.
  * Strictly stops before Publish — structurally contains ZERO click paths for
  * tweetButton, tweetButtonInline, Post, 发帖, or scheduledConfirmationPrimaryAction.
@@ -299,6 +373,7 @@ export async function fillXComposer(page, opts = {}) {
       logger(`正文已填 ✓（加权 ${weightedLen}/${X_MAX_WEIGHTED_CHARS}）`);
     } else {
       unverified.push({ field: 'body', reason: 'editor_readback_mismatch' });
+      logger('正文回读未确认（editor_readback_mismatch）');
     }
   } else {
     skipped.push('body');
@@ -312,30 +387,39 @@ export async function fillXComposer(page, opts = {}) {
     );
     if (!fileInputExists) {
       unverified.push({ field: video ? 'video' : 'images', reason: 'dialog_file_input_missing' });
+      logger(`媒体附加未确认（dialog_file_input_missing）`);
     } else if (typeof page.setInputFiles === 'function') {
       await page.setInputFiles(`css=${X_SELECTORS.fileInput}`, mediaFiles.map(slash));
-      // Wait for [data-testid="attachments"] and tweetButton return (4P-6b Pitfall #6)
-      let attached = false;
-      for (let i = 0; i < 16; i++) {
-        const st = await page.evaluate(() => ({
-          hasAttachments: !!document.querySelector('[role="dialog"] [data-testid="attachments"]'),
-          btnPresent: !!document.querySelector('[role="dialog"] [data-testid="tweetButton"]'),
-        }));
-        if (st.hasAttachments && st.btnPresent) {
-          attached = true;
-          break;
-        }
-        await delayFn(500);
-      }
-      if (attached) {
+      // Settle wait up to 6s (300ms poll) for attachments preview, optional altTextWrapper, and tweetButton return
+      const wantAlt = altTexts.length > 0 && Boolean(altTexts[0]);
+      const mediaRes = await waitForXMediaReady(
+        () =>
+          page.evaluate(() => {
+            const btn =
+              document.querySelector('[role="dialog"] [data-testid="tweetButton"]') ||
+              document.querySelector('[data-testid="tweetButtonInline"]');
+            const disabled = btn
+              ? Boolean(btn.disabled || btn.getAttribute?.('aria-disabled') === 'true')
+              : true;
+            return {
+              hasAttachments: !!document.querySelector('[role="dialog"] [data-testid="attachments"]'),
+              hasAltWrapper: !!document.querySelector('[role="dialog"] a[data-testid="altTextWrapper"]'),
+              btnPresent: !!btn,
+              btnEnabled: !disabled,
+            };
+          }),
+        { timeoutMs: opts.mediaTimeoutMs ?? 6000, pollMs: 300, requireAltWrapper: wantAlt, now: nowFn, delayFn }
+      );
+      if (mediaRes.hasAttachments && mediaRes.btnPresent) {
         applied.push({ field: video ? 'video' : 'images', value: mediaFiles.length, readback: 'attachments_ready' });
-        logger(`媒体已附加 ✓（${mediaFiles.length} 个文件，dialog-scoped fileInput）`);
+        logger(`媒体已附加 ✓（${mediaFiles.length} 个文件，dialog-scoped fileInput，altWrapper=${mediaRes.hasAltWrapper}）`);
       } else {
         unverified.push({ field: video ? 'video' : 'images', reason: 'attachments_or_button_timeout' });
+        logger('媒体附加未确认（attachments_or_button_timeout）');
       }
 
       // Optional ALT text via a[data-testid="altTextWrapper"]
-      if (altTexts.length > 0 && altTexts[0]) {
+      if (wantAlt) {
         const altClick = await clickVerified(page, {
           locate: async () =>
             page.evaluate(() => {
@@ -348,39 +432,82 @@ export async function fillXComposer(page, opts = {}) {
           label: '打开 ALT 描述',
         });
         if (altClick.ok) {
+          await delayFn(200);
           const altSet = await page.evaluate((txt) => {
-            const ta = document.querySelector('[role="dialog"] textarea, [role="dialog"] input[name="altText"]');
-            if (!ta) return false;
-            ta.value = txt;
+            const ta =
+              document.querySelector('[role="dialog"] textarea, [role="dialog"] input[name="altText"]') ||
+              document.querySelector('textarea[name="altText"]');
+            if (!ta) return { ok: false, reason: 'alt_textarea_missing' };
+            const proto =
+              ta.tagName === 'TEXTAREA' && typeof HTMLTextAreaElement !== 'undefined'
+                ? HTMLTextAreaElement.prototype
+                : typeof HTMLInputElement !== 'undefined'
+                  ? HTMLInputElement.prototype
+                  : null;
+            const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
+            if (ta._valueTracker && typeof ta._valueTracker.setValue === 'function') {
+              ta._valueTracker.setValue(String(ta.value ?? ''));
+            }
+            if (setter) setter.call(ta, txt);
+            else ta.value = txt;
             ta.dispatchEvent(new Event('input', { bubbles: true }));
-            return true;
+            ta.dispatchEvent(new Event('change', { bubbles: true }));
+            return { ok: String(ta.value || '') === txt, reason: 'readback_ok' };
           }, String(altTexts[0]));
-          if (altSet) {
-            applied.push({ field: 'alt_texts', value: altTexts.length, readback: 'alt_filled' });
-            // Close ALT sub-dialog safely via app-bar-close (never Escape!)
-            await clickVerified(page, {
+          if (altSet?.ok) {
+            // Prefer Save button (endEditingButton / 保存 / Save) if present, else close safely via app-bar-close (never Escape!)
+            const saveClick = await clickVerified(page, {
               locate: async () =>
                 page.evaluate(() => {
-                  const el = document.querySelector('[data-testid="app-bar-close"]');
-                  if (!el) return null;
-                  const r = el.getBoundingClientRect();
+                  const byId = document.querySelector('[data-testid="endEditingButton"]');
+                  if (byId) {
+                    const r = byId.getBoundingClientRect();
+                    return { x: r.x, y: r.y, width: r.width, height: r.height };
+                  }
+                  const btns = [...document.querySelectorAll('[role="dialog"] button')];
+                  const hit = btns.find((b) => /^(保存|Save)$/i.test(String(b.textContent || '').trim()));
+                  if (!hit) return null;
+                  const r = hit.getBoundingClientRect();
                   return { x: r.x, y: r.y, width: r.width, height: r.height };
                 }),
-              want: { attr: { 'data-testid': 'app-bar-close' } },
-              label: '关闭 ALT 弹层',
-            }).catch(() => {});
+              want: {},
+              label: '保存 ALT 描述',
+            }).catch(() => ({ ok: false }));
+            if (!saveClick.ok) {
+              await clickVerified(page, {
+                locate: async () =>
+                  page.evaluate(() => {
+                    const el = document.querySelector('[data-testid="app-bar-close"]');
+                    if (!el) return null;
+                    const r = el.getBoundingClientRect();
+                    return { x: r.x, y: r.y, width: r.width, height: r.height };
+                  }),
+                want: { attr: { 'data-testid': 'app-bar-close' } },
+                label: '关闭 ALT 弹层',
+              }).catch(() => {});
+            }
+            applied.push({ field: 'alt_texts', value: altTexts.length, readback: saveClick.ok ? 'alt_saved' : 'alt_filled' });
+            logger(`ALT 描述已填 ✓（${String(altTexts[0]).length} 字，${saveClick.ok ? '已点保存' : '已关闭弹层'}）`);
           } else {
-            unverified.push({ field: 'alt_texts', reason: 'alt_textarea_missing' });
+            const reason = altSet?.reason || 'alt_textarea_missing';
+            unverified.push({ field: 'alt_texts', reason });
+            logger(`ALT 描述未确认（${reason}）`);
           }
         } else {
-          unverified.push({ field: 'alt_texts', reason: altClick.why || 'alt_wrapper_not_found' });
+          const reason = altClick.why || 'alt_wrapper_not_found';
+          unverified.push({ field: 'alt_texts', reason });
+          logger(`ALT 描述未确认（${reason}）`);
         }
+      } else {
+        skipped.push('alt_texts');
       }
     } else {
       unverified.push({ field: video ? 'video' : 'images', reason: 'setInputFiles_unavailable' });
+      logger('媒体附加未确认（setInputFiles_unavailable）');
     }
   } else {
-    skipped.push('media');
+    skipped.push('images', 'video');
+    if (!altTexts.length) skipped.push('alt_texts');
   }
 
   // 5. Optional reply restriction ([role="radiogroup"] portal outside dialog; close via click-outside, NEVER Escape!)
@@ -390,7 +517,7 @@ export async function fillXComposer(page, opts = {}) {
       locate: async () =>
         page.evaluate(() => {
           const btns = [...document.querySelectorAll('[role="dialog"] button')];
-          const el = btns.find((b) => /可以回复|can reply/i.test(b.textContent || ''));
+          const el = btns.find((b) => /可以回复|can reply|reply/i.test(b.textContent || ''));
           if (!el) return null;
           const r = el.getBoundingClientRect();
           return { x: r.x, y: r.y, width: r.width, height: r.height };
@@ -399,7 +526,7 @@ export async function fillXComposer(page, opts = {}) {
       label: '打开回复限制菜单',
     });
     if (pillClick.ok) {
-      await delayFn(200);
+      await delayFn(250);
       const optClick = await clickVerified(page, {
         locate: async () =>
           page.evaluate((lbl) => {
@@ -438,16 +565,22 @@ export async function fillXComposer(page, opts = {}) {
         applied.push({ field: 'reply_settings', value: replySettings, readback: targetLabel });
         logger(`回复限制已设 ✓（${targetLabel}，r-b88u0q + 勾标校验通过）`);
       } else {
-        unverified.push({ field: 'reply_settings', reason: `reply_option_not_verified:${targetLabel}` });
+        const reason = !optClick.ok
+          ? `reply_option_not_clicked:${optClick.why || targetLabel}`
+          : `reply_option_not_verified:${targetLabel}`;
+        unverified.push({ field: 'reply_settings', reason });
+        logger(`回复限制未确认（${reason}）`);
       }
     } else {
-      unverified.push({ field: 'reply_settings', reason: pillClick.why || 'reply_pill_not_found' });
+      const reason = pillClick.why || 'reply_pill_not_found';
+      unverified.push({ field: 'reply_settings', reason });
+      logger(`回复限制未确认（${reason}）`);
     }
   } else {
     skipped.push('reply_settings');
   }
 
-  // 6. Optional poll (cleanup via removePollButton on error/cancel)
+  // 6. Optional poll (React native prototype setter + bubbling input/change so tweetButton enables!)
   if (poll && Array.isArray(poll.options) && poll.options.length >= 2) {
     let pollOpened = false;
     try {
@@ -463,9 +596,12 @@ export async function fillXComposer(page, opts = {}) {
         label: '打开投票表单',
       });
       if (!openPoll.ok) {
-        unverified.push({ field: 'poll', reason: openPoll.why || 'create_poll_button_missing' });
+        const reason = openPoll.why || 'create_poll_button_missing';
+        unverified.push({ field: 'poll', reason });
+        logger(`投票未确认（${reason}）`);
       } else {
         pollOpened = true;
+        await delayFn(200);
         // Add extra choice inputs beyond the default 2 (up to 4)
         const extraCount = Math.min(4, poll.options.length) - 2;
         for (let e = 0; e < extraCount; e++) {
@@ -480,26 +616,58 @@ export async function fillXComposer(page, opts = {}) {
             want: { attr: { 'data-testid': 'addPollChoice' } },
             label: `新增投票选项 #${e + 3}`,
           });
+          await delayFn(100);
         }
-        // Fill choice inputs strictly by position order (4P-6b: poll inputs lack testids)
-        const filledCount = await page.evaluate((optsList) => {
+        // Fill choice inputs strictly by position order using React-safe native HTMLInputElement setter
+        const fillStats = await page.evaluate((optsList) => {
           const inputs = [...document.querySelectorAll('[role="dialog"] input[type="text"]')];
-          let n = 0;
+          const nativeInputSetter =
+            typeof HTMLInputElement !== 'undefined'
+              ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+              : null;
+          let filledCount = 0;
+          let nativeUsed = false;
+          let inputEvents = 0;
+          let changeEvents = 0;
           for (let i = 0; i < Math.min(optsList.length, inputs.length); i++) {
-            inputs[i].value = String(optsList[i]);
-            inputs[i].dispatchEvent(new Event('input', { bubbles: true }));
-            n++;
+            const el = inputs[i];
+            const val = String(optsList[i]);
+            if (typeof el.focus === 'function') el.focus();
+            if (el._valueTracker && typeof el._valueTracker.setValue === 'function') {
+              el._valueTracker.setValue(String(el.value ?? ''));
+            }
+            if (nativeInputSetter) {
+              nativeInputSetter.call(el, val);
+              nativeUsed = true;
+            } else {
+              el.value = val;
+            }
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            inputEvents++;
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            changeEvents++;
+            if (String(el.value || '') === val) filledCount++;
           }
-          return n;
+          return { filledCount, totalInputs: inputs.length, nativeUsed, inputEvents, changeEvents };
         }, poll.options.slice(0, 4));
 
-        // Set duration selects (selectPollDays / Hours / Minutes)
+        // Set duration selects using React-safe native HTMLSelectElement setter
         const dur = normalizePollDuration(poll.duration_minutes);
         await page.evaluate((d) => {
+          const nativeSelectSetter =
+            typeof HTMLSelectElement !== 'undefined'
+              ? Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
+              : null;
           const setSel = (sel, v) => {
             const el = document.querySelector(sel);
             if (!el) return;
-            el.value = String(v);
+            const next = String(v);
+            if (el._valueTracker && typeof el._valueTracker.setValue === 'function') {
+              el._valueTracker.setValue(String(el.value ?? ''));
+            }
+            if (nativeSelectSetter) nativeSelectSetter.call(el, next);
+            else el.value = next;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
             el.dispatchEvent(new Event('change', { bubbles: true }));
           };
           setSel('[role="dialog"] [data-testid="selectPollDays"]', d.days);
@@ -507,11 +675,12 @@ export async function fillXComposer(page, opts = {}) {
           setSel('[role="dialog"] [data-testid="selectPollMinutes"]', d.minutes);
         }, dur);
 
-        if (filledCount >= 2) {
-          applied.push({ field: 'poll', value: filledCount, readback: `${dur.days}d${dur.hours}h${dur.minutes}m` });
-          logger(`投票已填 ✓（${filledCount} 项，${dur.days}天${dur.hours}时${dur.minutes}分）`);
+        await delayFn(200);
+        if (fillStats.filledCount >= 2) {
+          applied.push({ field: 'poll', value: fillStats.filledCount, readback: `${dur.days}d${dur.hours}h${dur.minutes}m` });
+          logger(`投票已填 ✓（${fillStats.filledCount} 项，${dur.days}天${dur.hours}时${dur.minutes}分）`);
         } else {
-          throw new Error('poll_choice_inputs_not_found');
+          throw new Error(`poll_choice_inputs_not_found:${fillStats.filledCount}/${fillStats.totalInputs}`);
         }
       }
     } catch (err) {
@@ -529,13 +698,15 @@ export async function fillXComposer(page, opts = {}) {
           label: '异常时移除投票',
         }).catch(() => {});
       }
-      unverified.push({ field: 'poll', reason: String(err?.message || err) });
+      const reason = String(err?.message || err);
+      unverified.push({ field: 'poll', reason });
+      logger(`投票未确认（${reason}）`);
     }
   } else {
     skipped.push('poll');
   }
 
-  // 7. Optional cancel-only schedule verification (NEVER clicks scheduledConfirmationPrimaryAction!)
+  // 7. Optional cancel-only schedule verification (wait for route/sheet close button, NEVER click confirm!)
   let scheduleCancelled = false;
   if (verifyScheduleCancelOnly) {
     const schedOpen = await clickVerified(page, {
@@ -550,13 +721,19 @@ export async function fillXComposer(page, opts = {}) {
       label: '打开定时安排表（仅校验后关闭）',
     });
     if (schedOpen.ok) {
-      const schedState = await page.evaluate(() => ({
-        href: String(location.href || ''),
-        hasClose: !!document.querySelector('[data-testid="app-bar-close"]'),
-        hasSheetCancel: !!document.querySelector('[data-testid="confirmationSheetCancel"]'),
-      }));
+      let schedState = { href: '', hasClose: false, hasSheetCancel: false };
+      for (let i = 0; i < 6; i++) {
+        schedState = await page.evaluate(() => ({
+          href: String(location.href || ''),
+          hasClose: !!document.querySelector('[data-testid="app-bar-close"]'),
+          hasSheetCancel: !!document.querySelector('[data-testid="confirmationSheetCancel"]'),
+        }));
+        if (schedState.hasSheetCancel || schedState.hasClose) break;
+        await delayFn(250);
+      }
+      let closeHow = '';
       if (schedState.hasSheetCancel) {
-        await clickVerified(page, {
+        const cr = await clickVerified(page, {
           locate: async () =>
             page.evaluate(() => {
               const el = document.querySelector('[data-testid="confirmationSheetCancel"]');
@@ -566,10 +743,13 @@ export async function fillXComposer(page, opts = {}) {
             }),
           want: { attr: { 'data-testid': 'confirmationSheetCancel' } },
           label: '取消确认弹层（绝不点放弃/确认）',
-        }).catch(() => {});
-        scheduleCancelled = true;
+        }).catch(() => ({ ok: false }));
+        if (cr.ok) {
+          scheduleCancelled = true;
+          closeHow = 'closed_via_sheet_cancel';
+        }
       } else if (schedState.hasClose) {
-        await clickVerified(page, {
+        const cr = await clickVerified(page, {
           locate: async () =>
             page.evaluate(() => {
               const el = document.querySelector('[data-testid="app-bar-close"]');
@@ -579,17 +759,23 @@ export async function fillXComposer(page, opts = {}) {
             }),
           want: { attr: { 'data-testid': 'app-bar-close' } },
           label: '安全关闭安排表（绝不点确认按钮）',
-        }).catch(() => {});
-        scheduleCancelled = true;
+        }).catch(() => ({ ok: false }));
+        if (cr.ok) {
+          scheduleCancelled = true;
+          closeHow = 'closed_via_app_bar_close';
+        }
       }
       if (scheduleCancelled) {
-        applied.push({ field: 'schedule_at', value: 'cancel_only', readback: 'closed_via_app_bar_close' });
-        logger('定时面板已校验并安全关闭（未点击确认按钮）');
+        applied.push({ field: 'schedule_at', value: 'cancel_only', readback: closeHow });
+        logger(`定时面板已校验并安全关闭（未点击确认按钮，${closeHow}）`);
       } else {
         unverified.push({ field: 'schedule_at', reason: 'schedule_close_control_missing' });
+        logger('定时面板校验未确认（schedule_close_control_missing）');
       }
     } else {
-      unverified.push({ field: 'schedule_at', reason: schedOpen.why || 'schedule_option_missing' });
+      const reason = schedOpen.why || 'schedule_option_missing';
+      unverified.push({ field: 'schedule_at', reason });
+      logger(`定时面板校验未确认（${reason}）`);
     }
   } else {
     skipped.push('schedule_at');
@@ -669,23 +855,15 @@ export async function fillXComposer(page, opts = {}) {
     scheduleAt: f.schedule_at,
   });
 
-  for (const item of fillRes.applied) {
-    fieldsReport.applied(item.field, job?.field_sources?.[item.field] || 'job', item.value, item.readback);
-  }
-  for (const item of fillRes.unverified) {
-    fieldsReport.unverified(item.field, job?.field_sources?.[item.field] || 'job', '', item.reason);
-  }
-  for (const field of fillRes.skipped) {
-    fieldsReport.skippedUnset(field, 'unset');
-  }
+  if (fillRes.applied.length > 0) markSideEffect('draft');
+  await shot(page, STEP, 'ready').catch(() => '');
 
-  const slot = createSlotFinisher({
+  return finalizeXBrowserSlot({
     job,
     fieldsReport,
-    expectedFields: ['body', 'images', 'video', 'alt_texts', 'reply_settings', 'poll', 'schedule_at'],
+    fillRes,
     spaceId: task?.spaceId || '',
     spaceName: String(task?.name || spaceName),
     endpoint: 'handoff',
   });
-  return slot.finish('ready', fillRes, true);
 }));

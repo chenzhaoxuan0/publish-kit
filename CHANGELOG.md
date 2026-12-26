@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.2] - 2026-12-26
+
+### Fixed
+- **`x-post-browser.mjs` 收尾崩溃修复（P0）**：`createSlotFinisher()` 直接返回可调用的 `finish` 函数而非 `{ finish() }` 对象；新增导出 `finalizeXBrowserSlot()` 正确调用 `finish('ready', fillRes, true)`，补齐 `markSideEffect('draft')` 与 `shot(page, STEP, 'ready')`，确保 `HANDOFF_READY` 回执完整保留 `filled` / `unverified` / `skipped` / `spaceId`（exit `0`）。
+- **媒体就绪等待与 ALT / 回复限制 / 定时取消全分支日志**：新增导出 `waitForXMediaReady()`（300ms 轮询上限 6s，就绪即退）等待预览、`altTextWrapper` 与 `tweetButton` 稳定；ALT 改用 React 原生 setter + 优先点击保存按钮（兜底 `app-bar-close`）；定时取消校验增加关闭按钮轮询等待并记录 `closed_via_sheet_cancel` / `closed_via_app_bar_close`；为 `alt_texts`、`reply_settings`、`schedule_at` 的成功（`✓`）与 `unverified` 分支补齐显式 `[x-post-browser]` 日志。
+- **投票 React 受控输入框修复**：投票选项与时长 `<select>` 改用 `HTMLInputElement.prototype` / `HTMLSelectElement.prototype` 原生 `value` setter + `_valueTracker.setValue` + 冒泡 `input` / `change` 事件，确保 X React 状态正确同步并启用 `tweetButton`。
+
 ## [2.3.1] - 2026-12-26
 
 ### Fixed
