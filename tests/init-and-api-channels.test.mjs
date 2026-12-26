@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { validateBundle } from '../core/lib/bundle-validator.mjs';
 import { uploadYoutubeVideo, buildMultipartRelatedBody, validateGoogleClientSecret } from '../platforms/youtube-video.mjs';
 import { postToX, buildOAuth1Header, probeXCredentials, resolveXCredentials } from '../platforms/x-post.mjs';
-import { loadOutOfRepoEnvFile } from '../lib/config.mjs';
+import { loadOutOfRepoEnvFile, screenshotDir } from '../lib/config.mjs';
 
 globalThis.__OP_NO_AUTORUN = true;
 const { countXWeightedChars } = await import('../platforms/x-post-browser.mjs');
@@ -367,6 +367,55 @@ test('v2.3.0: X browser-default dry-run, doctor envFilePath/envFilePresent, out-
     assert.equal(validateGoogleClientSecret('GOCSPX-clean_123').ok, true);
     assert.equal(validateGoogleClientSecret('GOCSPX-bad Authorization code=xyz').code, 'invalid_client_secret_format');
   } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('v2.3.3: screenshotDir honors PUBLISH_KIT_HOME (never repo), install-skill docs synced to 2.3.3 with schedule_at & invalid_client_secret_format', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-v233-'));
+  const pkHome = path.join(tmp, 'empty-pk-home');
+  const savedShot = process.env.OP_SCREENSHOT_DIR;
+  const savedHome = process.env.PUBLISH_KIT_HOME;
+  const savedStateless = process.env.OP_STATELESS;
+  const savedCfg = process.env.PUBLISH_KIT_CONFIG;
+  const savedOpCfg = process.env.OP_CONFIG_PATH;
+  delete process.env.OP_SCREENSHOT_DIR;
+  delete process.env.PUBLISH_KIT_CONFIG;
+  delete process.env.OP_CONFIG_PATH;
+  process.env.PUBLISH_KIT_HOME = pkHome;
+  process.env.OP_STATELESS = '1';
+  try {
+    const dir = screenshotDir();
+    assert.equal(dir, path.join(pkHome, 'screenshots'));
+    assert.equal(path.resolve(dir).toLowerCase().startsWith(path.resolve(ROOT).toLowerCase()), false, 'screenshotDir must NEVER resolve inside publish-kit repo');
+
+    const skillOut = path.join(tmp, 'installed-skill');
+    const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
+    const r = spawnSync(process.execPath, [cli, 'install-skill', '--dir', skillOut, '--json'], {
+      cwd: ROOT,
+      env: makeScrubbedEnv(pkHome),
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const rels = ['SKILL.md', 'INSTALL.md', 'references/commands.md', 'references/troubleshooting.md'];
+    const contents = rels.map((rel) => {
+      const full = path.join(skillOut, rel);
+      assert.equal(fs.existsSync(full), true, `missing installed skill file: ${rel}`);
+      return fs.readFileSync(full, 'utf8');
+    });
+    for (let i = 0; i < rels.length; i++) {
+      assert.equal(/v2\.2\.[0-9]/.test(contents[i].split(/\r?\n/).slice(0, 12).join('\n')), false, `${rels[i]} has stale v2.2.x header`);
+      assert.equal(contents[i].includes('2.3.3'), true, `${rels[i]} should reflect v2.3.3`);
+    }
+    assert.equal(contents.some((c) => c.includes('schedule_at')), true, 'installed skill docs must mention schedule_at');
+    assert.equal(contents[3].includes('invalid_client_secret_format'), true, 'troubleshooting.md must include invalid_client_secret_format');
+  } finally {
+    if (savedShot === undefined) delete process.env.OP_SCREENSHOT_DIR; else process.env.OP_SCREENSHOT_DIR = savedShot;
+    if (savedHome === undefined) delete process.env.PUBLISH_KIT_HOME; else process.env.PUBLISH_KIT_HOME = savedHome;
+    if (savedStateless === undefined) delete process.env.OP_STATELESS; else process.env.OP_STATELESS = savedStateless;
+    if (savedCfg === undefined) delete process.env.PUBLISH_KIT_CONFIG; else process.env.PUBLISH_KIT_CONFIG = savedCfg;
+    if (savedOpCfg === undefined) delete process.env.OP_CONFIG_PATH; else process.env.OP_CONFIG_PATH = savedOpCfg;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

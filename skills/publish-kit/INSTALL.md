@@ -1,4 +1,4 @@
-# 安装 publish-kit skill（v2.2.0）
+# 安装 publish-kit skill（v2.3.3）
 
 本 skill 的事实源在仓库 `skills/publish-kit/`。
 
@@ -34,7 +34,7 @@ npm run check:secrets
 - `bin/`：`publish-kit.mjs`、`install-skill.mjs`、`ego-run.ps1`、`ego-window-restore.ps1`
 - `core/`、`core/lib/`：编排、校验、编译、`init-publish.mjs`、`scaffold-target.mjs`、能力矩阵与脱敏扫描器
 - `lib/`：运行时、配置（`defaultUserDataDir()`）、`clickVerified`、`form-controls`、`slot-report`
-- `platforms/`：20 个 ESM 平台驱动（含 `youtube-video.mjs`、`x-post.mjs`）
+- `platforms/`：21 个 ESM 平台驱动（含 `youtube-video.mjs`、`x-post-browser.mjs`、`x-post.mjs`）
 - `schemas/`：`publish.v1/v2.schema.json`、`assets.v1.schema.json`、`planned-targets.json`、22 份 `schemas/targets/*.json`
 - `docs/`：`capability-matrix.md`、`publish.example.json`
 - `tests/`：跨平台 Node 18/20/22 离线测试套件

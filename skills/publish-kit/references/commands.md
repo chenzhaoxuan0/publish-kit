@@ -1,4 +1,4 @@
-# publish-kit v2.2.0 命令速查
+# publish-kit v2.3.3 命令速查
 
 ## 统一 CLI：`bin/publish-kit.mjs`
 
@@ -26,8 +26,11 @@
 
 ## 环境变量
 
-- `PUBLISH_KIT_HOME`：覆写外部用户目录（默认 Windows `%LOCALAPPDATA%\publish-kit`，POSIX `~/.config/publish-kit`）
+- `PUBLISH_KIT_HOME`：覆写外部用户目录（默认 Windows `%LOCALAPPDATA%\publish-kit`，POSIX `~/.config/publish-kit`）；自动加载该目录下 `.env`（**严格拒收** repo-cwd 或含 `.git` 目录下的 `.env`）
 - `PUBLISH_KIT_CONFIG`：显式指定外部 `config.yaml` 路径
+- `OP_SCREENSHOT_DIR`：覆写截图输出目录（默认在 `PUBLISH_KIT_HOME` 或 `--stateless` 下落入 `defaultUserDataDir()/screenshots`，不污染仓库）
+- `X_TRANSPORT`：设 `api` 强制切换 `x.post` 为可选付费 X API v2（默认零 API 成本 EgoLite 浏览器填单；`x.post` 可选 `fields.schedule_at` ISO-8601 在 review 模式仅做 cancel-only 安排表校验，绝不确认定时或发帖）
 - `WECHAT_APP_ID` / `WECHAT_APP_SECRET`：公众号 API 凭证环境变量覆写
-- `YOUTUBE_ACCESS_TOKEN`：YouTube Data API v3 凭证环境变量覆写
-- `X_ACCESS_TOKEN`：X API v2 凭证环境变量覆写
+- `YOUTUBE_ACCESS_TOKEN` / `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN`：YouTube Data API v3 凭证环境变量覆写
+- `X_ACCESS_TOKEN` / `X_CLIENT_ID` / `X_REFRESH_TOKEN` / `X_API_KEY` / `X_API_SECRET` / `X_OAUTH_TOKEN` / `X_OAUTH_TOKEN_SECRET`：X API v2 凭证环境变量覆写（忽略 app-only `X_BEARER_TOKEN`）
+- `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY=http://127.0.0.1:<port>`：在需要代理访问 Google / YouTube API 的网络环境下启用 Node fetch 代理

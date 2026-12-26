@@ -1,4 +1,4 @@
-# publish-kit v2.2.2 排障速查
+# publish-kit v2.3.3 排障速查
 
 ## 常见现象与处置
 
@@ -9,7 +9,9 @@
 | `zhihu.video` 上传后 Toast 拦截 | 知乎视频前端硬门槛 ≥100KB（`102400` bytes） | 使用 ≥100KB 的合规视频文件 |
 | `mark_modal_still_open` / `mark_readback_timeout` | 知乎视频标记弹窗未关闭或读回未变更 | 查看 `diag`（`modalVisible`/`scopedVia`/`comboboxTexts`/`clickMethod`/`svgCheckPassed`/`confirmMethod`）定位真实 DOM |
 | `API_DRY_RUN_READY` (exit 0) | X API v2 无草稿箱端点，`--mode review` 硬拦并输出请求计划 | 正常安全完成；仅显式 `--mode auto` 且有凭据才发线上 |
-| `CREDENTIALS_REQUIRED` (exit 10) | 官方 API 通道缺少环境变量或仓外配置 | 按槽位 `error` 设置对应 env（如 `YOUTUBE_ACCESS_TOKEN`）；**非**浏览器登录问题 |
+| `CREDENTIALS_REQUIRED` (exit 10) | 官方 API 通道缺少环境变量或仓外配置（注意：**严格拒收** repo-cwd 或含 `.git` 目录的 `.env`） | 将凭据放在仓外 `<PUBLISH_KIT_HOME>/.env`（用 `doctor --json` 查 `envFilePath` / `envFilePresent`）或环境变量；**非**浏览器登录问题 |
+| `invalid_client_secret_format` (exit 10) | Google OAuth `client_secret` 存在粘贴污染（含空白符或 `Authorization code=...`） | 重新粘贴干净的 `GOCSPX-...`（约 35 字符，无空格/换行/多余文本）；该校验为 pre-network，且绝不回显原始 secret |
+| Google / YouTube API 连接超时或失败 | 受限网络环境未开启 Node 环境变量代理 | 设置 `NODE_USE_ENV_PROXY=1` 与 `HTTPS_PROXY=http://127.0.0.1:<port>` 后重试 `doctor --probe-api youtube --json` |
 | `LOGIN_REQUIRED` (exit 10) | 浏览器登录态失效 | 请用户在浏览器窗口手动扫码，禁止自动重试或代点登录 |
 | `SLOT_FAILED` / `PARTIAL_FAILURE` (exit 20) | 单槽或部分槽位失败 | 查看各槽位 `code`、`error` 与 `receipt_paths` 对应回执 JSON |
 | `INVALID_ARGS` (exit 2) | CLI 参数错误或 schema 参数不合法 | 按提示修正参数后重跑 |

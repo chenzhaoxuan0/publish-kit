@@ -1,13 +1,16 @@
 // platforms/x-post-browser.mjs — X composer browser form-filler (EgoLite, ZERO API cost)
 //
-// Grounded strictly in Wave 4P-6 / 4P-6b live DOM probes:
+// Grounded strictly in Wave 4P-6 / 4P-6b / 8X-4P live DOM probes:
 //   - Target URL: https://x.com/compose/post
 //   - Dialog-scoped editor:     [role="dialog"] [data-testid="tweetTextarea_0"] (Draft.js)
 //   - Dialog-scoped fileInput:  [role="dialog"] input[data-testid="fileInput"] (unique inside dialog!)
-//   - ALT text trigger:         a[data-testid="altTextWrapper"]
-//   - Reply restriction portal: [role="radiogroup"] outside dialog (5 <label> rows; bold r-b88u0q + trailing SVG ✓)
+//   - ALT text trigger/modal:   a[data-testid="altTextWrapper"] -> /compose/post/media (2nd aria-modal dialog)
+//                               textarea[data-testid="altTextInput"] (never bare textarea; body has hidden Draft.js mirror)
+//                               save button[data-testid="endEditingButton"], back button[data-testid="app-bar-back"] (no app-bar-close!)
+//   - Reply restriction portal: [role="radiogroup"] under HoverCard outside dialog (5 <label> rows)
+//                               selection = input[type="radio"].checked || svg >= 2 || .r-1ck5maq svg (NOT r-b88u0q — bold on ALL 5 rows!)
 //   - Poll controls:            createPollButton, addPollChoice, selectPollDays/Hours/Minutes, removePollButton
-//   - Schedule (cancel-only!):  scheduleOption -> /compose/post/schedule -> app-bar-close (or confirmationSheetCancel)
+//   - Schedule (cancel-only!):  [role="dialog"] [data-testid="scheduleOption"] -> /compose/post/schedule -> button[data-testid="app-bar-close"]
 //   - Escape pitfall:           NEVER press Escape to close menus (closes the entire composer modal!)
 //
 // HARD REDLINE (structural):
@@ -46,6 +49,10 @@ export const X_SELECTORS = Object.freeze({
   fileInput: '[role="dialog"] input[data-testid="fileInput"]',
   attachments: '[role="dialog"] [data-testid="attachments"]',
   altTextWrapper: '[role="dialog"] a[data-testid="altTextWrapper"]',
+  altModalDialog: '[role="dialog"][aria-modal="true"]',
+  altTextInput: 'textarea[data-testid="altTextInput"]',
+  endEditingButton: 'button[data-testid="endEditingButton"]',
+  appBarBack: 'button[data-testid="app-bar-back"]',
   replyGroup: '[role="radiogroup"]',
   createPollButton: '[role="dialog"] [data-testid="createPollButton"]',
   addPollChoice: '[role="dialog"] [data-testid="addPollChoice"]',
@@ -221,6 +228,7 @@ export async function waitForXMediaReady(
     const ready =
       last.hasAttachments &&
       last.btnPresent &&
+      last.btnEnabled === true &&
       (!requireAltWrapper || last.hasAltWrapper);
     if (ready) {
       return { ok: true, ...last };
@@ -410,16 +418,18 @@ export async function fillXComposer(page, opts = {}) {
           }),
         { timeoutMs: opts.mediaTimeoutMs ?? 6000, pollMs: 300, requireAltWrapper: wantAlt, now: nowFn, delayFn }
       );
-      if (mediaRes.hasAttachments && mediaRes.btnPresent) {
+      if (mediaRes.hasAttachments && mediaRes.btnPresent && mediaRes.btnEnabled) {
         applied.push({ field: video ? 'video' : 'images', value: mediaFiles.length, readback: 'attachments_ready' });
-        logger(`媒体已附加 ✓（${mediaFiles.length} 个文件，dialog-scoped fileInput，altWrapper=${mediaRes.hasAltWrapper}）`);
+        logger(`媒体已附加 ✓（${mediaFiles.length} 个文件，dialog-scoped fileInput，altWrapper=${mediaRes.hasAltWrapper}，btnEnabled=true）`);
       } else {
         unverified.push({ field: video ? 'video' : 'images', reason: 'attachments_or_button_timeout' });
-        logger('媒体附加未确认（attachments_or_button_timeout）');
+        logger(`媒体附加未确认（attachments_or_button_timeout，hasAttachments=${mediaRes.hasAttachments}，btnEnabled=${mediaRes.btnEnabled}）`);
       }
 
-      // Optional ALT text via a[data-testid="altTextWrapper"]
+      // Optional ALT text via a[data-testid="altTextWrapper"] -> /compose/post/media (aria-modal overlay)
+      // Always exits ALT modal in finally (Save -> fallback app-bar-back; NO app-bar-close, NEVER Escape!).
       if (wantAlt) {
+        const targetAlt = String(altTexts[0]);
         const altClick = await clickVerified(page, {
           locate: async () =>
             page.evaluate(() => {
@@ -432,71 +442,177 @@ export async function fillXComposer(page, opts = {}) {
           label: '打开 ALT 描述',
         });
         if (altClick.ok) {
-          await delayFn(200);
-          const altSet = await page.evaluate((txt) => {
-            const ta =
-              document.querySelector('[role="dialog"] textarea, [role="dialog"] input[name="altText"]') ||
-              document.querySelector('textarea[name="altText"]');
-            if (!ta) return { ok: false, reason: 'alt_textarea_missing' };
-            const proto =
-              ta.tagName === 'TEXTAREA' && typeof HTMLTextAreaElement !== 'undefined'
-                ? HTMLTextAreaElement.prototype
-                : typeof HTMLInputElement !== 'undefined'
-                  ? HTMLInputElement.prototype
-                  : null;
-            const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
-            if (ta._valueTracker && typeof ta._valueTracker.setValue === 'function') {
-              ta._valueTracker.setValue(String(ta.value ?? ''));
+          let altSaved = false;
+          let altOk = false;
+          let altReason = '';
+          let modalExited = true;
+          const altTimeoutMs = opts.altTimeoutMs ?? 4500;
+          try {
+            // Async poll (150ms) for visible textarea[data-testid="altTextInput"] (never bare textarea!)
+            let altInputRect = null;
+            const altStart = nowFn();
+            while (nowFn() - altStart <= altTimeoutMs) {
+              altInputRect = await page.evaluate(() => {
+                const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
+                const root = modal || document;
+                const ta = root.querySelector('textarea[data-testid="altTextInput"]');
+                if (!ta) return null;
+                if (ta.getAttribute?.('aria-hidden') === 'true') return null;
+                const r = ta.getBoundingClientRect();
+                return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+              });
+              if (altInputRect) break;
+              await delayFn(150);
             }
-            if (setter) setter.call(ta, txt);
-            else ta.value = txt;
-            ta.dispatchEvent(new Event('input', { bubbles: true }));
-            ta.dispatchEvent(new Event('change', { bubbles: true }));
-            return { ok: String(ta.value || '') === txt, reason: 'readback_ok' };
-          }, String(altTexts[0]));
-          if (altSet?.ok) {
-            // Prefer Save button (endEditingButton / 保存 / Save) if present, else close safely via app-bar-close (never Escape!)
-            const saveClick = await clickVerified(page, {
-              locate: async () =>
-                page.evaluate(() => {
-                  const byId = document.querySelector('[data-testid="endEditingButton"]');
-                  if (byId) {
-                    const r = byId.getBoundingClientRect();
-                    return { x: r.x, y: r.y, width: r.width, height: r.height };
-                  }
-                  const btns = [...document.querySelectorAll('[role="dialog"] button')];
-                  const hit = btns.find((b) => /^(保存|Save)$/i.test(String(b.textContent || '').trim()));
-                  if (!hit) return null;
-                  const r = hit.getBoundingClientRect();
-                  return { x: r.x, y: r.y, width: r.width, height: r.height };
-                }),
-              want: {},
-              label: '保存 ALT 描述',
-            }).catch(() => ({ ok: false }));
-            if (!saveClick.ok) {
+            if (!altInputRect) {
+              altReason = 'alt_textarea_missing';
+            } else {
               await clickVerified(page, {
                 locate: async () =>
                   page.evaluate(() => {
-                    const el = document.querySelector('[data-testid="app-bar-close"]');
-                    if (!el) return null;
-                    const r = el.getBoundingClientRect();
+                    const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
+                    const root = modal || document;
+                    const ta = root.querySelector('textarea[data-testid="altTextInput"]');
+                    if (!ta) return null;
+                    const r = ta.getBoundingClientRect();
                     return { x: r.x, y: r.y, width: r.width, height: r.height };
                   }),
-                want: { attr: { 'data-testid': 'app-bar-close' } },
-                label: '关闭 ALT 弹层',
+                want: { attr: { 'data-testid': 'altTextInput' } },
+                label: '聚焦 ALT 输入框',
+                fallback: {
+                  dom: async () =>
+                    page.evaluate(() => {
+                      const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
+                      const root = modal || document;
+                      const ta = root.querySelector('textarea[data-testid="altTextInput"]');
+                      if (ta && typeof ta.focus === 'function') ta.focus();
+                    }),
+                },
               }).catch(() => {});
+
+              if (page.keyboard && typeof page.keyboard.insertText === 'function') {
+                await page.keyboard.insertText(targetAlt);
+              }
+              const altSet = await page.evaluate((txt) => {
+                const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
+                const root = modal || document;
+                const ta = root.querySelector('textarea[data-testid="altTextInput"]');
+                if (!ta) return { ok: false, reason: 'alt_textarea_missing' };
+                if (String(ta.value || '') === txt) return { ok: true, reason: 'insert_text_ok' };
+                const proto =
+                  typeof HTMLTextAreaElement !== 'undefined' ? HTMLTextAreaElement.prototype : null;
+                const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
+                if (ta._valueTracker && typeof ta._valueTracker.setValue === 'function') {
+                  ta._valueTracker.setValue(String(ta.value ?? ''));
+                }
+                if (setter) setter.call(ta, txt);
+                else ta.value = txt;
+                ta.dispatchEvent(new Event('input', { bubbles: true }));
+                ta.dispatchEvent(new Event('change', { bubbles: true }));
+                return { ok: String(ta.value || '') === txt, reason: 'native_setter_ok' };
+              }, targetAlt);
+
+              if (!altSet?.ok) {
+                altReason = altSet?.reason || 'alt_readback_mismatch';
+              } else {
+                const saveClick = await clickVerified(page, {
+                  locate: async () =>
+                    page.evaluate(() => {
+                      const byId = document.querySelector('button[data-testid="endEditingButton"]') ||
+                        document.querySelector('[data-testid="endEditingButton"]');
+                      if (!byId) return null;
+                      const r = byId.getBoundingClientRect();
+                      return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+                    }),
+                  want: { attr: { 'data-testid': 'endEditingButton' } },
+                  label: '保存 ALT 描述',
+                }).catch(() => ({ ok: false }));
+                altSaved = Boolean(saveClick.ok);
+                if (altSaved) {
+                  altOk = true;
+                } else {
+                  altReason = 'alt_save_button_failed';
+                }
+              }
             }
-            applied.push({ field: 'alt_texts', value: altTexts.length, readback: saveClick.ok ? 'alt_saved' : 'alt_filled' });
-            logger(`ALT 描述已填 ✓（${String(altTexts[0]).length} 字，${saveClick.ok ? '已点保存' : '已关闭弹层'}）`);
+          } finally {
+            // Unconditionally exit ALT modal before continuing so reply_settings / schedule_at never cascade "no coords"!
+            const checkAltOpen = async () =>
+              page.evaluate(() => {
+                const href = String(location.href || '');
+                const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
+                const hasSave = !!(
+                  document.querySelector('button[data-testid="endEditingButton"]') ||
+                  document.querySelector('[data-testid="endEditingButton"]')
+                );
+                const hasBack = !!(
+                  document.querySelector('button[data-testid="app-bar-back"]') ||
+                  document.querySelector('[data-testid="app-bar-back"]')
+                );
+                return {
+                  inMediaRoute: /\/compose\/post\/media/i.test(href),
+                  hasAltModal: Boolean(modal && (hasSave || hasBack || /\/compose\/post\/media/i.test(href))),
+                  hasBack,
+                };
+              }).catch(() => ({ inMediaRoute: false, hasAltModal: false, hasBack: false }));
+
+            let st = await checkAltOpen();
+            if (st.inMediaRoute || st.hasAltModal) {
+              // Wait briefly after Save click in case pushState transition is already in flight
+              if (altSaved) {
+                const waitSaveStart = nowFn();
+                while (nowFn() - waitSaveStart < 1200) {
+                  await delayFn(150);
+                  st = await checkAltOpen();
+                  if (!st.inMediaRoute && !st.hasAltModal) break;
+                }
+              }
+              if ((st.inMediaRoute || st.hasAltModal) && st.hasBack) {
+                await clickVerified(page, {
+                  locate: async () =>
+                    page.evaluate(() => {
+                      const el =
+                        document.querySelector('button[data-testid="app-bar-back"]') ||
+                        document.querySelector('[data-testid="app-bar-back"]');
+                      if (!el) return null;
+                      const r = el.getBoundingClientRect();
+                      return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+                    }),
+                  want: { attr: { 'data-testid': 'app-bar-back' } },
+                  label: '退出 ALT 弹层（app-bar-back，严禁 Escape）',
+                }).catch(() => {});
+              }
+              const exitStart = nowFn();
+              while (nowFn() - exitStart <= 2500) {
+                st = await checkAltOpen();
+                if (!st.inMediaRoute && !st.hasAltModal) break;
+                await delayFn(150);
+              }
+            }
+            modalExited = !st.inMediaRoute && !st.hasAltModal;
+          }
+
+          if (altOk && modalExited) {
+            const altReadback = await page
+              .evaluate((txt) => {
+                const wrap = document.querySelector('[role="dialog"] a[data-testid="altTextWrapper"]');
+                const wrapTxt = String(wrap?.textContent || '');
+                const labeled = document.querySelector('[role="dialog"] [data-testid="attachments"] [aria-label]');
+                const ariaTxt = String(labeled?.getAttribute?.('aria-label') || '');
+                return wrapTxt.includes(txt) || ariaTxt.includes(txt) ? 'alt_readback_ok' : 'alt_saved';
+              }, targetAlt)
+              .catch(() => 'alt_saved');
+            applied.push({ field: 'alt_texts', value: altTexts.length, readback: altReadback });
+            logger(`alt_texts ALT 描述已填 ✓（${targetAlt.length} 字，readback=${altReadback}，modalExited=true）`);
           } else {
-            const reason = altSet?.reason || 'alt_textarea_missing';
+            const reason = altReason || (!modalExited ? 'alt_modal_exit_timeout' : 'alt_save_unverified');
             unverified.push({ field: 'alt_texts', reason });
-            logger(`ALT 描述未确认（${reason}）`);
+            logger(`alt_texts ALT 描述未确认（${reason}，modalExited=${modalExited}）`);
           }
         } else {
           const reason = altClick.why || 'alt_wrapper_not_found';
           unverified.push({ field: 'alt_texts', reason });
-          logger(`ALT 描述未确认（${reason}）`);
+          logger(`alt_texts ALT 描述未确认（${reason}，modalExited=true）`);
         }
       } else {
         skipped.push('alt_texts');
@@ -510,46 +626,76 @@ export async function fillXComposer(page, opts = {}) {
     if (!altTexts.length) skipped.push('alt_texts');
   }
 
-  // 5. Optional reply restriction ([role="radiogroup"] portal outside dialog; close via click-outside, NEVER Escape!)
+  // 5. Optional reply restriction (HoverCard [role="radiogroup"] portal outside dialog; close via click-outside, NEVER Escape!)
   if (replySettings) {
     const targetLabel = X_REPLY_OPTION_LABELS[replySettings] || replySettings;
     const pillClick = await clickVerified(page, {
       locate: async () =>
         page.evaluate(() => {
           const btns = [...document.querySelectorAll('[role="dialog"] button')];
-          const el = btns.find((b) => /可以回复|can reply|reply/i.test(b.textContent || ''));
+          const el = btns.find((b) => {
+            if (b.getAttribute?.('data-testid') === 'reply') return false;
+            const aria = String(b.getAttribute?.('aria-label') || '');
+            const txt = String(b.textContent || '');
+            return /可以回复|can reply|Everyone/i.test(aria) || /可以回复|can reply|Everyone/i.test(txt);
+          });
           if (!el) return null;
           const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, width: r.width, height: r.height };
+          return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
         }),
-      want: { texts: ['可以回复'], contains: true },
+      want: { texts: ['可以回复', 'can reply', 'Everyone'], contains: true },
       label: '打开回复限制菜单',
     });
     if (pillClick.ok) {
-      await delayFn(250);
-      const optClick = await clickVerified(page, {
-        locate: async () =>
-          page.evaluate((lbl) => {
-            const labels = [...document.querySelectorAll('[role="radiogroup"] label')];
-            const el = labels.find((x) => (x.textContent || '').trim().includes(lbl));
-            if (!el) return null;
+      // Poll document-wide up to 3s (150ms interval) for HoverCard [role="radiogroup"] labels (>= 2)
+      let rgReady = false;
+      const rgStart = nowFn();
+      const rgTimeoutMs = opts.replyTimeoutMs ?? 3000;
+      while (nowFn() - rgStart <= rgTimeoutMs) {
+        const rgCount = await page.evaluate(() => {
+          const labels = [...document.querySelectorAll('[role="radiogroup"] label')];
+          return labels.filter((el) => {
             const r = el.getBoundingClientRect();
-            return { x: r.x, y: r.y, width: r.width, height: r.height };
-          }, targetLabel),
-        want: { texts: [targetLabel], contains: true },
-        label: `选择回复限制: ${targetLabel}`,
-      });
+            return r && r.width > 0 && r.height > 0;
+          }).length;
+        });
+        if (rgCount >= 2) {
+          rgReady = true;
+          break;
+        }
+        await delayFn(150);
+      }
+
+      const optClick = rgReady
+        ? await clickVerified(page, {
+            locate: async () =>
+              page.evaluate((lbl) => {
+                const labels = [...document.querySelectorAll('[role="radiogroup"] label')];
+                const el = labels.find((x) => (x.textContent || '').trim().includes(lbl));
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+              }, targetLabel),
+            want: { texts: [targetLabel], contains: true },
+            label: `选择回复限制: ${targetLabel}`,
+          })
+        : { ok: false, why: 'radiogroup_mount_timeout' };
+
+      // NOTE (Wave 8X-4P): r-b88u0q is bold on ALL 5 rows — NEVER use it as selection proof!
       const verified = optClick.ok
         ? await page.evaluate((lbl) => {
             const labels = [...document.querySelectorAll('[role="radiogroup"] label')];
             const el = labels.find((x) => (x.textContent || '').trim().includes(lbl));
             if (!el) return false;
-            const isBold = String(el.className || '').includes('r-b88u0q') || !!el.querySelector('.r-b88u0q');
-            const hasSvg = el.querySelectorAll('svg').length >= 2 || !!el.querySelector('.r-1ck5maq svg');
-            return isBold && hasSvg;
+            const radio = el.querySelector('input[type="radio"]');
+            const radioChecked = Boolean(radio && radio.checked === true);
+            const hasTwoSvgs = el.querySelectorAll('svg').length >= 2;
+            const hasCheckSvg = !!el.querySelector('.r-1ck5maq svg');
+            return radioChecked || hasTwoSvgs || hasCheckSvg;
           }, targetLabel)
         : false;
-      // Close portal menu by clicking outside (editor area) — NEVER press Escape (closes whole composer!)
+
+      // Close portal menu by clicking composer editor center (outside radiogroup) — NEVER press Escape!
       await clickVerified(page, {
         locate: async () =>
           page.evaluate(() => {
@@ -561,20 +707,30 @@ export async function fillXComposer(page, opts = {}) {
         want: { attr: { 'data-testid': 'tweetTextarea_0' } },
         label: '点击编辑器关闭回复限制菜单',
       }).catch(() => {});
+
+      const closeStart = nowFn();
+      while (nowFn() - closeStart <= 1500) {
+        const left = await page.evaluate(() => document.querySelectorAll('[role="radiogroup"] label').length).catch(() => 0);
+        if (left === 0) break;
+        await delayFn(150);
+      }
+
       if (verified) {
         applied.push({ field: 'reply_settings', value: replySettings, readback: targetLabel });
-        logger(`回复限制已设 ✓（${targetLabel}，r-b88u0q + 勾标校验通过）`);
+        logger(`reply_settings 回复限制已设 ✓（${targetLabel}，radio/SVG 选中校验通过）`);
       } else {
-        const reason = !optClick.ok
-          ? `reply_option_not_clicked:${optClick.why || targetLabel}`
-          : `reply_option_not_verified:${targetLabel}`;
+        const reason = !rgReady
+          ? 'radiogroup_mount_timeout'
+          : !optClick.ok
+            ? `reply_option_not_clicked:${optClick.why || targetLabel}`
+            : `reply_option_not_verified:${targetLabel}`;
         unverified.push({ field: 'reply_settings', reason });
-        logger(`回复限制未确认（${reason}）`);
+        logger(`reply_settings 回复限制未确认（${reason}）`);
       }
     } else {
       const reason = pillClick.why || 'reply_pill_not_found';
       unverified.push({ field: 'reply_settings', reason });
-      logger(`回复限制未确认（${reason}）`);
+      logger(`reply_settings 回复限制未确认（${reason}）`);
     }
   } else {
     skipped.push('reply_settings');
@@ -706,56 +862,57 @@ export async function fillXComposer(page, opts = {}) {
     skipped.push('poll');
   }
 
-  // 7. Optional cancel-only schedule verification (wait for route/sheet close button, NEVER click confirm!)
+  // 7. Optional cancel-only schedule verification (dialog-scoped trigger -> wait /compose/post/schedule -> close ONLY via app-bar-close!)
   let scheduleCancelled = false;
   if (verifyScheduleCancelOnly) {
     const schedOpen = await clickVerified(page, {
       locate: async () =>
         page.evaluate(() => {
-          const el = document.querySelector('[role="dialog"] [data-testid="scheduleOption"]');
+          const el =
+            document.querySelector('[role="dialog"] button[data-testid="scheduleOption"]') ||
+            document.querySelector('[role="dialog"] [data-testid="scheduleOption"]');
           if (!el) return null;
           const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, width: r.width, height: r.height };
+          return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
         }),
       want: { attr: { 'data-testid': 'scheduleOption' } },
       label: '打开定时安排表（仅校验后关闭）',
     });
     if (schedOpen.ok) {
-      let schedState = { href: '', hasClose: false, hasSheetCancel: false };
-      for (let i = 0; i < 6; i++) {
-        schedState = await page.evaluate(() => ({
-          href: String(location.href || ''),
-          hasClose: !!document.querySelector('[data-testid="app-bar-close"]'),
-          hasSheetCancel: !!document.querySelector('[data-testid="confirmationSheetCancel"]'),
-        }));
-        if (schedState.hasSheetCancel || schedState.hasClose) break;
-        await delayFn(250);
-      }
+      let schedState = { href: '', hasClose: false, hasHeading: false, selectCount: 0 };
+      const schedStart = nowFn();
+      const schedTimeoutMs = opts.scheduleTimeoutMs ?? 3000;
       let closeHow = '';
-      if (schedState.hasSheetCancel) {
-        const cr = await clickVerified(page, {
-          locate: async () =>
-            page.evaluate(() => {
-              const el = document.querySelector('[data-testid="confirmationSheetCancel"]');
-              if (!el) return null;
-              const r = el.getBoundingClientRect();
-              return { x: r.x, y: r.y, width: r.width, height: r.height };
-            }),
-          want: { attr: { 'data-testid': 'confirmationSheetCancel' } },
-          label: '取消确认弹层（绝不点放弃/确认）',
-        }).catch(() => ({ ok: false }));
-        if (cr.ok) {
-          scheduleCancelled = true;
-          closeHow = 'closed_via_sheet_cancel';
+      try {
+        while (nowFn() - schedStart <= schedTimeoutMs) {
+          schedState = await page.evaluate(() => {
+            const href = String(location.href || '');
+            const heading = [...document.querySelectorAll('h2, [role="dialog"] h2')].some((h) =>
+              /安排表|Schedule/i.test(String(h.textContent || ''))
+            );
+            const selectCount = document.querySelectorAll('[role="dialog"] select, select').length;
+            const hasClose = !!(
+              document.querySelector('button[data-testid="app-bar-close"]') ||
+              document.querySelector('[data-testid="app-bar-close"]')
+            );
+            return { href, hasClose, hasHeading: heading, selectCount };
+          });
+          if (schedState.hasClose && (/\/compose\/post\/schedule/i.test(schedState.href) || schedState.hasHeading || schedState.selectCount >= 5)) {
+            break;
+          }
+          await delayFn(150);
         }
-      } else if (schedState.hasClose) {
+      } finally {
+        // Strictly cancel ONLY via button[data-testid="app-bar-close"] (never click confirm!)
         const cr = await clickVerified(page, {
           locate: async () =>
             page.evaluate(() => {
-              const el = document.querySelector('[data-testid="app-bar-close"]');
+              const el =
+                document.querySelector('button[data-testid="app-bar-close"]') ||
+                document.querySelector('[data-testid="app-bar-close"]');
               if (!el) return null;
               const r = el.getBoundingClientRect();
-              return { x: r.x, y: r.y, width: r.width, height: r.height };
+              return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
             }),
           want: { attr: { 'data-testid': 'app-bar-close' } },
           label: '安全关闭安排表（绝不点确认按钮）',
@@ -763,19 +920,34 @@ export async function fillXComposer(page, opts = {}) {
         if (cr.ok) {
           scheduleCancelled = true;
           closeHow = 'closed_via_app_bar_close';
+          const backStart = nowFn();
+          while (nowFn() - backStart <= 2500) {
+            const backOk = await page
+              .evaluate(() => {
+                const href = String(location.href || '');
+                const hasEd = !!(
+                  document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]') ||
+                  document.querySelector('[data-testid="tweetTextarea_0"]')
+                );
+                return !/\/compose\/post\/schedule/i.test(href) && hasEd;
+              })
+              .catch(() => false);
+            if (backOk) break;
+            await delayFn(150);
+          }
         }
       }
       if (scheduleCancelled) {
         applied.push({ field: 'schedule_at', value: 'cancel_only', readback: closeHow });
-        logger(`定时面板已校验并安全关闭（未点击确认按钮，${closeHow}）`);
+        logger(`schedule_at 定时面板已校验并安全关闭（未点击确认按钮，${closeHow}）`);
       } else {
         unverified.push({ field: 'schedule_at', reason: 'schedule_close_control_missing' });
-        logger('定时面板校验未确认（schedule_close_control_missing）');
+        logger('schedule_at 定时面板校验未确认（schedule_close_control_missing）');
       }
     } else {
       const reason = schedOpen.why || 'schedule_option_missing';
       unverified.push({ field: 'schedule_at', reason });
-      logger(`定时面板校验未确认（${reason}）`);
+      logger(`schedule_at 定时面板校验未确认（${reason}）`);
     }
   } else {
     skipped.push('schedule_at');

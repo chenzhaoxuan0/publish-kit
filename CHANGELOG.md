@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.3] - 2026-12-26
+
+### Fixed
+- **`x.post` Case 2 ALT / 回复权限 / 定时实测根因修复（Wave 8X-4P）**：
+  - `waitForXMediaReady` 现要求 `tweetButton` 真正 enabled（实测 `setInputFiles` 60ms 时按钮存在但禁用，~1.1–1.5s 才同时翻转）。
+  - ALT 编辑视图改用异步轮询（150ms，上限 4.5s）定位可见 `[role="dialog"][aria-modal="true"] textarea[data-testid="altTextInput"]`（避开 BODY 内 Draft.js 隐藏镜像 `<textarea>`），保存点 `button[data-testid="endEditingButton"]`；**`finally` 保证任何分支退出 ALT 弹层**（优先 `button[data-testid="app-bar-back"]`，严禁 `Escape`），根治 `alt_textarea_missing` 与级联 `no coords`。
+  - `reply_settings` 改为 document 全局异步轮询 HoverCard `[role="radiogroup"]`（150ms，上限 3s，≥2 项）；**移除对全 5 行共有的 `r-b88u0q` 依赖**，改为 `input[type="radio"].checked === true` / `svg >= 2` / `.r-1ck5maq svg`；点击主编辑器中心关闭并确认菜单归零。
+  - `schedule_at` 严格限定 `[role="dialog"]` 触发器避开背景副本，等待 `/compose/post/schedule`（或标题 `安排表` / 5 个 `<select>`），`finally` **仅**点 `button[data-testid="app-bar-close"]` 安全取消并确认回到 `/compose/post`。
+- **`lib/config.mjs` `screenshotDir()` 遵循 `PUBLISH_KIT_HOME`**：优先级收敛为 `OP_SCREENSHOT_DIR` > `config.yaml` 显式配置 > 无状态 / `PUBLISH_KIT_HOME` 下的 `defaultUserDataDir()/screenshots` > `WORKSPACE_DIR/05_ops/screenshots`，彻底阻止截图泄漏进 `publish-kit` 仓库目录。
+
+### Changed
+- **skill 文档与版本头自动同步（Wave 8D-1）**：`sync-publish-kit.mjs` 按目标 `package.json` 自动同步 `SKILL.md`、`INSTALL.md`、`references/commands.md`、`references/troubleshooting.md` 版本头至 `v2.3.3`；补齐 `x.post` `fields.schedule_at`（ISO-8601，cancel-only）、`invalid_client_secret_format` 排障条目、`<PUBLISH_KIT_HOME>/.env` 拒收 repo-cwd `.env` 与 Google/YouTube 代理变量（`NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY`）说明。
+
 ## [2.3.2] - 2026-12-26
 
 ### Fixed

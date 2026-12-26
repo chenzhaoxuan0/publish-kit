@@ -1,13 +1,13 @@
 ---
 name: publish-kit
 description: |
-  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.3.2, pure ESM).
+  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.3.3, pure ESM).
   22 active targets (19 auto + 3 manual), 190/236 (80.5%) coverage, ?=0 / 298 controls.
   Zero-browser official APIs (WeChat / YouTube / optional X v2) + EgoLite browser fill (incl. zero-cost X default) stopping before Publish.
   Flash-first 1-2 turn JSON workflow: init -> validate -> submit --mode review -> report & stop.
 ---
 
-# publish-kit v2.3.2 (Flash-First Agent Skill)
+# publish-kit v2.3.3 (Flash-First Agent Skill)
 
 > **One `publish.json` v2: set fields are applied; unset fields are skipped untouched.**  
 > **单份 `publish.json` v2：有的就操作，没有的就跳过。** 默认 `--stateless`（无需 `config.yaml` 与 `assets.json`，支持内联 `fields.body`），**绝不点击发布**。
@@ -37,7 +37,7 @@ node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 ## Official API Zero-Browser Channels / 官方 API 通道
 
 - `youtube.video` (YouTube Data API v3, 14/14 = 100%): `--mode review` **forces `privacyStatus: "private"`**; `captions.insert` uses RFC 2387 `multipart/related`.
-- `x.post`: **zero-cost EgoLite browser default** (`x-post-browser.mjs`, stops before `tweetButton`, CJK×2 280 check; requires user-supplied proxy for `x.com`). Optional paid **X API v2** (`x-post.mjs`) when X credentials are configured or `X_TRANSPORT=api` / `fields.transport: "api"` is set — `--mode review` still **hard-blocks live `POST /2/tweets`** (dry-run only). Supports OAuth 2.0 `X_ACCESS_TOKEN`, OAuth 2.0 refresh (`X_CLIENT_ID`+`X_REFRESH_TOKEN`+optional `X_CLIENT_SECRET`), and RFC 5849 OAuth 1.0a HMAC-SHA1 4-key signing (app-only `X_BEARER_TOKEN` is ignored).
+- `x.post`: **zero-cost EgoLite browser default** (`x-post-browser.mjs`, stops before `tweetButton`, CJK×2 280 check; optional `fields.schedule_at` ISO-8601 performs **cancel-only** schedule-sheet verification in review mode and never confirms schedule or posts; requires user-supplied proxy for `x.com`). Optional paid **X API v2** (`x-post.mjs`) when X credentials are configured or `X_TRANSPORT=api` / `fields.transport: "api"` is set — `--mode review` still **hard-blocks live `POST /2/tweets`** (dry-run only). Supports OAuth 2.0 `X_ACCESS_TOKEN`, OAuth 2.0 refresh (`X_CLIENT_ID`+`X_REFRESH_TOKEN`+optional `X_CLIENT_SECRET`), and RFC 5849 OAuth 1.0a HMAC-SHA1 4-key signing (app-only `X_BEARER_TOKEN` is ignored).
 - Read-only auth probe (optional; plain `doctor` stays 100% offline): `node bin/publish-kit.mjs doctor --probe-api [youtube|x] --json`.
 - `wechat.newspic` / `wechat.article`: writes drafts only; never broadcasts.
 - Credentials live strictly out-of-repo via env or `<PUBLISH_KIT_HOME>/.env` / `config.yaml` (`%LOCALAPPDATA%\publish-kit\.env` on Windows, `~/.config/publish-kit/.env` on POSIX; check exact path via `doctor --json` `envFilePath`). Never loads `.env` from a git repo cwd.
