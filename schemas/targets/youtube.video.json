@@ -179,8 +179,8 @@
       "field": "assets.video",
       "status": "supported",
       "skip_unset": "—（必填）",
-      "verified_round": "Wave 6A",
-      "notes": "官方 Data API v3 分片续传；mock-HTTP 全链路单测通过"
+      "verified_round": "Wave 9Y-1",
+      "notes": "官方 Data API v3 分片续传；真机私密上传冒烟 8.4s 通过（AUTH_OK + HANDOFF_READY，零浏览器）"
     },
     {
       "id": "title",
@@ -190,8 +190,8 @@
       "field": "fields.title",
       "status": "supported",
       "skip_unset": "—（必填）",
-      "verified_round": "Wave 6A",
-      "notes": "官方 API 直写并回读"
+      "verified_round": "Wave 9Y-1",
+      "notes": "官方 API 直写并回读（真机冒烟 applied 含 title）"
     },
     {
       "id": "description",
@@ -202,8 +202,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "支持 inline body 或 body_file"
+      "verified_round": "Wave 9Y-1",
+      "notes": "使用 fields.body（或 body_file），非 description 字段名；真机冒烟通过"
     },
     {
       "id": "tags",
@@ -214,8 +214,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "未提供时不写 snippet.tags"
+      "verified_round": "Wave 9Y-1",
+      "notes": "未提供时不写 snippet.tags；真机冒烟透传通过"
     },
     {
       "id": "category_id",
@@ -238,8 +238,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "review 默认强制 private（绝不公开）；auto 模式才透传 public/unlisted"
+      "verified_round": "Wave 9Y-1",
+      "notes": "review 默认强制 private（绝不公开；真机冒烟 forcedPrivate=true）；auto 模式才透传 public/unlisted"
     },
     {
       "id": "publish_at",
@@ -310,8 +310,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "传完视频后调用 thumbnails.set"
+      "verified_round": "Wave 9Y-1",
+      "notes": "传完视频后调用 thumbnails.set（真机冒烟 applied 含 cover，零 unverified）"
     },
     {
       "id": "subtitles",
@@ -322,8 +322,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "传完视频后按 subtitles_language / subtitles_name 调用 captions.insert"
+      "verified_round": "Wave 9Y-1",
+      "notes": "传完视频后按 subtitles_language / subtitles_name 以 RFC 2387 multipart/related 调用 captions.insert（真机冒烟 applied 含 subtitles，零 unverified）"
     },
     {
       "id": "playlist",

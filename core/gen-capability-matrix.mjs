@@ -360,7 +360,7 @@ export function generateMatrix({
     );
   }
   lines.push('');
-  lines.push(`> 汇总：\`❌\` 未支持 **${grandSum.unsupported}** 项（活跃 16 自动 Target **${autoSum.unsupported}** 项 + 已探待建 **${plannedSum.unsupported}** 项），\`❓\` 未全探 **${grandSum.unprobed}** 项。`);
+  lines.push(`> 汇总：\`❌\` 未支持 **${grandSum.unsupported}** 项（活跃 ${autoSpecs.length} 自动 Target **${autoSum.unsupported}** 项 + 已探待建 **${plannedSum.unsupported}** 项），\`❓\` 未全探 **${grandSum.unprobed}** 项。`);
   lines.push('');
 
   lines.push('### 3.2 新平台拓展候选（不混入现有 Target 分母）');
@@ -441,8 +441,9 @@ export function renderReadmeOverviewMarkdown(res) {
   lines.push('');
   lines.push('- **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。');
   lines.push('- **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。');
-  lines.push('- **实测中位耗时（秒）**：API 通道 **12–21s**（*有凭据真实上传耗时*；无凭据预检 / `X_TRANSPORT=api` `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **25–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。');
-  lines.push('- **`x.post` 混合通道说明**：默认零 API 成本 **EgoLite 浏览器填单**（`x-post-browser.mjs`，支持纯文本与可选图/视频，绝不自动点击发帖；需用户自备访问 `x.com` 的代理）。可选官方 **X API v2**（需自备付费额度）：配置 X 凭据或设 `X_TRANSPORT=api` / `fields.transport: "api"` 时自动启用，`--mode review` 仍硬拦绝不发线上 `POST /2/tweets`。');
+  lines.push('- **实测中位耗时（秒）**：API 通道 **8–21s**（*有凭据真实上传耗时*：`youtube.video` 私密冒烟实测 **8.4s**；无凭据预检 / `X_TRANSPORT=api` `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **25–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。');
+  lines.push('- **`x.post` 混合通道说明**：默认零 API 成本 **EgoLite 浏览器填单**（`x-post-browser.mjs`，`$0` API 成本，真机 **3/3 `HANDOFF_READY`** / **6/6 控件全通**：`body` CJK×2 280、`images`、`alt_texts`、`reply_settings` pill 自动收起回读、cancel-only `schedule_at`、`poll`；`tweetButton` 3/3 存在未点击且 enabled；需用户自备访问 `x.com` 的代理）。可选官方 **X API v2**（`x-post.mjs`，需自备付费额度）：配置 X 凭据或设 `X_TRANSPORT=api` / `fields.transport: "api"` 时启用，`--mode review` 仍硬拦绝不发线上 `POST /2/tweets`。');
+  lines.push('- **`youtube.video` 真机实证（零浏览器）**：描述字段使用 **`fields.body`**（非 `description`）；resumable `videos.insert` + `thumbnails.set` + RFC 2387 `multipart/related` `captions.insert` 在 `--mode review` 下强制 `privacyStatus="private"`，真机冒烟 `AUTH_OK` + **`HANDOFF_READY` 8.4s**（`applied=[video,title,cover,subtitles]`，0 unverified；支持 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY` 代理与 pre-network `invalid_client_secret_format` 拦截）。');
   lines.push('');
   lines.push('### 全平台支持 / 不支持一览表');
   lines.push('');

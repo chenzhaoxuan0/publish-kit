@@ -11,7 +11,7 @@
 | `schema show <target_id> [--json]` | 输出单个目标完整 schema 与 `page_controls` |
 | `matrix [--check] [--json]` | 生成或校验 `docs/capability-matrix.md` 漂移与脱敏 |
 | `scaffold-target <platform>.<format> [--dry-run] [--json]` | 生成目标脚手架（schema + driver + test） |
-| `doctor [--json]` | 检查 Node 版本、schema、用户目录与配置状态 |
+| `doctor [--probe-api [youtube\|x]] [--json]` | 检查 Node 版本、schema、用户目录与 `envFilePath`/`envFilePresent`；普通 `doctor` 100% 离线，加 `--probe-api` 执行只读凭据探测（YouTube 1 quota unit / X `GET /2/users/me`） |
 | `install-skill [--agent agents\|claude\|codex\|cursor\|all] [--dir <path>] [--dry-run] [--json]` | 安装 Agent Skill 到本地目录（兼容 `--target` 别名） |
 | `--version` / `-v` `[--json]` | 输出版本信息 |
 | `--help` / `-h` | 显示帮助 |

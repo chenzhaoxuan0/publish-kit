@@ -7,7 +7,7 @@
 [![CI](https://github.com/chenzhaoxuan0/publish-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/chenzhaoxuan0/publish-kit/actions/workflows/ci.yml)
 
 **Local-First、Stateless、Agent-Native** 的纯 ESM 多平台图文 / 视频 / 长文自动填单工具集。  
-用**单份 `publish.json` v2** 把标题、内联正文（或文件）、图集、视频与封面分发至 **22 个活跃目标（19 自动 + 3 人工）**：官方 API 通道零浏览器直连，浏览器通道统一停在「发布」按钮前交由你本人点击（绝不自动发布、不托管 Cookie、无 `config.yaml` 即可直跑）。
+用**单份 `publish.json` v2** 把标题、内联正文（或文件）、图集、视频与封面分发至 **22 个活跃目标（19 自动 + 3 人工）**：YouTube / 公众号官方 API 通道零浏览器直连，浏览器通道（含**零 API 成本 `x.post` 默认通道**）统一停在「发布」按钮前交由你本人点击；绝不自动发布、不托管 Cookie，无 `config.yaml` 即可直跑，凭据与截图严格隔离在仓外 `PUBLISH_KIT_HOME`。
 
 ---
 
@@ -29,23 +29,27 @@ node bin/publish-kit.mjs install-skill --agent all
 ### 1) Zero-Browser API Quickstart（保证零浏览器窗口）
 
 ```bash
-# Generate a minimal valid v2 publish.json for API-only targets (text-only x.post needs no images)
+# Generate a minimal valid v2 publish.json for API targets (text-only x.post needs no images)
 node bin/publish-kit.mjs init --targets youtube.video,x.post --out api-demo.json
 
 # Validate offline & inspect effective_endpoints / side_effect BEFORE running review
 node bin/publish-kit.mjs validate api-demo.json --json
-node bin/publish-kit.mjs submit api-demo.json --dry-run --json
+X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --dry-run --json
 
-# Safe review run (zero browser, zero live posts: x.post -> API_DRY_RUN_READY; youtube.video -> private or CREDENTIALS_REQUIRED)
-node bin/publish-kit.mjs submit api-demo.json --mode review --json
+# Safe zero-browser review run:
+#   - X_TRANSPORT=api opts x.post into API v2 dry-run (otherwise x.post defaults to zero-cost EgoLite browser!)
+#   - youtube.video uses free Data API v3 (forces privacyStatus="private" or returns CREDENTIALS_REQUIRED)
+#   - On restricted networks, add NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:<port> for YouTube
+X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --mode review --json
 ```
 
-### 2) Browser-Channel Example（会打开 EgoLite 审阅标签页）
+### 2) Browser-Channel Example（会打开 EgoLite 审阅标签页，含零成本 `x.post` 默认）
 
 ```bash
-# Browser targets open an EgoLite tab and stop before the Publish button for human review.
+# Browser targets (including x.post by default, $0 API cost) open an EgoLite tab and stop before Publish.
+# Note: accessing x.com in the browser requires your own proxy.
 # Always inspect --dry-run's effective_endpoints / side_effect first to confirm which targets use a browser.
-node bin/publish-kit.mjs init --targets toutiao.post --out browser-demo.json
+node bin/publish-kit.mjs init --targets toutiao.post,x.post --out browser-demo.json
 node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
 node bin/publish-kit.mjs submit browser-demo.json --mode review --json
 ```
@@ -59,7 +63,7 @@ node bin/publish-kit.mjs submit browser-demo.json --mode review --json
 - **多平台图文**：`"用 publish-kit 把 ./post 目录发到微博图文、知乎想法和头条微头条，先 --dry-run 再 --mode review，停在发布按钮前。"`
 - **视频一鱼多吃**：`"用 publish-kit init 生成 youtube.video,douyin.video,bilibili.video 的 publish.json，填好 ./demo.mp4 和标题，review 模式预演（YouTube 自动强制 private）。"`
 - **长文分发**：`"用 publish-kit 把 ./article.md 推到公众号草稿箱、知乎专栏和头条文章，不要点群发。"`
-- **X / Twitter 草稿核对**：`"用 publish-kit 校验 x.post 推文线程并跑 review dry-run，给我看 API payload 计划，不要发线上。"`
+- **X / Twitter 零成本浏览器填单或 API 预览**：`"用 publish-kit 校验 x.post（默认零 API 成本 EgoLite 浏览器填单，停在 tweetButton 前）；如果只想看 API payload 计划，加 X_TRANSPORT=api 跑 review dry-run，不要发线上。"`
 - **低成本 Flash 批跑**：`"只跑 1 次 validate 和 1 次 submit --mode review --json，按回执里的 code 和 next_action 简洁汇报后停手。"`
 
 安装命令：
@@ -91,8 +95,9 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 - **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。
 - **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。
-- **实测中位耗时（秒）**：API 通道 **12–21s**（*有凭据真实上传耗时*；无凭据预检 / `X_TRANSPORT=api` `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **25–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。
-- **`x.post` 混合通道说明**：默认零 API 成本 **EgoLite 浏览器填单**（`x-post-browser.mjs`，支持纯文本与可选图/视频，绝不自动点击发帖；需用户自备访问 `x.com` 的代理）。可选官方 **X API v2**（需自备付费额度）：配置 X 凭据或设 `X_TRANSPORT=api` / `fields.transport: "api"` 时自动启用，`--mode review` 仍硬拦绝不发线上 `POST /2/tweets`。
+- **实测中位耗时（秒）**：API 通道 **8–21s**（*有凭据真实上传耗时*：`youtube.video` 私密冒烟实测 **8.4s**；无凭据预检 / `X_TRANSPORT=api` `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **25–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。
+- **`x.post` 混合通道说明**：默认零 API 成本 **EgoLite 浏览器填单**（`x-post-browser.mjs`，`$0` API 成本，真机 **3/3 `HANDOFF_READY`** / **6/6 控件全通**：`body` CJK×2 280、`images`、`alt_texts`、`reply_settings` pill 自动收起回读、cancel-only `schedule_at`、`poll`；`tweetButton` 3/3 存在未点击且 enabled；需用户自备访问 `x.com` 的代理）。可选官方 **X API v2**（`x-post.mjs`，需自备付费额度）：配置 X 凭据或设 `X_TRANSPORT=api` / `fields.transport: "api"` 时启用，`--mode review` 仍硬拦绝不发线上 `POST /2/tweets`。
+- **`youtube.video` 真机实证（零浏览器）**：描述字段使用 **`fields.body`**（非 `description`）；resumable `videos.insert` + `thumbnails.set` + RFC 2387 `multipart/related` `captions.insert` 在 `--mode review` 下强制 `privacyStatus="private"`，真机冒烟 `AUTH_OK` + **`HANDOFF_READY` 8.4s**（`applied=[video,title,cover,subtitles]`，0 unverified；支持 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY` 代理与 pre-network `invalid_client_secret_format` 拦截）。
 
 ### 全平台支持 / 不支持一览表
 
@@ -132,13 +137,13 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 ## API-First Zero-Browser Quickstart
 
-以下 **3 个官方 API 通道**无需打开任何浏览器窗口，在 CI、服务器或无头终端均可直接调用：
+以下为 **2 个默认零浏览器官方 API 通道（YouTube / 公众号）** 与 **1 个可选付费 X API v2 通道（默认零 API 成本 EgoLite 浏览器）**：
 
 | Target | API / 通道 | `--mode review` 安全语义 | 所需环境变量 / 配置键 |
 |---|---|---|---|
 | `wechat.newspic` / `wechat.article` | 微信公众号草稿箱 API（≤20k 字） | 只写入草稿箱，绝不群发 | `WECHAT_APP_ID` / `WECHAT_APP_SECRET` |
-| `youtube.video` | YouTube Data API v3 (Resumable，免费) | **强制 `privacyStatus: "private"`**（暂存审阅） | `YOUTUBE_ACCESS_TOKEN` 或 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` |
-| `x.post` | **浏览器默认（零 API 成本）** + 可选 X API v2（付费） | 浏览器停在发帖按钮前交人点（访问 `x.com` 需自备代理）；API 模式硬拦 dry-run 绝不发送线上 `POST /2/tweets` | 浏览器默认无需 API Key；如需 API v2：设 `X_TRANSPORT=api` 并配置 ① `X_ACCESS_TOKEN` ② `X_CLIENT_ID`+`X_REFRESH_TOKEN`（可选 `X_CLIENT_SECRET`）③ OAuth 1.0a 四键（忽略 app-only `X_BEARER_TOKEN`） |
+| `youtube.video` | YouTube Data API v3 (Resumable，免费；描述字段用 **`fields.body`**，非 `description`) | **强制 `privacyStatus: "private"`**（resumable 上传 + `thumbnails.set` + RFC 2387 `multipart/related` `captions.insert` 已真机实证 **8.4s**） | `YOUTUBE_ACCESS_TOKEN` 或 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN`（受限网络加 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY`） |
+| `x.post` | **浏览器默认（零 API 成本，`x-post-browser.mjs`）** + 可选 X API v2（付费，`x-post.mjs`） | 浏览器停在 `tweetButton` 前交人点（6/6 控件已真机闭环，访问 `x.com` 需自备代理）；API 模式硬拦 dry-run 绝不发送线上 `POST /2/tweets` | 浏览器默认无需 API Key；如需 API v2：设 `X_TRANSPORT=api` 并配置 ① `X_ACCESS_TOKEN` ② `X_CLIENT_ID`+`X_REFRESH_TOKEN`（可选 `X_CLIENT_SECRET`）③ OAuth 1.0a 四键（忽略 app-only `X_BEARER_TOKEN`） |
 
 ```bash
 # Optional read-only live auth probe (zero tweet posted / 1 YouTube quota unit; plain `doctor` stays 100% offline)
@@ -147,14 +152,16 @@ node bin/publish-kit.mjs doctor --probe-api youtube --json
 node bin/publish-kit.mjs doctor --probe-api x --json
 ```
 
-**凭据外部隔离（永不入仓）**：
+**凭据与截图外部隔离（永不入仓）**：
 
-- 推荐直接通过环境变量注入，或写入仓外用户目录的 **`.env`** / **`config.yaml`**（`defaultUserDataDir()`；**绝不**从仓库 cwd 读取 `.env`）：
+- 推荐直接通过环境变量注入，或写入仓外用户目录的 **`.env`** / **`config.yaml`**（`defaultUserDataDir()`；**严格拒收**仓库 cwd 或含 `.git` 目录下的 `.env`）：
   - Windows：`%LOCALAPPDATA%\publish-kit\.env` 或 `%LOCALAPPDATA%\publish-kit\config.yaml`
   - POSIX：`$XDG_CONFIG_HOME/publish-kit/.env`（或 `~/.config/publish-kit/.env`）
 - 可用 `node bin/publish-kit.mjs doctor --json` 查看本机精确的 `envFilePath` / `envFilePresent` 与 `configPath`；环境变量优先级高于 `.env` 文件。
-- 可通过 `PUBLISH_KIT_HOME` 覆写数据目录，或通过 `PUBLISH_KIT_CONFIG` 显式指定配置文件路径。
+- 可通过 `PUBLISH_KIT_HOME` 覆写数据目录，通过 `PUBLISH_KIT_CONFIG` 指定配置文件路径，或通过 `OP_SCREENSHOT_DIR` 指定截图目录。
+- **截图隔离与 EgoLite `__OP_ARGS__` IPC 桥接**：`screenshotDir()` 严格按 `globalThis.__OP_ARGS__.screenshot_dir` > `OP_SCREENSHOT_DIR` > 显式 `config.yaml` `publish.screenshot_dir`（仅文件存在时读取）> `globalThis.__OP_ARGS__.publish_kit_home/screenshots` > `OP_STATELESS=1` 或裸 `PUBLISH_KIT_HOME` 下的 `defaultUserDataDir()/screenshots` 解析（裸设 `PUBLISH_KIT_HOME` 无 `config.yaml` 绝不抛错）。宿主机 `ego-direct.mjs` / `publish-all.mjs` / `wechat.mjs` 会在 `__OP_ARGS__` 中显式桥接 `screenshot_dir` 与 `publish_kit_home`，确保仓内零 `screenshots/` 写入。
 - 复制 [`config.example.yaml`](config.example.yaml) 到上述外部路径按需填入，**切勿提交真实凭据**。
+- **YouTube `client_secret` 粘贴污染保护**：发网前校验 `YOUTUBE_CLIENT_SECRET`；含空白符或 `Authorization code=` 时立即返回 `invalid_client_secret_format`（exit `10`，零 HTTP 请求、零原始 secret 回显）。
 - **凭据卫生提示**：在共享终端或 CI 测试无凭据预检前，请先清理环境变量（`unset X_* YOUTUBE_* WECHAT_*` / PowerShell `Remove-Item Env:X_*,Env:YOUTUBE_*,Env:WECHAT_*`）；即便设置了 `X_*`，`x.post --mode review` 仍硬拦绝不发线上 `POST /2/tweets`。
 
 ```bash
@@ -171,7 +178,7 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --mode review --dr
 |---:|---|---|
 | `0` | `HANDOFF_READY` / `API_DRY_RUN_READY` / `VALIDATE_OK` / `DRY_RUN_OK` | 成功：表单已就绪待人工发布、API dry-run 计划已生成或校验/预演通过 |
 | `2` | `INVALID_ARGS` | CLI 参数错误或 schema 参数不合法 |
-| `10` | `LOGIN_REQUIRED`（浏览器）/ `CREDENTIALS_REQUIRED`（API） | 鉴权缺失：浏览器需用户手动扫码；API 通道请查看槽位 `code` / `error` 中提示的缺失环境变量（非浏览器登录问题） |
+| `10` | `LOGIN_REQUIRED`（浏览器）/ `CREDENTIALS_REQUIRED`（API）/ `invalid_client_secret_format` | 鉴权缺失或格式异常：浏览器需用户手动扫码；API 通道请查看槽位 `code` / `error` 中提示的缺失环境变量或 pre-network `client_secret` 粘贴污染提示（零回显，非浏览器登录问题） |
 | `11` | `PLAN_BLOCKED` / `VALIDATE_FAILED` | 离线校验或体检阻断（如缺失必填素材），零开浏览器 |
 | `20` | `SLOT_FAILED` / `PARTIAL_FAILURE` | 单槽或部分槽位失败，检查各槽位 `code`、`error` 与 `receipt_paths` |
 
@@ -189,7 +196,11 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --mode review --dr
 
 ## 里程碑与工程校验
 
-- **v2.2.0**：**22 活跃 + 0 待建（19 自动 + 3 人工）**，**190/236（80.5%）** 自动化覆盖率，`❓=0 / 298` 控件；API 通道 `youtube.video`（14/14）与 `x.post`（7/7）达成 100%；**R17–R21 22/22 live PASS**（`r17` 6/6、`r18` 3/3、`r19` 4/4、`r20a` 4/4、`r20b` 2/2、`r21` 3/3）。
+- **v2.3.4**：**22 活跃 + 0 待建（19 自动 + 3 人工）**，**190/236（80.5%）** 自动化覆盖率，`❓=0 / 298` 控件；API 切片 `youtube.video`（14/14）与 `x.post`（7/7）达成 100%。
+- **全量 58/58 回归清单（零硬失败）**：`r17–r21` **22/22 PASS** + 历史浏览器回归 **35/35**（34 PASS / 1 SOFT / 0 FAIL，0 `LOGIN_REQUIRED`，`[space-cleanup]` **48/48** `op-*` 自动关闭）+ 负例 `16-negative-cases` 1/1（恰 10 errors）；B 站 `r12-01b` 从 **383.7s → 56.0s**（**6.8× 提速**）。
+- **X 零成本浏览器默认真机闭环**：**3/3 `HANDOFF_READY`**（exit `0`、`$0` API 成本）、**6/6 控件全通**（`body` CJK×2 280 / `images` / `alt_texts` `alt_readback_ok` `modalExited=true` / `reply_settings` `pill_autoclosed` / cancel-only `schedule_at` / `poll`），`tweetButton` 3/3 存在未点击且 enabled；`shotDir()` 经 `__OP_ARGS__` 写入 `<PUBLISH_KIT_HOME>/screenshots/`，仓内零泄漏。
+- **YouTube Data API v3 真机私密冒烟（脱敏）**：`doctor --probe-api youtube` 返回 `AUTH_OK`（`refresh_token`，1 quota unit）；`submit --mode review` **`HANDOFF_READY` 8.4s**，`privacyStatus="private"`（`forcedPrivate=true`），`applied=[video, title, cover, subtitles]`（0 unverified / 0 failed）。
+- **冷启动 CLI & Skill 可用性**：**4/4 PASS（UX 10/10）**，4 份 `skills/publish-kit/*.md` 版本头自动同步至 `v2.3.4`，裸 `PUBLISH_KIT_HOME` 调用 `screenshotDir()` 安全不抛错。
 
 ```bash
 npm run check:matrix    # 校验 docs/capability-matrix.md 与 SSOT 零漂移

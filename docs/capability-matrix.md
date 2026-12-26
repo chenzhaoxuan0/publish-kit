@@ -362,14 +362,14 @@
 
 | ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
 |---|---|---|---|---|---|---|---|---|
-| `body` | Post Text (<=280 weighted chars) | Draft.js composer (browser default) / API POST /2/tweets | x.com/compose/post（可选 X API v2） | `fields.body_file / fields.body` | ✅ | —（必填） | Wave 8A | 浏览器默认零 API 成本填单（CJK×2 加权 280 校验），停在 tweetButton 前交人点；可选 API v2 在 review 默认仅输出 dry-run 请求计划 |
-| `media_upload` | Images (<=4) / Video (<=1) | dialog-scoped fileInput (browser) / API media upload | x.com/compose/post（可选 X API v2） | `assets.images / assets.video` | ✅ | ✅ 严格 skip-unset | Wave 8A | 支持最多 4 张图片或 1 个视频；浏览器通道严格限定 [role=dialog] input[data-testid=fileInput] 避开页面孪生节点 |
-| `alt_texts` | Media Alt Texts | altTextWrapper (browser) / API media metadata | x.com/compose/post（可选 X API v2） | `fields.alt_texts` | ✅ | ✅ 严格 skip-unset | Wave 8A | 浏览器通道经 a[data-testid=altTextWrapper] 补填描述（app-bar-close 安全关闭） |
+| `body` | Post Text (<=280 weighted chars) | Draft.js composer (browser default) / API POST /2/tweets | x.com/compose/post（可选 X API v2） | `fields.body_file / fields.body` | ✅ | —（必填） | Wave 8X-5/8X-6 | 浏览器默认零 API 成本填单（CJK×2 加权 280 校验，15s 水合等待），停在 tweetButton 前交人点（3/3 HANDOFF_READY，enabled=true 未点击）；可选 API v2 在 review 默认仅输出 API_DRY_RUN_READY 请求计划 |
+| `media_upload` | Images (<=4) / Video (<=1) | dialog-scoped fileInput (browser) / API media upload | x.com/compose/post（可选 X API v2） | `assets.images / assets.video` | ✅ | ✅ 严格 skip-unset | Wave 8X-5/8X-6 | 支持最多 4 张图片或 1 个视频；浏览器通道严格限定 [role=dialog] input[data-testid=fileInput] 避开页面孪生节点，waitForXMediaReady 等至 tweetButton enabled（真机实证） |
+| `alt_texts` | Media Alt Texts | altTextWrapper (browser) / API media metadata | x.com/compose/post（可选 X API v2） | `fields.alt_texts` | ✅ | ✅ 严格 skip-unset | Wave 8X-5/8X-6 | 浏览器通道经 a[data-testid=altTextWrapper] 异步轮询可见 [role=dialog][aria-modal=true] textarea[data-testid=altTextInput]，点 endEditingButton 保存，finally 经 button[data-testid=app-bar-back] 强制退出（禁 Escape）；真机 alt_readback_ok & modalExited=true |
 | `thread` | Chained Thread Replies | API POST /2/tweets (in_reply_to_tweet_id) | X API v2（可选付费） | `fields.thread` | ✅ | ✅ 严格 skip-unset | Wave 6A | 可选 X API v2 逐条串联回复构建 thread |
-| `reply_settings` | Reply Settings (4 enums) | radiogroup portal (browser) / API reply_settings | x.com/compose/post（可选 X API v2） | `fields.reply_settings` | ✅ | ✅ 严格 skip-unset | Wave 8A | 浏览器通道按 r-b88u0q 加粗 + 尾部勾标 SVG 核验，外点关闭（禁 Escape） |
-| `poll` | Poll (2..4 options, 5..10080m) | createPollButton (browser) / API poll | x.com/compose/post（可选 X API v2） | `fields.poll` | ✅ | ✅ 严格 skip-unset | Wave 8A | 校验选项数与分钟范围；异常/取消经 removePollButton 清理 |
+| `reply_settings` | Reply Settings (4 enums) | radiogroup portal (browser) / API reply_settings | x.com/compose/post（可选 X API v2） | `fields.reply_settings` | ✅ | ✅ 严格 skip-unset | Wave 8X-6 | 浏览器通道异步轮询 [role=radiogroup]（无 r-b88u0q 依赖），点击后最长 2000ms 轮询 radio.checked / svg>=2 / .r-1ck5maq svg 或 HoverCard 自动收起后的中英双语 trigger pill 回读（真机 mode=pill_autoclosed）；仍打开时外点关闭（禁 Escape），失配输出结构化诊断 |
+| `poll` | Poll (2..4 options, 5..10080m) | createPollButton (browser) / API poll | x.com/compose/post（可选 X API v2） | `fields.poll` | ✅ | ✅ 严格 skip-unset | Wave 8X-5 | 校验选项数与分钟范围，React 原生 setter + _valueTracker + 冒泡 input/change（真机 0d1h0m 通过）；异常/取消经 removePollButton 清理 |
 | `quote_and_reply` | Quote / Reply / Community / Subscribers | API quote_tweet_id / reply / community_id / for_super_followers_only | X API v2（可选付费） | `fields.quote_tweet_id / fields.in_reply_to_tweet_id / fields.community_id / fields.for_super_followers_only` | ✅ | ✅ 严格 skip-unset | Wave 6A | 可选官方 API v2 全量字段透传 |
-| `native_draft_and_schedule` | Native Draft Box & Scheduled Tweets | Schedule cancel-only (browser) / Not available in X API v2 | x.com/compose/post/schedule（可选 X API v2） | — | 🚫 | —（绝不自动点确认发帖/排期） | Wave 8A | 浏览器默认仅校验安排表并以 app-bar-close 安全关闭（绝不点 scheduledConfirmationPrimaryAction / tweetButton）；X API v2 无原生草稿箱与定时端点，review 硬拦并输出 API_DRY_RUN_READY 计划 |
+| `native_draft_and_schedule` | Native Draft Box & Scheduled Tweets | Schedule cancel-only (browser) / Not available in X API v2 | x.com/compose/post/schedule（可选 X API v2） | — | 🚫 | —（绝不自动点确认发帖/排期） | Wave 8X-5/8X-6 | 浏览器默认严格限定 dialog 触发安排表并以 button[data-testid=app-bar-close] 安全取消关闭（真机 scheduleCancelled=true，绝不点 scheduledConfirmationPrimaryAction / tweetButton）；X API v2 无原生草稿箱与定时端点，review 硬拦并输出 API_DRY_RUN_READY 计划 |
 
 ### 2.16 `youtube.video`（YouTube）
 
@@ -377,19 +377,19 @@
 
 | ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
 |---|---|---|---|---|---|---|---|---|
-| `video_upload` | Resumable Video Upload | API POST/PUT videos?uploadType=resumable | YouTube Data API v3 | `assets.video` | ✅ | —（必填） | Wave 6A | 官方 Data API v3 分片续传；mock-HTTP 全链路单测通过 |
-| `title` | Title (<=100) | API snippet.title | YouTube Data API v3 | `fields.title` | ✅ | —（必填） | Wave 6A | 官方 API 直写并回读 |
-| `description` | Description (<=5000) | API snippet.description | YouTube Data API v3 | `fields.body_file / fields.body` | ✅ | ✅ 严格 skip-unset | Wave 6A | 支持 inline body 或 body_file |
-| `tags` | Tags | API snippet.tags | YouTube Data API v3 | `fields.tags` | ✅ | ✅ 严格 skip-unset | Wave 6A | 未提供时不写 snippet.tags |
+| `video_upload` | Resumable Video Upload | API POST/PUT videos?uploadType=resumable | YouTube Data API v3 | `assets.video` | ✅ | —（必填） | Wave 9Y-1 | 官方 Data API v3 分片续传；真机私密上传冒烟 8.4s 通过（AUTH_OK + HANDOFF_READY，零浏览器） |
+| `title` | Title (<=100) | API snippet.title | YouTube Data API v3 | `fields.title` | ✅ | —（必填） | Wave 9Y-1 | 官方 API 直写并回读（真机冒烟 applied 含 title） |
+| `description` | Description (<=5000) | API snippet.description | YouTube Data API v3 | `fields.body_file / fields.body` | ✅ | ✅ 严格 skip-unset | Wave 9Y-1 | 使用 fields.body（或 body_file），非 description 字段名；真机冒烟通过 |
+| `tags` | Tags | API snippet.tags | YouTube Data API v3 | `fields.tags` | ✅ | ✅ 严格 skip-unset | Wave 9Y-1 | 未提供时不写 snippet.tags；真机冒烟透传通过 |
 | `category_id` | Category ID | API snippet.categoryId | YouTube Data API v3 | `fields.category_id` | ✅ | ✅ 严格 skip-unset | Wave 6A | 业务字段，未指定时不猜 |
-| `privacy_status` | Privacy Status (review forces private) | API status.privacyStatus | YouTube Data API v3 | `fields.privacy_status` | ✅ | ✅ 严格 skip-unset | Wave 6A | review 默认强制 private（绝不公开）；auto 模式才透传 public/unlisted |
+| `privacy_status` | Privacy Status (review forces private) | API status.privacyStatus | YouTube Data API v3 | `fields.privacy_status` | ✅ | ✅ 严格 skip-unset | Wave 9Y-1 | review 默认强制 private（绝不公开；真机冒烟 forcedPrivate=true）；auto 模式才透传 public/unlisted |
 | `publish_at` | Scheduled Publish (ISO-8601) | API status.publishAt | YouTube Data API v3 | `fields.publish_at` | ✅ | ✅ 严格 skip-unset | Wave 6A | 设定 publishAt 时自动要求 privacyStatus=private |
 | `made_for_kids` | Made for Kids | API status.selfDeclaredMadeForKids | YouTube Data API v3 | `fields.made_for_kids` | ✅ | ✅ 严格 skip-unset | Wave 6A | 严格布尔透传 |
 | `ai_generated` | Altered / Synthetic Content | API status.containsSyntheticMedia | YouTube Data API v3 | `fields.ai_generated` | ✅ | ✅ 严格 skip-unset | Wave 6A | 严格布尔透传 containsSyntheticMedia |
 | `languages` | Default & Audio Language | API snippet.defaultLanguage / defaultAudioLanguage | YouTube Data API v3 | `fields.default_language / fields.default_audio_language` | ✅ | ✅ 严格 skip-unset | Wave 6A | BCP-47 语言码直传 |
 | `license_and_flags` | License / Embeddable / Stats / Notify | API status.license / embeddable / publicStatsViewable / notifySubscribers | YouTube Data API v3 | `fields.license / fields.embeddable / fields.public_stats_viewable / fields.notify_subscribers` | ✅ | ✅ 严格 skip-unset | Wave 6A | 4 项官方开关全覆盖 |
-| `thumbnail` | Custom Thumbnail (<=2MB 16:9) | API thumbnails.set | YouTube Data API v3 | `assets.cover` | ✅ | ✅ 严格 skip-unset | Wave 6A | 传完视频后调用 thumbnails.set |
-| `subtitles` | Captions / Subtitles (.srt/.vtt/.sbv) | API captions.insert | YouTube Data API v3 | `assets.subtitles` | ✅ | ✅ 严格 skip-unset | Wave 6A | 传完视频后按 subtitles_language / subtitles_name 调用 captions.insert |
+| `thumbnail` | Custom Thumbnail (<=2MB 16:9) | API thumbnails.set | YouTube Data API v3 | `assets.cover` | ✅ | ✅ 严格 skip-unset | Wave 9Y-1 | 传完视频后调用 thumbnails.set（真机冒烟 applied 含 cover，零 unverified） |
+| `subtitles` | Captions / Subtitles (.srt/.vtt/.sbv) | API captions.insert | YouTube Data API v3 | `assets.subtitles` | ✅ | ✅ 严格 skip-unset | Wave 9Y-1 | 传完视频后按 subtitles_language / subtitles_name 以 RFC 2387 multipart/related 调用 captions.insert（真机冒烟 applied 含 subtitles，零 unverified） |
 | `playlist` | Add to Playlist | API playlistItems.insert | YouTube Data API v3 | `fields.playlist_id` | ✅ | ✅ 严格 skip-unset | Wave 6A | 指定 playlist_id 时加入播放列表（不猜业务列表） |
 
 ### 2.17 `zhihu.article`（知乎专栏文章）
@@ -539,7 +539,7 @@
 | `zhihu.video` | `circle` | Item 1 · 同步到圈子 | ❌ | — | R17 | R17 实探含「选择圈子」「仅圈子可见」与动态推荐圈子列表；业务字段未实现 |
 | `zhihu.video` | `content_source` | Item 6 · 内容来源（4 类型 + 2 开关） | ❌ | — | R17 | R17 全枚举：官方网站/新闻报道/电视媒体/纸质媒体（含 35 省市配置）+ 自行拍摄/AI 生成双开关；未实现 |
 
-> 汇总：`❌` 未支持 **29** 项（活跃 16 自动 Target **29** 项 + 已探待建 **0** 项），`❓` 未全探 **0** 项。
+> 汇总：`❌` 未支持 **29** 项（活跃 19 自动 Target **29** 项 + 已探待建 **0** 项），`❓` 未全探 **0** 项。
 
 ### 3.2 新平台拓展候选（不混入现有 Target 分母）
 

@@ -130,7 +130,7 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "浏览器通道 review 模式仅做 cancel-only 安排表校验（app-bar-close / confirmationSheetCancel 安全关闭，绝不点击确认按钮）；X API v2 无原生定时端点。"
+      "note": "浏览器通道 review 模式仅做 cancel-only 安排表校验（严格经 button[data-testid=app-bar-close] 安全关闭，绝不点击确认按钮；Wave 8X-5/8X-6 真机实证）；X API v2 无原生定时端点。"
     }
   },
   "page_controls": [
@@ -142,8 +142,8 @@
       "field": "fields.body_file / fields.body",
       "status": "supported",
       "skip_unset": "—（必填）",
-      "verified_round": "Wave 8A",
-      "notes": "浏览器默认零 API 成本填单（CJK×2 加权 280 校验），停在 tweetButton 前交人点；可选 API v2 在 review 默认仅输出 dry-run 请求计划"
+      "verified_round": "Wave 8X-5/8X-6",
+      "notes": "浏览器默认零 API 成本填单（CJK×2 加权 280 校验，15s 水合等待），停在 tweetButton 前交人点（3/3 HANDOFF_READY，enabled=true 未点击）；可选 API v2 在 review 默认仅输出 API_DRY_RUN_READY 请求计划"
     },
     {
       "id": "media_upload",
@@ -154,8 +154,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 8A",
-      "notes": "支持最多 4 张图片或 1 个视频；浏览器通道严格限定 [role=dialog] input[data-testid=fileInput] 避开页面孪生节点"
+      "verified_round": "Wave 8X-5/8X-6",
+      "notes": "支持最多 4 张图片或 1 个视频；浏览器通道严格限定 [role=dialog] input[data-testid=fileInput] 避开页面孪生节点，waitForXMediaReady 等至 tweetButton enabled（真机实证）"
     },
     {
       "id": "alt_texts",
@@ -166,8 +166,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 8A",
-      "notes": "浏览器通道经 a[data-testid=altTextWrapper] 补填描述（app-bar-close 安全关闭）"
+      "verified_round": "Wave 8X-5/8X-6",
+      "notes": "浏览器通道经 a[data-testid=altTextWrapper] 异步轮询可见 [role=dialog][aria-modal=true] textarea[data-testid=altTextInput]，点 endEditingButton 保存，finally 经 button[data-testid=app-bar-back] 强制退出（禁 Escape）；真机 alt_readback_ok & modalExited=true"
     },
     {
       "id": "thread",
@@ -190,8 +190,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 8A",
-      "notes": "浏览器通道按 r-b88u0q 加粗 + 尾部勾标 SVG 核验，外点关闭（禁 Escape）"
+      "verified_round": "Wave 8X-6",
+      "notes": "浏览器通道异步轮询 [role=radiogroup]（无 r-b88u0q 依赖），点击后最长 2000ms 轮询 radio.checked / svg>=2 / .r-1ck5maq svg 或 HoverCard 自动收起后的中英双语 trigger pill 回读（真机 mode=pill_autoclosed）；仍打开时外点关闭（禁 Escape），失配输出结构化诊断"
     },
     {
       "id": "poll",
@@ -202,8 +202,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 8A",
-      "notes": "校验选项数与分钟范围；异常/取消经 removePollButton 清理"
+      "verified_round": "Wave 8X-5",
+      "notes": "校验选项数与分钟范围，React 原生 setter + _valueTracker + 冒泡 input/change（真机 0d1h0m 通过）；异常/取消经 removePollButton 清理"
     },
     {
       "id": "quote_and_reply",
@@ -225,8 +225,8 @@
       "field": "",
       "status": "forbidden_write",
       "skip_unset": "—（绝不自动点确认发帖/排期）",
-      "verified_round": "Wave 8A",
-      "notes": "浏览器默认仅校验安排表并以 app-bar-close 安全关闭（绝不点 scheduledConfirmationPrimaryAction / tweetButton）；X API v2 无原生草稿箱与定时端点，review 硬拦并输出 API_DRY_RUN_READY 计划"
+      "verified_round": "Wave 8X-5/8X-6",
+      "notes": "浏览器默认严格限定 dialog 触发安排表并以 button[data-testid=app-bar-close] 安全取消关闭（真机 scheduleCancelled=true，绝不点 scheduledConfirmationPrimaryAction / tweetButton）；X API v2 无原生草稿箱与定时端点，review 硬拦并输出 API_DRY_RUN_READY 计划"
     }
   ]
 }
