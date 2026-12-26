@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.3] - 2026-12-26
+
+### Added
+- **X (`x.post`) 真实 RFC 5849 OAuth 1.0a HMAC-SHA1 签名、OAuth 2.0 刷新与只读探针**：使用内置 `node:crypto`（零新依赖）替换原 OAuth 1.0a 占位头；新增 `X_CLIENT_ID` + `X_REFRESH_TOKEN`（可选 `X_CLIENT_SECRET`）自动换票；显式忽略 app-only `X_BEARER_TOKEN`；导出只读 `probeXCredentials()`（`GET /2/users/me`，绝不发帖）。
+- **YouTube (`youtube.video`) 真实 RFC 2387 `multipart/related` 字幕上传与只读探针**：修复 `captions.insert` 发送真 JSON metadata + 原始 `.srt`/`.vtt` 二进制流；导出只读 `probeYoutubeCredentials()`（`channels.list?mine=true`，仅消耗 1 quota unit）。
+- **`publish-kit doctor --probe-api [youtube|x]` CLI**：普通 `doctor` 保持 100% 离线零网络；加 `--probe-api` 按需执行只读鉴权探测（缺凭据 cleanly 返回 exit `10` + `CREDENTIALS_REQUIRED`）。
+- **现代化 `config.example.yaml`**：移除旧 v1 `bin/init.cjs` / `publish-all.cjs` / `patchright` 注释，补齐 `platforms.youtube` 与 `platforms.x` 注释示例块。
+
+### Fixed
+- **Bilibili `bili-more` 300s 静默掉上传快失败提速**：`platforms/bilibili.mjs` 新增 `waitForBiliFormExpand`——真实上传/转码仍保留完整 `300s` 等待上限；若连续 `20s` 既无标题框也无 `上传中/转码中/剩余`，立即抛错交由重试开新页恢复（`r11-04c` / `r12-01b` 从 `374s/384s` 压降至约 `78s/88s`）。
+
 ## [2.2.2] - 2026-12-26
 
 ### Fixed

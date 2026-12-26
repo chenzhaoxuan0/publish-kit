@@ -8,8 +8,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { validateBundle } from '../core/lib/bundle-validator.mjs';
-import { uploadYoutubeVideo } from '../platforms/youtube-video.mjs';
-import { postToX } from '../platforms/x-post.mjs';
+import { uploadYoutubeVideo, buildMultipartRelatedBody } from '../platforms/youtube-video.mjs';
+import { postToX, buildOAuth1Header, probeXCredentials, resolveXCredentials } from '../platforms/x-post.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -253,4 +253,59 @@ test('v2.2.1 clean-env: youtube.video CREDENTIALS_REQUIRED surfaces verbatim env
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('v2.2.3: doctor --probe-api scrubbed, OAuth 1.0a HMAC-SHA1, X OAuth2 refresh, YouTube multipart captions', async () => {
+  const emptyHome = path.join(os.tmpdir(), `pk-v223-probe-${Date.now()}`);
+  const env = makeScrubbedEnv(emptyHome);
+  const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
+
+  // 1) doctor --probe-api --json cleanly returns exit 10 + CREDENTIALS_REQUIRED (zero network)
+  const docProbe = spawnSync(process.execPath, [cli, 'doctor', '--probe-api', '--json'], {
+    cwd: ROOT,
+    env,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  assert.equal(docProbe.status, 10, docProbe.stderr || docProbe.stdout);
+  const dp = JSON.parse(docProbe.stdout);
+  assert.equal(dp.apiProbes.youtube.code, 'CREDENTIALS_REQUIRED');
+  assert.equal(dp.apiProbes.x.code, 'CREDENTIALS_REQUIRED');
+  assert.equal(fs.existsSync(emptyHome), false);
+
+  // 2) OAuth 1.0a HMAC-SHA1 header includes real signature
+  const o1 = buildOAuth1Header({
+    method: 'GET',
+    url: 'https://api.x.com/2/users/me',
+    consumerKey: 'ck',
+    consumerSecret: 'cs',
+    token: 'tk',
+    tokenSecret: 'ts',
+    nonce: 'n1',
+    timestamp: '1700000000',
+  });
+  assert.match(o1, /^OAuth .*oauth_signature="[^"]+".*oauth_signature_method="HMAC-SHA1"/);
+
+  // 3) X_BEARER_TOKEN ignored + OAuth 2.0 refresh mock
+  assert.equal(resolveXCredentials({ env: { X_BEARER_TOKEN: 'ignored' } }).mode, 'missing');
+  const px = await probeXCredentials({
+    env: { X_CLIENT_ID: 'cid', X_REFRESH_TOKEN: 'rt' },
+    fetchImpl: async (url) =>
+      String(url).includes('/2/oauth2/token')
+        ? { ok: true, status: 200, json: async () => ({ access_token: 'tok_r' }) }
+        : { ok: true, status: 200, json: async () => ({ data: { id: '1', username: 'u', name: 'N' } }) },
+  });
+  assert.equal(px.ok, true);
+  assert.equal(px.code, 'AUTH_OK');
+  assert.equal(px.authMode, 'oauth2_refresh');
+
+  // 4) YouTube captions.insert multipart/related binary buffer
+  const mp = buildMultipartRelatedBody({
+    metadata: { snippet: { videoId: 'v1', language: 'en', name: 'EN' } },
+    binaryBuffer: Buffer.from('1\n00:00:00,000 --> 00:00:01,000\nHi\n'),
+    boundary: 'b_test',
+  });
+  assert.equal(mp.contentType, 'multipart/related; boundary=b_test');
+  assert.ok(mp.body.includes(Buffer.from('Content-Type: application/octet-stream')));
+  assert.ok(mp.body.includes(Buffer.from('Hi')));
 });

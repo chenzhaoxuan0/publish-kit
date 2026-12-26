@@ -1,6 +1,6 @@
 # publish-kit
 
-[![Version](https://img.shields.io/badge/version-2.2.2-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.2.3-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
 [![Targets](https://img.shields.io/badge/targets-19%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
@@ -137,8 +137,15 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 | Target | API | `--mode review` 安全语义 | 所需环境变量 / 配置键 |
 |---|---|---|---|
 | `wechat.newspic` / `wechat.article` | 微信公众号草稿箱 API（≤20k 字） | 只写入草稿箱，绝不群发 | `WECHAT_APP_ID` / `WECHAT_APP_SECRET` |
-| `youtube.video` | YouTube Data API v3 (Resumable) | **强制 `privacyStatus: "private"`**（暂存审阅） | `YOUTUBE_ACCESS_TOKEN`（或 OAuth 刷新凭据） |
-| `x.post` | X API v2 + v1.1 Media | **硬拦 dry-run**：绝不发送线上 `POST /2/tweets`（仅 `--mode auto` 显式 opt-in） | `X_ACCESS_TOKEN` |
+| `youtube.video` | YouTube Data API v3 (Resumable) | **强制 `privacyStatus: "private"`**（暂存审阅） | `YOUTUBE_ACCESS_TOKEN` 或 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` |
+| `x.post` | X API v2 + v1.1 Media | **硬拦 dry-run**：绝不发送线上 `POST /2/tweets`（仅 `--mode auto` 显式 opt-in） | ① `X_ACCESS_TOKEN` ② `X_CLIENT_ID`+`X_REFRESH_TOKEN`（可选 `X_CLIENT_SECRET`）③ OAuth 1.0a 四键 `X_API_KEY`/`X_API_SECRET`/`X_OAUTH_TOKEN`/`X_OAUTH_TOKEN_SECRET`（忽略 app-only `X_BEARER_TOKEN`） |
+
+```bash
+# Optional read-only live auth probe (zero tweet posted / 1 YouTube quota unit; plain `doctor` stays 100% offline)
+node bin/publish-kit.mjs doctor --probe-api --json
+node bin/publish-kit.mjs doctor --probe-api youtube --json
+node bin/publish-kit.mjs doctor --probe-api x --json
+```
 
 **凭据外部隔离（永不入仓）**：
 

@@ -27,6 +27,8 @@ import { submitBundle } from '../core/lib/publish-engine.mjs';
 import { listTargets, getTargetSpec } from '../core/lib/schema-loader.mjs';
 import { writeMinimalV2PublishJson } from '../core/lib/init-publish.mjs';
 import { defaultUserDataDir, paths as cfgPaths } from '../lib/config.mjs';
+import { probeYoutubeCredentials } from '../platforms/youtube-video.mjs';
+import { probeXCredentials } from '../platforms/x-post.mjs';
 import { runInstallSkill } from './install-skill.mjs';
 
 const BIN_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -46,7 +48,7 @@ Commands:
   schema show <id>     Print full JSON schema for a target id
   matrix [--check]     Generate or drift-check docs/capability-matrix.md
   scaffold-target <id> Generate target scaffold (schema + driver + test)
-  doctor               Check Node version, schemas, user data dir, and optional ego runtime
+  doctor [--probe-api [csv]] Check Node, schemas, user data dir; optional read-only API auth probe (youtube,x)
   install-skill        Install bundled Agent Skill into local skills directory
 
 Global options:
@@ -76,6 +78,14 @@ function parseFlags(argv) {
       flags.version = true;
     } else if (a === '--json' || a === '--dry-run' || a === '--check-only' || a === '--check' || a === '--stateless' || a === '--no-stateless') {
       flags[a.slice(2)] = true;
+    } else if (a === '--probe-api') {
+      const next = argv[i + 1];
+      if (next && !next.startsWith('-')) {
+        flags['probe-api'] = next;
+        i++;
+      } else {
+        flags['probe-api'] = 'youtube,x';
+      }
     } else if (a === '--targets' || a === '--mode' || a === '--out') {
       const v = argv[++i];
       if (!v || v.startsWith('--')) return { error: `Missing value for ${a}` };
@@ -189,14 +199,45 @@ async function main() {
       configPresent: fs.existsSync(cfgPath),
       statelessReady: true,
     };
+    const probeSpec = flags['probe-api'];
+    let exitCode = 0;
+    let probeLines = '';
+    if (probeSpec) {
+      const wanted = String(probeSpec)
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const invalid = wanted.filter((p) => p !== 'youtube' && p !== 'x');
+      if (!wanted.length || invalid.length) {
+        const msg = `Invalid --probe-api target(s): ${invalid.join(', ') || '(empty)'} (expected: youtube, x, or youtube,x)`;
+        out(Boolean(flags.json), { ok: false, exitCode: 2, error: msg }, `ERROR: ${msg}`);
+        process.exit(2);
+      }
+      const apiProbes = {};
+      for (const p of wanted) {
+        apiProbes[p] = p === 'youtube' ? await probeYoutubeCredentials() : await probeXCredentials();
+      }
+      report.apiProbes = apiProbes;
+      const allOk = Object.values(apiProbes).every((r) => r.ok);
+      if (!allOk) {
+        report.ok = false;
+        exitCode = 10;
+      }
+      probeLines =
+        '\n  API Probes:\n' +
+        Object.entries(apiProbes)
+          .map(([k, v]) => `    ${k}: ${v.code}${v.ok ? ` (mode=${v.authMode})` : ` — ${v.error}`}`)
+          .join('\n');
+    }
     const text =
       `publish-kit v${PKG.version} doctor\n` +
       `  Node: ${report.node} (${report.platform})\n` +
       `  Targets: ${report.targetCount} (${report.autoTargetCount} auto, ${report.manualTargetCount} manual)\n` +
       `  UserDataDir: ${report.userDataDir}\n` +
-      `  Config: ${report.configPresent ? 'present' : 'absent (OK in --stateless default)'}`;
-    out(Boolean(flags.json), report, text);
-    process.exit(0);
+      `  Config: ${report.configPresent ? 'present' : 'absent (OK in --stateless default)'}` +
+      probeLines;
+    out(Boolean(flags.json), { ...report, exitCode }, text);
+    process.exit(exitCode);
   }
 
   if (cmd === 'schema') {

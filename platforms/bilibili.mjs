@@ -99,6 +99,42 @@ import { clickVerified } from '../lib/click.mjs';
 
 const STEP = 'bilibili';
 
+/**
+ * Wait for Bilibili video upload form expansion with idle fast-fail.
+ * Keeps full 300s timeout once upload/transcode activity appears, but fails fast
+ * (~20s) on a silent upload drop (no titleInput and no 上传中/转码中/剩余) so the
+ * orchestrator can immediately retry on a fresh page instead of burning 300s.
+ */
+export async function waitForBiliFormExpand(
+  pollFn,
+  {
+    timeoutMs = 300000,
+    idleFailMs = 20000,
+    intervalMs = 2000,
+    now = () => Date.now(),
+    sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)),
+  } = {}
+) {
+  const t0 = now();
+  let sawActivity = false;
+  let last = null;
+  while (true) {
+    last = await pollFn();
+    if (last?.titleInput && !last?.uploading) return last;
+    if (last?.titleInput || last?.uploading) sawActivity = true;
+    const elapsed = now() - t0;
+    if (!sawActivity && elapsed >= idleFailMs) {
+      throw new Error(
+        `B站上传后 ${Math.round(idleFailMs / 1000)}s 内既未出现表单也未进入上传/转码状态（silent upload drop，交由重试开新页恢复）`
+      );
+    }
+    if (elapsed >= timeoutMs) {
+      throw new Error(`条件等待超时（${timeoutMs}ms）。最后一次状态：${JSON.stringify(last)}`);
+    }
+    await sleepFn(intervalMs);
+  }
+}
+
 const UPLOAD_URL = 'https://member.bilibili.com/platform/upload/video/frame';
 
 // 平台侧限制（只告警不截断）
@@ -403,18 +439,16 @@ const coverDialogOpen = (page) =>
 
   // 等表单展开：标题框出现 **且** 不在「上传中/转码中/剩余」
   log(STEP, '视频已提交，等待表单展开（转码中）…');
-  await waitFor(
-    async () => {
-      const st = await page.evaluate(() => {
+  await waitForBiliFormExpand(
+    () =>
+      page.evaluate(() => {
         const t = (document.body.textContent || '').replace(/\s+/g, ' ');
         return {
           titleInput: !!document.querySelector('input[placeholder="请输入稿件标题"]'),
           uploading: /上传中|转码中|剩余/.test(t),
         };
-      });
-      return st.titleInput && !st.uploading ? st : null;
-    },
-    { timeout: 300000, interval: 2000, step: STEP }
+      }),
+    { timeoutMs: 300000, idleFailMs: 20000, intervalMs: 2000 }
   );
   log(STEP, '表单已展开');
   // 视频已经进了平台（编辑器里有内容、平台可能已存草稿）：之后出错也不能当「什么都没发生」

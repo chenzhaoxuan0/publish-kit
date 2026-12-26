@@ -10,6 +10,7 @@
 //   - Supports --dry-run (or missing credentials -> CREDENTIALS_REQUIRED) cleanly with zero crash.
 //   - Injectable fetchImpl for offline mock-HTTP tests.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,11 +18,83 @@ import * as cfg from '../lib/config.mjs';
 import { loadDriverJob, writeSlotResult, createFieldsReport } from '../lib/driver-contract.mjs';
 
 const STEP = 'youtube-video';
+const CHANNELS_ME_URL = 'https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true';
 const UPLOAD_INIT_URL = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
 const THUMB_BASE_URL = 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set';
 const CAPTIONS_URL = 'https://www.googleapis.com/upload/youtube/v3/captions?uploadType=multipart&part=snippet';
 const PLAYLIST_ITEMS_URL = 'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet';
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const MISSING_YT_CREDS_MSG =
+  'Missing YOUTUBE_ACCESS_TOKEN or YOUTUBE_CLIENT_ID/YOUTUBE_CLIENT_SECRET/YOUTUBE_REFRESH_TOKEN';
+
+/**
+ * RFC 2387 multipart/related body builder for YouTube captions.insert.
+ * Part 1: application/json; charset=UTF-8 metadata snippet
+ * Part 2: application/octet-stream raw subtitle binary buffer
+ */
+export function buildMultipartRelatedBody({
+  metadata,
+  binaryBuffer,
+  binaryMime = 'application/octet-stream',
+  boundary,
+} = {}) {
+  const b = String(boundary || `pk_yt_${crypto.randomBytes(12).toString('hex')}`);
+  const head1 = Buffer.from(
+    `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata || {})}\r\n`,
+    'utf8'
+  );
+  const head2 = Buffer.from(`--${b}\r\nContent-Type: ${binaryMime}\r\n\r\n`, 'utf8');
+  const payload = Buffer.isBuffer(binaryBuffer) ? binaryBuffer : Buffer.from(binaryBuffer || '');
+  const tail = Buffer.from(`\r\n--${b}--\r\n`, 'utf8');
+  return {
+    boundary: b,
+    contentType: `multipart/related; boundary=${b}`,
+    body: Buffer.concat([head1, head2, payload, tail]),
+  };
+}
+
+/**
+ * Read-only YouTube credential probe: calls channels.list(mine=true) (1 quota unit vs 1,600 upload).
+ */
+export async function probeYoutubeCredentials({ fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  const creds = resolveYoutubeCredentials({ env });
+  if (creds.mode === 'missing') {
+    return { ok: false, code: 'CREDENTIALS_REQUIRED', status: 0, error: MISSING_YT_CREDS_MSG };
+  }
+  try {
+    const token = await getAccessToken(creds, fetchImpl);
+    const res = await fetchImpl(CHANNELS_ME_URL, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        code: 'AUTH_FAILED',
+        authMode: creds.mode,
+        status: res.status,
+        error: `HTTP ${res.status}`,
+      };
+    }
+    const data = await res.json();
+    const items = Array.isArray(data?.items) ? data.items : [];
+    return {
+      ok: true,
+      code: 'AUTH_OK',
+      authMode: creds.mode,
+      channelCount: items.length,
+      channelTitle: String(items[0]?.snippet?.title || ''),
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      code: 'AUTH_FAILED',
+      authMode: creds.mode,
+      status: 0,
+      error: String(e?.message || e),
+    };
+  }
+}
 
 function safeCfgHint(section, key) {
   try {
@@ -196,7 +269,7 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
     return {
       ok: false,
       code: 'CREDENTIALS_REQUIRED',
-      error: 'Missing YOUTUBE_ACCESS_TOKEN or YOUTUBE_CLIENT_ID/YOUTUBE_CLIENT_SECRET/YOUTUBE_REFRESH_TOKEN',
+      error: MISSING_YT_CREDS_MSG,
       forcedPrivate: req.forcedPrivate,
       privacyOverridden: req.privacyOverridden,
       requestedPrivacyStatus: req.requestedPrivacyStatus,
@@ -266,7 +339,7 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
     skipped.push('cover:unset');
   }
 
-  // 4) Optional subtitles (captions.insert)
+  // 4) Optional subtitles (captions.insert — RFC 2387 multipart/related binary upload)
   if (opts.subtitles && fs.existsSync(opts.subtitles)) {
     const subBytes = fs.readFileSync(opts.subtitles);
     const meta = {
@@ -276,13 +349,19 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
         name: String(opts.subtitlesName || 'Default'),
       },
     };
+    const mp = buildMultipartRelatedBody({
+      metadata: meta,
+      binaryBuffer: subBytes,
+      binaryMime: 'application/octet-stream',
+    });
     const cRes = await fetchImpl(CAPTIONS_URL, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${token}`,
-        'content-type': 'application/json; charset=UTF-8',
+        'content-type': mp.contentType,
+        'content-length': String(mp.body.length),
       },
-      body: JSON.stringify({ ...meta, payloadBytes: subBytes.length }),
+      body: mp.body,
     });
     if (cRes.ok) applied.push('subtitles');
     else skipped.push(`subtitles:http_${cRes.status}`);

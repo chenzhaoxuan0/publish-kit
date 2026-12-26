@@ -2,16 +2,20 @@
 // platforms/x-post.mjs — X API v2 posting driver (pure Node fetch, zero browser)
 //
 // Credentials strictly from env or out-of-repo config (NEVER stored in repo, NEVER logged):
-//   - X_ACCESS_TOKEN (OAuth 2.0 User Context)
-//   - or X_API_KEY + X_API_SECRET + X_OAUTH_TOKEN + X_OAUTH_TOKEN_SECRET (OAuth 1.0a env check)
+//   1. X_ACCESS_TOKEN (OAuth 2.0 User Context Bearer)
+//   2. X_CLIENT_ID + X_REFRESH_TOKEN (+ optional X_CLIENT_SECRET for confidential clients)
+//   3. X_API_KEY + X_API_SECRET + X_OAUTH_TOKEN + X_OAUTH_TOKEN_SECRET (OAuth 1.0a HMAC-SHA1)
+//   Note: app-only X_BEARER_TOKEN is intentionally ignored (cannot post or call /2/users/me).
 //
 // Hard Review Safety Guard:
 //   - X API v2 has NO draft box endpoint (POST /2/tweets publishes live immediately!).
 //   - Therefore --mode review (default!) NEVER calls live POST /2/tweets — it validates inputs,
 //     builds the exact request plan, and exits cleanly with API_DRY_RUN_READY.
+//   - Read-only credential check: probeXCredentials() calls GET /2/users/me (never posts!).
 //   - Live API calls ONLY execute when explicit mode === 'auto' (or confirmLiveApi: true) AND
 //     valid credentials are present.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,9 +23,13 @@ import * as cfg from '../lib/config.mjs';
 import { loadDriverJob, writeSlotResult, createFieldsReport } from '../lib/driver-contract.mjs';
 
 const STEP = 'x-post';
+const USERS_ME_URL = 'https://api.x.com/2/users/me';
+const OAUTH2_TOKEN_URL = 'https://api.x.com/2/oauth2/token';
 const TWEETS_URL = 'https://api.x.com/2/tweets';
 const MEDIA_UPLOAD_URL = 'https://upload.x.com/1.1/media/upload.json';
 const MEDIA_METADATA_URL = 'https://upload.x.com/1.1/media/metadata/create.json';
+const MISSING_X_CREDS_MSG =
+  'Missing X_ACCESS_TOKEN (OAuth 2.0), X_CLIENT_ID/X_REFRESH_TOKEN (optional X_CLIENT_SECRET), or OAuth 1.0a keys (X_API_KEY/X_API_SECRET/X_OAUTH_TOKEN/X_OAUTH_TOKEN_SECRET)';
 
 function safeCfgHint(section, key) {
   try {
@@ -31,15 +39,181 @@ function safeCfgHint(section, key) {
   }
 }
 
+export function percentEncodeRfc5849(value) {
+  return encodeURIComponent(String(value)).replace(/[!'()*]/g, (ch) =>
+    `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
+/**
+ * RFC 5849 OAuth 1.0a HMAC-SHA1 Authorization header builder (zero external deps).
+ * Signs HTTP method, normalized base URL, query params, optional form-urlencoded params,
+ * and OAuth params. JSON and multipart bodies are excluded per RFC 5849.
+ */
+export function buildOAuth1Header({
+  method = 'GET',
+  url,
+  consumerKey,
+  consumerSecret,
+  token,
+  tokenSecret,
+  formParams = {},
+  nonce,
+  timestamp,
+} = {}) {
+  const parsedUrl = new URL(String(url));
+  const baseUrl = `${parsedUrl.origin}${parsedUrl.pathname}`;
+  const oauthParams = {
+    oauth_consumer_key: String(consumerKey || ''),
+    oauth_nonce: String(nonce || crypto.randomBytes(16).toString('hex')),
+    oauth_signature_method: 'HMAC-SHA1',
+    oauth_timestamp: String(timestamp ?? Math.floor(Date.now() / 1000)),
+    oauth_token: String(token || ''),
+    oauth_version: '1.0',
+  };
+
+  const pairs = [];
+  for (const [k, v] of parsedUrl.searchParams.entries()) {
+    pairs.push([percentEncodeRfc5849(k), percentEncodeRfc5849(v)]);
+  }
+  for (const [k, v] of Object.entries(formParams || {})) {
+    if (v === undefined || v === null) continue;
+    pairs.push([percentEncodeRfc5849(k), percentEncodeRfc5849(v)]);
+  }
+  for (const [k, v] of Object.entries(oauthParams)) {
+    pairs.push([percentEncodeRfc5849(k), percentEncodeRfc5849(v)]);
+  }
+
+  pairs.sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1));
+  const paramString = pairs.map(([k, v]) => `${k}=${v}`).join('&');
+  const signatureBase = [
+    String(method || 'GET').toUpperCase(),
+    percentEncodeRfc5849(baseUrl),
+    percentEncodeRfc5849(paramString),
+  ].join('&');
+  const signingKey = `${percentEncodeRfc5849(consumerSecret || '')}&${percentEncodeRfc5849(tokenSecret || '')}`;
+  const signature = crypto.createHmac('sha1', signingKey).update(signatureBase).digest('base64');
+
+  const headerParams = { ...oauthParams, oauth_signature: signature };
+  const parts = Object.keys(headerParams)
+    .sort()
+    .map((k) => `${percentEncodeRfc5849(k)}="${percentEncodeRfc5849(headerParams[k])}"`);
+  return `OAuth ${parts.join(', ')}`;
+}
+
 export function resolveXCredentials({ env = process.env } = {}) {
+  // Priority 1: OAuth 2.0 User Context access token (app-only X_BEARER_TOKEN is intentionally ignored)
   const accessToken = String(env.X_ACCESS_TOKEN || safeCfgHint('x', 'access_token') || '').trim();
   if (accessToken) return { mode: 'oauth2', accessToken };
+
+  // Priority 2: OAuth 2.0 refresh token (confidential with client_secret, or public PKCE without)
+  const clientId = String(env.X_CLIENT_ID || safeCfgHint('x', 'client_id') || '').trim();
+  const clientSecret = String(env.X_CLIENT_SECRET || safeCfgHint('x', 'client_secret') || '').trim();
+  const refreshToken = String(env.X_REFRESH_TOKEN || safeCfgHint('x', 'refresh_token') || '').trim();
+  if (clientId && refreshToken) {
+    return { mode: 'oauth2_refresh', clientId, clientSecret, refreshToken };
+  }
+
+  // Priority 3: OAuth 1.0a 4-key User Context (RFC 5849 HMAC-SHA1)
   const apiKey = String(env.X_API_KEY || safeCfgHint('x', 'api_key') || '').trim();
   const apiSecret = String(env.X_API_SECRET || safeCfgHint('x', 'api_secret') || '').trim();
   const oauthToken = String(env.X_OAUTH_TOKEN || safeCfgHint('x', 'oauth_token') || '').trim();
   const oauthSecret = String(env.X_OAUTH_TOKEN_SECRET || safeCfgHint('x', 'oauth_token_secret') || '').trim();
-  if (apiKey && apiSecret && oauthToken && oauthSecret) return { mode: 'oauth1_env', apiKey, oauthToken };
+  if (apiKey && apiSecret && oauthToken && oauthSecret) {
+    return { mode: 'oauth1', apiKey, apiSecret, oauthToken, oauthSecret };
+  }
+
   return { mode: 'missing' };
+}
+
+async function exchangeXRefreshToken(creds, fetchImpl) {
+  const form = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: creds.refreshToken,
+    client_id: creds.clientId,
+  });
+  const headers = { 'content-type': 'application/x-www-form-urlencoded' };
+  if (creds.clientSecret) {
+    const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString('base64');
+    headers.authorization = `Basic ${basic}`;
+  }
+  const res = await fetchImpl(OAUTH2_TOKEN_URL, {
+    method: 'POST',
+    headers,
+    body: form.toString(),
+  });
+  if (!res.ok) throw new Error(`x_oauth2_refresh_failed:${res.status}`);
+  const data = await res.json();
+  if (!data?.access_token) throw new Error('x_oauth2_missing_access_token');
+  return String(data.access_token);
+}
+
+async function buildXAuthHeader({ creds, cachedBearer = '', method, url, formParams = {}, fetchImpl }) {
+  if (creds.mode === 'oauth2') {
+    return { header: `Bearer ${creds.accessToken}`, bearer: creds.accessToken };
+  }
+  if (creds.mode === 'oauth2_refresh') {
+    const bearer = cachedBearer || (await exchangeXRefreshToken(creds, fetchImpl));
+    return { header: `Bearer ${bearer}`, bearer };
+  }
+  return {
+    header: buildOAuth1Header({
+      method,
+      url,
+      consumerKey: creds.apiKey,
+      consumerSecret: creds.apiSecret,
+      token: creds.oauthToken,
+      tokenSecret: creds.oauthSecret,
+      formParams,
+    }),
+    bearer: cachedBearer,
+  };
+}
+
+/**
+ * Read-only X credential probe: calls GET /2/users/me (never posts a tweet).
+ */
+export async function probeXCredentials({ fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  const creds = resolveXCredentials({ env });
+  if (creds.mode === 'missing') {
+    return { ok: false, code: 'CREDENTIALS_REQUIRED', status: 0, error: MISSING_X_CREDS_MSG };
+  }
+  try {
+    const { header } = await buildXAuthHeader({ creds, method: 'GET', url: USERS_ME_URL, fetchImpl });
+    const res = await fetchImpl(USERS_ME_URL, {
+      method: 'GET',
+      headers: { authorization: header },
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        code: 'AUTH_FAILED',
+        authMode: creds.mode,
+        status: res.status,
+        error: `HTTP ${res.status}`,
+      };
+    }
+    const payload = await res.json();
+    const u = payload?.data || {};
+    return {
+      ok: true,
+      code: 'AUTH_OK',
+      authMode: creds.mode,
+      user: {
+        id: String(u.id || ''),
+        username: String(u.username || ''),
+        name: String(u.name || ''),
+      },
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      code: 'AUTH_FAILED',
+      authMode: creds.mode,
+      status: 0,
+      error: String(e?.message || e),
+    };
+  }
 }
 
 export function buildXPostPlan({
@@ -140,12 +314,17 @@ export async function postToX(opts = {}, { fetchImpl = globalThis.fetch, env = p
     return {
       ok: false,
       code: 'CREDENTIALS_REQUIRED',
-      error: 'Missing X_ACCESS_TOKEN (OAuth 2.0) or OAuth 1.0a env credentials',
+      error: MISSING_X_CREDS_MSG,
       plan,
     };
   }
 
-  const authHeader = creds.mode === 'oauth2' ? `Bearer ${creds.accessToken}` : `OAuth oauth_consumer_key="${creds.apiKey}"`;
+  let cachedBearer = '';
+  const authFor = async (method, url, formParams = {}) => {
+    const out = await buildXAuthHeader({ creds, cachedBearer, method, url, formParams, fetchImpl });
+    cachedBearer = out.bearer;
+    return out.header;
+  };
   const mediaIds = [];
   const mediaFiles = [...(Array.isArray(opts.images) ? opts.images : []), ...(opts.video ? [opts.video] : [])].filter(Boolean);
   const altList = Array.isArray(opts.altTexts) ? opts.altTexts : [];
@@ -159,7 +338,7 @@ export async function postToX(opts = {}, { fetchImpl = globalThis.fetch, env = p
     const upRes = await fetchImpl(MEDIA_UPLOAD_URL, {
       method: 'POST',
       headers: {
-        authorization: authHeader,
+        authorization: await authFor('POST', MEDIA_UPLOAD_URL),
         'content-type': 'application/octet-stream',
       },
       body: bytes,
@@ -175,7 +354,7 @@ export async function postToX(opts = {}, { fetchImpl = globalThis.fetch, env = p
         await fetchImpl(MEDIA_METADATA_URL, {
           method: 'POST',
           headers: {
-            authorization: authHeader,
+            authorization: await authFor('POST', MEDIA_METADATA_URL),
             'content-type': 'application/json',
           },
           body: JSON.stringify({ media_id: mediaId, alt_text: { text: String(altList[i]) } }),
@@ -190,7 +369,7 @@ export async function postToX(opts = {}, { fetchImpl = globalThis.fetch, env = p
   const rootRes = await fetchImpl(TWEETS_URL, {
     method: 'POST',
     headers: {
-      authorization: authHeader,
+      authorization: await authFor('POST', TWEETS_URL),
       'content-type': 'application/json',
     },
     body: JSON.stringify(rootPayload),
@@ -207,7 +386,7 @@ export async function postToX(opts = {}, { fetchImpl = globalThis.fetch, env = p
     const rRes = await fetchImpl(TWEETS_URL, {
       method: 'POST',
       headers: {
-        authorization: authHeader,
+        authorization: await authFor('POST', TWEETS_URL),
         'content-type': 'application/json',
       },
       body: JSON.stringify({
