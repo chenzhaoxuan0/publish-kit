@@ -9,16 +9,19 @@
   "automation": "auto",
   "enabled": true,
   "transports": [
+    "ego-lite",
     "api"
   ],
-  "default_transport": "api",
+  "default_transport": "ego-lite",
   "endpoints": [
+    "handoff",
     "draft",
     "auto_publish"
   ],
-  "script": "platforms/x-post.mjs",
+  "script": "platforms/x-post-browser.mjs",
+  "fallback_script": "platforms/x-post.mjs",
   "url": "https://x.com/compose/post",
-  "measured": 8,
+  "measured": 25,
   "limits": {
     "body_max": 280,
     "images_min": 0,
@@ -112,102 +115,111 @@
       "status": "optional",
       "type": "boolean",
       "readback": true
+    },
+    "transport": {
+      "status": "optional",
+      "type": "string",
+      "enum": [
+        "browser",
+        "api"
+      ],
+      "note": "默认 browser（EgoLite 零 API 成本填单停在发帖前）；配置 X 凭据或设 api/X_TRANSPORT=api 时切官方 X API v2（付费）。"
     }
   },
   "page_controls": [
     {
       "id": "body",
       "label": "Post Text (<=280 weighted chars)",
-      "type": "API POST /2/tweets (text)",
-      "location": "X API v2",
+      "type": "Draft.js composer (browser default) / API POST /2/tweets",
+      "location": "x.com/compose/post（可选 X API v2）",
       "field": "fields.body_file / fields.body",
       "status": "supported",
       "skip_unset": "—（必填）",
-      "verified_round": "Wave 6A",
-      "notes": "review 默认只生成 dry-run 请求计划，绝不发 live POST /2/tweets"
+      "verified_round": "Wave 8A",
+      "notes": "浏览器默认零 API 成本填单（CJK×2 加权 280 校验），停在 tweetButton 前交人点；可选 API v2 在 review 默认仅输出 dry-run 请求计划"
     },
     {
       "id": "media_upload",
       "label": "Images (<=4) / Video (<=1)",
-      "type": "API media upload",
-      "location": "X API v2",
+      "type": "dialog-scoped fileInput (browser) / API media upload",
+      "location": "x.com/compose/post（可选 X API v2）",
       "field": "assets.images / assets.video",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "支持最多 4 张图片或 1 个视频"
+      "verified_round": "Wave 8A",
+      "notes": "支持最多 4 张图片或 1 个视频；浏览器通道严格限定 [role=dialog] input[data-testid=fileInput] 避开页面孪生节点"
     },
     {
       "id": "alt_texts",
       "label": "Media Alt Texts",
-      "type": "API media metadata",
-      "location": "X API v2",
+      "type": "altTextWrapper (browser) / API media metadata",
+      "location": "x.com/compose/post（可选 X API v2）",
       "field": "fields.alt_texts",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "按索引绑定媒体无障碍描述"
+      "verified_round": "Wave 8A",
+      "notes": "浏览器通道经 a[data-testid=altTextWrapper] 补填描述（app-bar-close 安全关闭）"
     },
     {
       "id": "thread",
       "label": "Chained Thread Replies",
       "type": "API POST /2/tweets (in_reply_to_tweet_id)",
-      "location": "X API v2",
+      "location": "X API v2（可选付费）",
       "field": "fields.thread",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
       "verified_round": "Wave 6A",
-      "notes": "逐条串联回复构建 thread"
+      "notes": "可选 X API v2 逐条串联回复构建 thread"
     },
     {
       "id": "reply_settings",
       "label": "Reply Settings (4 enums)",
-      "type": "API reply_settings",
-      "location": "X API v2",
+      "type": "radiogroup portal (browser) / API reply_settings",
+      "location": "x.com/compose/post（可选 X API v2）",
       "field": "fields.reply_settings",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "everyone / following / mentionedUsers / subscribers"
+      "verified_round": "Wave 8A",
+      "notes": "浏览器通道按 r-b88u0q 加粗 + 尾部勾标 SVG 核验，外点关闭（禁 Escape）"
     },
     {
       "id": "poll",
       "label": "Poll (2..4 options, 5..10080m)",
-      "type": "API poll",
-      "location": "X API v2",
+      "type": "createPollButton (browser) / API poll",
+      "location": "x.com/compose/post（可选 X API v2）",
       "field": "fields.poll",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 6A",
-      "notes": "校验选项数与分钟范围"
+      "verified_round": "Wave 8A",
+      "notes": "校验选项数与分钟范围；异常/取消经 removePollButton 清理"
     },
     {
       "id": "quote_and_reply",
       "label": "Quote / Reply / Community / Subscribers",
       "type": "API quote_tweet_id / reply / community_id / for_super_followers_only",
-      "location": "X API v2",
+      "location": "X API v2（可选付费）",
       "field": "fields.quote_tweet_id / fields.in_reply_to_tweet_id / fields.community_id / fields.for_super_followers_only",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
       "verified_round": "Wave 6A",
-      "notes": "官方 v2 全量字段透传"
+      "notes": "可选官方 API v2 全量字段透传"
     },
     {
       "id": "native_draft_and_schedule",
       "label": "Native Draft Box & Scheduled Tweets",
-      "type": "Not available in X API v2",
-      "location": "X API v2",
+      "type": "Schedule cancel-only (browser) / Not available in X API v2",
+      "location": "x.com/compose/post/schedule（可选 X API v2）",
       "field": "",
       "status": "forbidden_write",
-      "skip_unset": "—（API 无草稿箱端点）",
-      "verified_round": "Wave 6A",
-      "notes": "X API v2 无原生草稿箱与定时端点；POST /2/tweets 会直接公开发帖，因此 review 模式硬拦并输出 API_DRY_RUN_READY 计划"
+      "skip_unset": "—（绝不自动点确认发帖/排期）",
+      "verified_round": "Wave 8A",
+      "notes": "浏览器默认仅校验安排表并以 app-bar-close 安全关闭（绝不点 scheduledConfirmationPrimaryAction / tweetButton）；X API v2 无原生草稿箱与定时端点，review 硬拦并输出 API_DRY_RUN_READY 计划"
     }
   ]
 }

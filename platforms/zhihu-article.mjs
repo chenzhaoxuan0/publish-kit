@@ -131,6 +131,27 @@ export async function findCoverEntry(page) {
 }
 
 /** 封面：走「发布设置 → 添加文章封面」的 file input */
+/**
+ * Wait for Zhihu article cover thumbnail or 「更换」 button after file submission.
+ * Exits immediately on first match (0ms overhead on fast uploads); allows up to 20s
+ * after heavy inline GIF/image bursts so slow CDN renders do not false-timeout.
+ */
+export async function waitForZhihuCoverReady(
+  checkFn,
+  {
+    timeoutMs = 20000,
+    now = () => Date.now(),
+    delayFn = () => humanDelay(700, 1000, 'cover'),
+  } = {}
+) {
+  const deadline = now() + timeoutMs;
+  while (now() < deadline) {
+    await delayFn();
+    if (await checkFn()) return true;
+  }
+  return false;
+}
+
 export async function uploadCoverViaPanel(page, file, o = {}) {
   const STEP = o.step || 'cover';
   const locate = async () => {
@@ -167,25 +188,24 @@ export async function uploadCoverViaPanel(page, file, o = {}) {
     return { ok: false, why: '唤不起文件选择器：' + (e && e.message ? e.message : e) };
   }
   await chooser.setFiles([slash(file)]);
-  // 等待封面缩略图真实落地（「更换」按钮或封面区 img 出现，最多 10s）
-  let verified = false;
-  const deadline = Date.now() + 10000;
-  while (Date.now() < deadline && !verified) {
-    await humanDelay(700, 1000, STEP);
-    verified = await page
-      .evaluate(() => {
-        const hasReplace = [...document.querySelectorAll('div, span, button')].some(
-          (el) => (el.textContent || '').trim() === '更换' && el.getBoundingClientRect().width > 10
-        );
-        const hasCoverImg = [...document.querySelectorAll('[class*="UploadPicture"] img, [class*="WriteCover"] img')].some(
-          (img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width > 40
-        );
-        return hasReplace || hasCoverImg;
-      })
-      .catch(() => false);
-  }
+  // 等待封面缩略图真实落地（「更换」按钮或封面区 img 出现，最多 20s，命中即退）
+  const verified = await waitForZhihuCoverReady(
+    () =>
+      page
+        .evaluate(() => {
+          const hasReplace = [...document.querySelectorAll('div, span, button')].some(
+            (el) => (el.textContent || '').trim() === '更换' && el.getBoundingClientRect().width > 10
+          );
+          const hasCoverImg = [
+            ...document.querySelectorAll('[class*="UploadPicture"] img, [class*="WriteCover"] img, [class*="Cover"] img'),
+          ].some((img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width > 40);
+          return hasReplace || hasCoverImg;
+        })
+        .catch(() => false),
+    { timeoutMs: 20000, delayFn: () => humanDelay(700, 1000, STEP) }
+  );
   if (!verified) {
-    return { ok: false, why: '封面提交后 10s 未见到封面缩略图或「更换」按钮（请人工核对）' };
+    return { ok: false, why: '封面提交后 20s 未见到封面缩略图或「更换」按钮（请人工核对）' };
   }
   return { ok: true, via: '发布设置 → 添加文章封面（缩略图回读 ✓）' };
 }

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-26
+
+### Added
+- **`x.post` 零 API 成本浏览器默认通道 (`platforms/x-post-browser.mjs`) + 混合路由**：基于 live DOM 探针实测选择器实现 EgoLite 填单（CJK×2 加权 280 字校验、dialog 域唯一 `fileInput` 媒体上传与 `altTextWrapper`、回复限制 `radiogroup` 门户加粗与勾标核验且禁 `Escape`、投票控件及异常清理、仅校验可取消的定时面板）；结构上零 `tweetButton` / `tweetButtonInline` / 确认按钮点击路径，统一停在发帖前返回 `HANDOFF_READY`。无 X API 凭据时默认走浏览器（$0 API 成本；访问 `x.com` 需用户自备代理）；配置凭据或设 `X_TRANSPORT=api` / `fields.transport: "api"` 时自动切换至可选官方 X API v2（`--mode review` 仍硬拦仅输出 `API_DRY_RUN_READY`）。
+- **仓外 `PUBLISH_KIT_HOME/.env` 自动加载器**：`lib/config.mjs` 自动读取仓外 `<PUBLISH_KIT_HOME>/.env`（支持 `#` 注释、`export ` 前缀、单双引号；环境变量优先不覆盖），严格拒绝加载任何当前仓库 cwd 或含 `.git` 目录下的 `.env`。
+- **`publish-kit doctor --json` 暴露 `envFilePath` 与 `envFilePresent`**：明确提示用户将 API 凭据放在仓外哪个 `.env` 文件。
+- **Google OAuth `client_secret` 粘贴污染前置拦截**：`platforms/youtube-video.mjs` 在发网前拒绝含空白符或 `Authorization code=` 的异常值，返回 `invalid_client_secret_format`（零网络请求、不回显原始值）。
+
+### Fixed
+- **Bilibili `r12-01b` 32–33s 上传前空等与标签等待提速**：`platforms/bilibili.mjs` 新增 `waitForBiliUploadReady`（改用 `textContent` 免 reflow、即时识别登录跳转、15s 单次重载自愈替代 32–33s 被动空等）与 `waitForBiliTagCreated`（芯片出现即退出，替代每标签无条件 2.2–3.0s + 2.5–3.5s 盲等）。
+- **公众号贴图 `wechat.newspic` 草稿副作用口径**：草稿入箱后 `sideEffect` 由 `material` 准确升格为 `draft`（与 `wechat-article.mjs` 对齐）。
+
 ## [2.2.3] - 2026-12-26
 
 ### Added

@@ -517,6 +517,8 @@ async function main() {
     }
     fail(`推草稿失败：${JSON.stringify(draft)}`);
   }
+  // 草稿已入草稿箱（与 wechat-article.mjs 一致：从 material 升格为 draft，满足 ready/draft 契约）
+  slotState.sideEffect = 'draft';
   ok(`贴图草稿已入草稿箱（newspic，${mediaIds.length} 图），media_id 尾号 …${draft.media_id.slice(-6)}`);
   // 机器可读：完整草稿 media_id（流水线据此核验「草稿到底存不存在」）
   console.log(`DRAFT_MEDIA_ID: ${draft.media_id}`);

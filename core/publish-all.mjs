@@ -42,6 +42,7 @@ import {
 } from './lib/ledger-core.mjs';
 import { runPreflight } from './lib/preflight-engine.mjs';
 import { runEgoScript } from './lib/ego-direct.mjs';
+import { resolveXTransport } from '../platforms/x-post.mjs';
 import { verifyReceipt } from '../lib/driver-contract.mjs';
 import {
   SIDE_EFFECTS,
@@ -630,6 +631,15 @@ export async function publishAll(opts = {}) {
         continue;
       }
       log(`  ↪ ${slot}：${channelNote}`);
+    } else if (key === 'x-post') {
+      const xMode = resolveXTransport({ fields: p, env: process.env });
+      if (xMode === 'api') {
+        isApi = true;
+        script = regSpec?.fallbackScript || 'platforms/x-post.mjs';
+      } else {
+        isApi = false;
+        script = regSpec?.script || 'platforms/x-post-browser.mjs';
+      }
     } else if (isApiTransport(key, line, bodyLen)) {
       isApi = true;
       script = regSpec?.script || '';

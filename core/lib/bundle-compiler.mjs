@@ -10,6 +10,7 @@ import { isRetired } from '../../lib/platforms.mjs';
 import { matchCatalogOption } from './catalog.mjs';
 import { readAllActiveLedgers } from './ledger-core.mjs';
 import { convertLongformMarkdownBody } from './materialize.mjs';
+import { resolveXTransport } from '../../platforms/x-post.mjs';
 
 const VALID_MODES = new Set(['review', 'draft', 'auto']);
 
@@ -219,10 +220,31 @@ export function compileExecutionPlan({
       }
     }
 
-    // Select transport once (wechat.article API vs browser fallback check)
+    // Select transport once (wechat.article API vs browser fallback; x.post browser default / optional API v2)
     let transport = spec.default_transport || 'ego-lite';
     let script = spec.script || '';
-    if (targetId === 'wechat.article') {
+    let sideEffectNote = '';
+    if (targetId === 'x.post') {
+      const xMode = resolveXTransport({ fields: tVal.merged_fields, env: process.env });
+      if (xMode === 'api') {
+        transport = 'api';
+        script = spec.fallback_script || 'platforms/x-post.mjs';
+        endpoint = mode === 'auto' && sourceAllowsAuto && canAutoPublish ? 'auto_publish' : 'draft';
+        sideEffectNote =
+          endpoint === 'auto_publish'
+            ? '允许自动提交发布'
+            : 'API 仅生成请求预览（dry-run，不发帖、零副作用）';
+      } else {
+        transport = 'ego-lite';
+        script = spec.script || 'platforms/x-post-browser.mjs';
+        endpoint = 'handoff';
+        downgradeReason =
+          mode === 'auto'
+            ? 'x.post default browser transport stops before Post (zero API cost)'
+            : downgradeReason;
+        sideEffectNote = '浏览器填单并停在发帖前交人（零 API 成本，绝不自动点击发帖）';
+      }
+    } else if (targetId === 'wechat.article') {
       const bodyRel = String(tVal.merged_fields?.body_file || '');
       const inlineBody = typeof tVal.merged_fields?.body === 'string' ? tVal.merged_fields.body : '';
       const bodyAbs = bodyRel ? path.join(validation.bundle_root, bodyRel) : '';
@@ -303,15 +325,16 @@ export function compileExecutionPlan({
       auto_publish: endpoint === 'auto_publish',
       downgrade_reason: downgradeReason,
       side_effect_note:
-        endpoint === 'auto_publish'
+        sideEffectNote ||
+        (endpoint === 'auto_publish'
           ? '允许自动提交发布'
           : targetId === 'x.post'
-            ? 'API 仅生成请求预览（dry-run，不发帖、零副作用）'
+            ? '浏览器填单并停在发帖前交人（零 API 成本，绝不自动点击发帖）'
             : targetId === 'youtube.video'
               ? 'API 上传视频至 YouTube 私密态（YouTube Data API v3，强制 privacyStatus=private，不公开）'
               : endpoint === 'draft'
                 ? 'API 真实草稿写入（公众号草稿箱，不群发）'
-                : '浏览器填单并交人（不点发布）',
+                : '浏览器填单并交人（不点发布）'),
       measured: spec.measured ?? regSpec?.measured ?? 60,
       exclusive: Boolean(regSpec?.exclusive),
       assets: tVal.assets,

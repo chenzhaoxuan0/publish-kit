@@ -126,6 +126,30 @@ export function resolveXCredentials({ env = process.env } = {}) {
   return { mode: 'missing' };
 }
 
+/**
+ * Return true when any usable X User Context API credential is configured
+ * (OAuth 2.0 access token, OAuth 2.0 refresh token, or OAuth 1.0a 4-key).
+ * App-only X_BEARER_TOKEN is intentionally ignored.
+ */
+export function hasXApiCredentials({ env = process.env } = {}) {
+  return resolveXCredentials({ env }).mode !== 'missing';
+}
+
+/**
+ * Hybrid transport router for x.post (Owner directive 2026-12-26):
+ *   - Default (zero API cost): EgoLite browser ('browser') when no X API creds and no explicit API opt-in.
+ *   - Optional paid API v2 ('api'): when X API creds are configured OR X_TRANSPORT=api / fields.transport==='api'.
+ *   - Explicit 'browser' (fields.transport==='browser' or X_TRANSPORT=browser) overrides creds.
+ */
+export function resolveXTransport({ fields = {}, env = process.env } = {}) {
+  const fieldChoice = String(fields?.transport || '').trim().toLowerCase();
+  const envChoice = String(env?.X_TRANSPORT || '').trim().toLowerCase();
+  if (fieldChoice === 'browser' || (!fieldChoice && envChoice === 'browser')) return 'browser';
+  if (fieldChoice === 'api' || envChoice === 'api') return 'api';
+  if (hasXApiCredentials({ env })) return 'api';
+  return 'browser';
+}
+
 async function exchangeXRefreshToken(creds, fetchImpl) {
   const form = new URLSearchParams({
     grant_type: 'refresh_token',

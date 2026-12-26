@@ -100,6 +100,69 @@ import { clickVerified } from '../lib/click.mjs';
 const STEP = 'bilibili';
 
 /**
+ * Wait for Bilibili upload entry (file input or upload button) with single reload recovery.
+ * Avoids passively stalling 32-33s on a blank/hung SPA render (w7l3 r12-01b root cause)
+ * while preserving the full 60s budget for slow-but-working page loads.
+ */
+export async function waitForBiliUploadReady(
+  probeFn,
+  reloadFn = null,
+  {
+    timeoutMs = 60000,
+    reloadAfterMs = 15000,
+    intervalMs = 500,
+    now = () => Date.now(),
+    sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)),
+    onReload = () => {},
+  } = {}
+) {
+  const t0 = now();
+  let reloaded = false;
+  let last = null;
+  while (true) {
+    try {
+      last = await probeFn();
+    } catch (e) {
+      last = { ready: false, error: String(e?.message || e) };
+    }
+    if (last === true || last?.ready || last?.loginRequired) return last;
+    const elapsed = now() - t0;
+    if (!reloaded && typeof reloadFn === 'function' && elapsed >= reloadAfterMs) {
+      reloaded = true;
+      onReload(elapsed);
+      await reloadFn();
+      continue;
+    }
+    if (elapsed >= timeoutMs) {
+      throw new Error(`B站投稿页上传入口等待超时（${timeoutMs}ms）。最后状态：${JSON.stringify(last)}`);
+    }
+    await sleepFn(Math.min(intervalMs, Math.max(50, timeoutMs - elapsed)));
+  }
+}
+
+/**
+ * Poll until a newly entered Bilibili tag chip appears in DOM, exiting immediately on match
+ * instead of sleeping an unconditional 2.5-3.5s per tag.
+ */
+export async function waitForBiliTagCreated(
+  checkFn,
+  {
+    timeoutMs = 3500,
+    intervalMs = 250,
+    now = () => Date.now(),
+    sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)),
+  } = {}
+) {
+  const t0 = now();
+  while (true) {
+    if (await checkFn()) return true;
+    const elapsed = now() - t0;
+    if (elapsed >= timeoutMs) return false;
+    await sleepFn(Math.min(intervalMs, Math.max(50, timeoutMs - elapsed)));
+  }
+}
+
+/**
  * Wait for Bilibili video upload form expansion with idle fast-fail.
  * Keeps full 300s timeout once upload/transcode activity appears, but fails fast
  * (~20s) on a silent upload drop (no titleInput and no 上传中/转码中/剩余) so the
@@ -408,23 +471,29 @@ const coverDialogOpen = (page) =>
     );
   }
 
-  // 等上传入口出现（条件等待，不是固定 sleep）
-  await waitFor(
-    async () => {
-      const ok = await page.evaluate(
-        () =>
-          !!document.querySelector('input[type=file][accept*="mp4"]') ||
-          /点击上传|上传视频|选择视频/.test(document.body.innerText || '')
-      );
-      return ok ? true : null;
-    },
-    // ⚠️ 2026-11-01 实测：25s 太紧 —— B站投稿页重，入口渲染常超过 25s
-    //    （同一天同一台机器：上一轮 22s 刚好过，这一轮直接超时）。放宽到 60s。
-    { timeout: 60000, interval: 600, step: STEP }
+  // 等上传入口出现（条件等待 + textContent 免 reflow + 15s 单次 reload 自愈，避免 w7l3 r12-01b 32-33s 空等）
+  const readyRes = await waitForBiliUploadReady(
+    () =>
+      page.evaluate(() => {
+        if (/passport\.bilibili\.com/i.test(location.href || '')) {
+          return { ready: false, loginRequired: true, url: location.href };
+        }
+        const hasInput = !!document.querySelector('input[type=file][accept*="mp4"]');
+        if (hasInput) return { ready: true, url: location.href };
+        const txt = document.body?.textContent || '';
+        return { ready: /点击上传|上传视频|选择视频/.test(txt), url: location.href };
+      }),
+    () => page.goto(UPLOAD_URL, { timeout: 30000, waitUntil: 'domcontentloaded' }),
+    {
+      timeoutMs: 60000,
+      reloadAfterMs: 15000,
+      intervalMs: 500,
+      onReload: (elapsed) => warn(STEP, `B站投稿页 ${Math.round(elapsed / 1000)}s 未渲染上传入口 → 单次重载恢复`),
+    }
   );
 
-  const url = await page.url();
-  if (/passport\.bilibili\.com/i.test(url)) {
+  const url = readyRes?.url || (await page.url());
+  if (readyRes?.loginRequired || /passport\.bilibili\.com/i.test(url)) {
     throw new Error(
       `B站未登录：${url}\n请在 ego lite 窗口里手动登录（扫码）后重跑。本脚本**不会**替你登录或过验证码。`
     );
@@ -952,30 +1021,38 @@ async function fillTags(page, tags) {
         continue;
       }
       // 重试时多等一会：输入框组件可能被平台重绘过，要等它稳定下来再打字
-      await humanDelay(i === 0 ? 600 : 1200, i === 0 ? 1100 : 2000, STEP);
+      await humanDelay(i === 0 ? 250 : 700, i === 0 ? 450 : 1200, STEP);
       await page.keyboard.press('Control+A');
       await page.keyboard.press('Delete');
-      await humanDelay(400, 800, STEP);
+      await humanDelay(180, 320, STEP);
       // 逐字 type（publish-kit 同款：type 后必须回读输入值）
       for (const c of t.match(/[\s\S]{1,20}/g) || [t]) {
         await page.keyboard.type(c);
-        await humanDelay(60, 180, STEP);
+        await humanDelay(40, 100, STEP);
       }
-      await humanDelay(2200, 3000, STEP);
-      const val = await page.evaluate(() => {
-        const i2 = [...document.querySelectorAll('input')].find((x) =>
-          /标签/.test(x.placeholder || '')
-        );
-        return i2 ? i2.value : null;
-      });
+      // 条件等待输入值稳定（替代固定 2.2-3.0s 盲等）
+      let val = null;
+      await waitForBiliTagCreated(
+        async () => {
+          val = await page.evaluate(() => {
+            const i2 = [...document.querySelectorAll('input')].find((x) =>
+              /标签/.test(x.placeholder || '')
+            );
+            return i2 ? i2.value : null;
+          });
+          return val === t;
+        },
+        { timeoutMs: 1800, intervalMs: 200 }
+      );
       if (val !== t) {
         warn(STEP, `标签「${t}」输入值异常（读到 ${JSON.stringify(val)}），重试`);
         continue;
       }
       // 回车创建（权威口径 = 平台自己的「还可以添加 N 个标签」，不是 DOM 回读数）
       await page.keyboard.press('Enter');
-      await humanDelay(2500, 3500, STEP);
-      if ((await readChips(page)).includes(t)) return true;
+      if (await waitForBiliTagCreated(async () => (await readChips(page)).includes(t), { timeoutMs: 3200, intervalMs: 250 })) {
+        return true;
+      }
       // 兜底：点平台的「推荐标签」项（.hot-tag-item）
       const cand = await page.evaluate((tag) => {
         const el = [...document.querySelectorAll('.hot-tag-item')].find(
@@ -987,8 +1064,9 @@ async function fillTags(page, tags) {
       }, t);
       if (cand) {
         await page.mouse.click(cand.x, cand.y, { label: '选择标签候选' });
-        await humanDelay(2500, 3500, STEP);
-        if ((await readChips(page)).includes(t)) return true;
+        if (await waitForBiliTagCreated(async () => (await readChips(page)).includes(t), { timeoutMs: 3200, intervalMs: 250 })) {
+          return true;
+        }
       }
     }
     return false;

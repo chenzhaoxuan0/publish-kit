@@ -34,7 +34,7 @@
 | `weibo.article`（微博长文） | EgoLite 浏览器 | 11 | 8 | 2 | 0 | 1 | 0 | **80.0%** (8/10)｜8/11 |
 | `weibo.post`（微博） | EgoLite 浏览器 | 9 | 7 | 1 | 0 | 1 | 0 | **87.5%** (7/8)｜7/9 |
 | `weibo.video`（微博） | EgoLite 浏览器 | 15 | 12 | 1 | 1 | 1 | 0 | **85.7%** (12/14)｜12/15 |
-| `x.post`（X） | 官方 API + 网页补项 | 8 | 7 | 0 | 0 | 1 | 0 | **100.0%** (7/7)｜7/8 |
+| `x.post`（X） | EgoLite 浏览器 | 8 | 7 | 0 | 0 | 1 | 0 | **100.0%** (7/7)｜7/8 |
 | `youtube.video`（YouTube） | 官方 API + 网页补项 | 14 | 14 | 0 | 0 | 0 | 0 | **100.0%** (14/14)｜14/14 |
 | `zhihu.article`（知乎专栏文章） | EgoLite 浏览器 | 17 | 9 | 5 | 2 | 1 | 0 | **56.3%** (9/16)｜9/17 |
 | `zhihu.pin`（知乎） | EgoLite 浏览器 | 11 | 6 | 4 | 0 | 1 | 0 | **60.0%** (6/10)｜6/11 |
@@ -358,18 +358,18 @@
 
 ### 2.15 `x.post`（X）
 
-> 驱动：`platforms/x-post.mjs`｜入口：`https://x.com/compose/post`｜统计：总 8｜✅ 7｜❌ 0｜⚠️ 0｜🚫 1｜❓ 0
+> 驱动：`platforms/x-post-browser.mjs`｜入口：`https://x.com/compose/post`｜统计：总 8｜✅ 7｜❌ 0｜⚠️ 0｜🚫 1｜❓ 0
 
 | ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
 |---|---|---|---|---|---|---|---|---|
-| `body` | Post Text (<=280 weighted chars) | API POST /2/tweets (text) | X API v2 | `fields.body_file / fields.body` | ✅ | —（必填） | Wave 6A | review 默认只生成 dry-run 请求计划，绝不发 live POST /2/tweets |
-| `media_upload` | Images (<=4) / Video (<=1) | API media upload | X API v2 | `assets.images / assets.video` | ✅ | ✅ 严格 skip-unset | Wave 6A | 支持最多 4 张图片或 1 个视频 |
-| `alt_texts` | Media Alt Texts | API media metadata | X API v2 | `fields.alt_texts` | ✅ | ✅ 严格 skip-unset | Wave 6A | 按索引绑定媒体无障碍描述 |
-| `thread` | Chained Thread Replies | API POST /2/tweets (in_reply_to_tweet_id) | X API v2 | `fields.thread` | ✅ | ✅ 严格 skip-unset | Wave 6A | 逐条串联回复构建 thread |
-| `reply_settings` | Reply Settings (4 enums) | API reply_settings | X API v2 | `fields.reply_settings` | ✅ | ✅ 严格 skip-unset | Wave 6A | everyone / following / mentionedUsers / subscribers |
-| `poll` | Poll (2..4 options, 5..10080m) | API poll | X API v2 | `fields.poll` | ✅ | ✅ 严格 skip-unset | Wave 6A | 校验选项数与分钟范围 |
-| `quote_and_reply` | Quote / Reply / Community / Subscribers | API quote_tweet_id / reply / community_id / for_super_followers_only | X API v2 | `fields.quote_tweet_id / fields.in_reply_to_tweet_id / fields.community_id / fields.for_super_followers_only` | ✅ | ✅ 严格 skip-unset | Wave 6A | 官方 v2 全量字段透传 |
-| `native_draft_and_schedule` | Native Draft Box & Scheduled Tweets | Not available in X API v2 | X API v2 | — | 🚫 | —（API 无草稿箱端点） | Wave 6A | X API v2 无原生草稿箱与定时端点；POST /2/tweets 会直接公开发帖，因此 review 模式硬拦并输出 API_DRY_RUN_READY 计划 |
+| `body` | Post Text (<=280 weighted chars) | Draft.js composer (browser default) / API POST /2/tweets | x.com/compose/post（可选 X API v2） | `fields.body_file / fields.body` | ✅ | —（必填） | Wave 8A | 浏览器默认零 API 成本填单（CJK×2 加权 280 校验），停在 tweetButton 前交人点；可选 API v2 在 review 默认仅输出 dry-run 请求计划 |
+| `media_upload` | Images (<=4) / Video (<=1) | dialog-scoped fileInput (browser) / API media upload | x.com/compose/post（可选 X API v2） | `assets.images / assets.video` | ✅ | ✅ 严格 skip-unset | Wave 8A | 支持最多 4 张图片或 1 个视频；浏览器通道严格限定 [role=dialog] input[data-testid=fileInput] 避开页面孪生节点 |
+| `alt_texts` | Media Alt Texts | altTextWrapper (browser) / API media metadata | x.com/compose/post（可选 X API v2） | `fields.alt_texts` | ✅ | ✅ 严格 skip-unset | Wave 8A | 浏览器通道经 a[data-testid=altTextWrapper] 补填描述（app-bar-close 安全关闭） |
+| `thread` | Chained Thread Replies | API POST /2/tweets (in_reply_to_tweet_id) | X API v2（可选付费） | `fields.thread` | ✅ | ✅ 严格 skip-unset | Wave 6A | 可选 X API v2 逐条串联回复构建 thread |
+| `reply_settings` | Reply Settings (4 enums) | radiogroup portal (browser) / API reply_settings | x.com/compose/post（可选 X API v2） | `fields.reply_settings` | ✅ | ✅ 严格 skip-unset | Wave 8A | 浏览器通道按 r-b88u0q 加粗 + 尾部勾标 SVG 核验，外点关闭（禁 Escape） |
+| `poll` | Poll (2..4 options, 5..10080m) | createPollButton (browser) / API poll | x.com/compose/post（可选 X API v2） | `fields.poll` | ✅ | ✅ 严格 skip-unset | Wave 8A | 校验选项数与分钟范围；异常/取消经 removePollButton 清理 |
+| `quote_and_reply` | Quote / Reply / Community / Subscribers | API quote_tweet_id / reply / community_id / for_super_followers_only | X API v2（可选付费） | `fields.quote_tweet_id / fields.in_reply_to_tweet_id / fields.community_id / fields.for_super_followers_only` | ✅ | ✅ 严格 skip-unset | Wave 6A | 可选官方 API v2 全量字段透传 |
+| `native_draft_and_schedule` | Native Draft Box & Scheduled Tweets | Schedule cancel-only (browser) / Not available in X API v2 | x.com/compose/post/schedule（可选 X API v2） | — | 🚫 | —（绝不自动点确认发帖/排期） | Wave 8A | 浏览器默认仅校验安排表并以 app-bar-close 安全关闭（绝不点 scheduledConfirmationPrimaryAction / tweetButton）；X API v2 无原生草稿箱与定时端点，review 硬拦并输出 API_DRY_RUN_READY 计划 |
 
 ### 2.16 `youtube.video`（YouTube）
 

@@ -26,7 +26,7 @@ import { validateBundle } from '../core/lib/bundle-validator.mjs';
 import { submitBundle } from '../core/lib/publish-engine.mjs';
 import { listTargets, getTargetSpec } from '../core/lib/schema-loader.mjs';
 import { writeMinimalV2PublishJson } from '../core/lib/init-publish.mjs';
-import { defaultUserDataDir, paths as cfgPaths } from '../lib/config.mjs';
+import { defaultUserDataDir, envFilePath as cfgEnvFilePath, loadOutOfRepoEnvFile, paths as cfgPaths } from '../lib/config.mjs';
 import { probeYoutubeCredentials } from '../platforms/youtube-video.mjs';
 import { probeXCredentials } from '../platforms/x-post.mjs';
 import { runInstallSkill } from './install-skill.mjs';
@@ -185,6 +185,8 @@ async function main() {
     const targets = listTargets();
     const userDir = defaultUserDataDir();
     const cfgPath = cfgPaths.CONFIG_PATH;
+    const envPath = cfgEnvFilePath();
+    loadOutOfRepoEnvFile({ envDir: userDir });
     const report = {
       ok: true,
       name: PKG.name,
@@ -197,6 +199,8 @@ async function main() {
       userDataDir: userDir,
       configPath: cfgPath,
       configPresent: fs.existsSync(cfgPath),
+      envFilePath: envPath,
+      envFilePresent: fs.existsSync(envPath),
       statelessReady: true,
     };
     const probeSpec = flags['probe-api'];
@@ -234,7 +238,8 @@ async function main() {
       `  Node: ${report.node} (${report.platform})\n` +
       `  Targets: ${report.targetCount} (${report.autoTargetCount} auto, ${report.manualTargetCount} manual)\n` +
       `  UserDataDir: ${report.userDataDir}\n` +
-      `  Config: ${report.configPresent ? 'present' : 'absent (OK in --stateless default)'}` +
+      `  Config: ${report.configPath} (${report.configPresent ? 'present' : 'absent; OK in --stateless default'})\n` +
+      `  EnvFile: ${report.envFilePath} (${report.envFilePresent ? 'present' : 'absent'})` +
       probeLines;
     out(Boolean(flags.json), { ...report, exitCode }, text);
     process.exit(exitCode);

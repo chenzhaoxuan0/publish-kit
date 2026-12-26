@@ -53,6 +53,25 @@ export function buildMultipartRelatedBody({
   };
 }
 
+export const INVALID_CLIENT_SECRET_CODE = 'invalid_client_secret_format';
+export const INVALID_CLIENT_SECRET_MSG =
+  'invalid_client_secret_format: expected clean Google OAuth client secret (GOCSPX-...) without whitespace or Authorization code';
+
+/**
+ * Validate Google OAuth client_secret pre-network to catch copy/paste pollution
+ * (leading/trailing/inner whitespace, "Authorization code=", etc.) without leaking raw values.
+ */
+export function validateGoogleClientSecret(secret) {
+  const raw = String(secret ?? '');
+  if (!raw.trim()) {
+    return { ok: false, code: INVALID_CLIENT_SECRET_CODE, error: INVALID_CLIENT_SECRET_MSG };
+  }
+  if (/\s/.test(raw) || /authorization\s*code\s*=/i.test(raw)) {
+    return { ok: false, code: INVALID_CLIENT_SECRET_CODE, error: INVALID_CLIENT_SECRET_MSG };
+  }
+  return { ok: true };
+}
+
 /**
  * Read-only YouTube credential probe: calls channels.list(mine=true) (1 quota unit vs 1,600 upload).
  */
@@ -60,6 +79,12 @@ export async function probeYoutubeCredentials({ fetchImpl = globalThis.fetch, en
   const creds = resolveYoutubeCredentials({ env });
   if (creds.mode === 'missing') {
     return { ok: false, code: 'CREDENTIALS_REQUIRED', status: 0, error: MISSING_YT_CREDS_MSG };
+  }
+  if (creds.mode === 'refresh_token') {
+    const chk = validateGoogleClientSecret(creds.rawClientSecret ?? creds.clientSecret);
+    if (!chk.ok) {
+      return { ok: false, code: chk.code, authMode: creds.mode, status: 0, error: chk.error };
+    }
   }
   try {
     const token = await getAccessToken(creds, fetchImpl);
@@ -108,10 +133,11 @@ export function resolveYoutubeCredentials({ env = process.env } = {}) {
   const accessToken = String(env.YOUTUBE_ACCESS_TOKEN || safeCfgHint('youtube', 'access_token') || '').trim();
   if (accessToken) return { mode: 'access_token', accessToken };
   const clientId = String(env.YOUTUBE_CLIENT_ID || safeCfgHint('youtube', 'client_id') || '').trim();
-  const clientSecret = String(env.YOUTUBE_CLIENT_SECRET || safeCfgHint('youtube', 'client_secret') || '').trim();
+  const rawClientSecret = String(env.YOUTUBE_CLIENT_SECRET || safeCfgHint('youtube', 'client_secret') || '');
+  const clientSecret = rawClientSecret.trim();
   const refreshToken = String(env.YOUTUBE_REFRESH_TOKEN || safeCfgHint('youtube', 'refresh_token') || '').trim();
   if (clientId && clientSecret && refreshToken) {
-    return { mode: 'refresh_token', clientId, clientSecret, refreshToken };
+    return { mode: 'refresh_token', clientId, clientSecret, rawClientSecret, refreshToken };
   }
   return { mode: 'missing' };
 }
@@ -181,6 +207,8 @@ export function buildYoutubeVideoRequest({
 
 async function getAccessToken(creds, fetchImpl) {
   if (creds.mode === 'access_token') return creds.accessToken;
+  const chk = validateGoogleClientSecret(creds.rawClientSecret ?? creds.clientSecret);
+  if (!chk.ok) throw new Error(chk.error);
   const body = new URLSearchParams({
     client_id: creds.clientId,
     client_secret: creds.clientSecret,
@@ -275,6 +303,20 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
       requestedPrivacyStatus: req.requestedPrivacyStatus,
       plan,
     };
+  }
+  if (creds.mode === 'refresh_token') {
+    const chk = validateGoogleClientSecret(creds.rawClientSecret ?? creds.clientSecret);
+    if (!chk.ok) {
+      return {
+        ok: false,
+        code: chk.code,
+        error: chk.error,
+        forcedPrivate: req.forcedPrivate,
+        privacyOverridden: req.privacyOverridden,
+        requestedPrivacyStatus: req.requestedPrivacyStatus,
+        plan,
+      };
+    }
   }
 
   if (!videoPath || !fs.existsSync(videoPath)) {

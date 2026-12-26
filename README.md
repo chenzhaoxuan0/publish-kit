@@ -1,6 +1,6 @@
 # publish-kit
 
-[![Version](https://img.shields.io/badge/version-2.2.3-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
 [![Targets](https://img.shields.io/badge/targets-19%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
@@ -78,21 +78,21 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 <!-- BEGIN:CAPABILITY-OVERVIEW -->
 ## 能帮你做多少事（SSOT 自动生成）
 
-> **一键分发**：单份 `publish.json` 覆盖 **22 个活跃入口**（**19 自动** = 16 浏览器 + 3 官方 API；**3 人工备料**）。
+> **一键分发**：单份 `publish.json` 覆盖 **22 个活跃入口**（**19 自动** = 17 浏览器 + 2 官方 API；**3 人工备料**）。
 
 | 维度 | 数值 | 说明 |
 |---|---|---|
 | 整体可自动化覆盖率 | **190/236 (80.5%)** | `✅ / (总 - 🚫)`，`❓ = 0` |
-| 官方 API 通道覆盖率 | **28/31 (90.3%)** | YouTube Data API v3 / X API v2 / 微信公众号草稿箱（零浏览器） |
-| 浏览器填单通道覆盖率 | **162/205 (79.0%)** | EgoLite TaskSpace 并行填单，默认停在发布按钮前交人点 |
+| 官方 API 通道覆盖率 | **21/24 (87.5%)** | YouTube Data API v3（免费）/ 微信公众号草稿箱（`x.post` 另支持可选付费 X API v2） |
+| 浏览器填单通道覆盖率 | **169/212 (79.7%)** | EgoLite TaskSpace 并行填单（含零 API 成本 `x.post` 浏览器默认），默认停在发布按钮前交人点 |
 | 单次手工填单替代量 | **最多 19 平台/次** | 1 份 `publish.json` 并发执行 + 严格 skip-unset |
 
 ### 速度与成本压测基准
 
 - **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。
 - **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。
-- **实测中位耗时（秒）**：API 通道 **8–21s**（*有凭据真实上传耗时*；无凭据预检 / `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **26–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。
-- **纯文本与媒体可选说明**：`x.post` 支持纯文本推文（`assets.images` / `assets.video` 均为可选），`--mode review` 永不发线上 `POST /2/tweets`。
+- **实测中位耗时（秒）**：API 通道 **12–21s**（*有凭据真实上传耗时*；无凭据预检 / `X_TRANSPORT=api` `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **25–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。
+- **`x.post` 混合通道说明**：默认零 API 成本 **EgoLite 浏览器填单**（`x-post-browser.mjs`，支持纯文本与可选图/视频，绝不自动点击发帖；需用户自备访问 `x.com` 的代理）。可选官方 **X API v2**（需自备付费额度）：配置 X 凭据或设 `X_TRANSPORT=api` / `fields.transport: "api"` 时自动启用，`--mode review` 仍硬拦绝不发线上 `POST /2/tweets`。
 
 ### 全平台支持 / 不支持一览表
 
@@ -112,7 +112,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 | `weibo.article`（微博长文） | Browser | 90s | 8 | 2 | 0 | 1 | 8/10 (80.0%) |
 | `weibo.post`（微博） | Browser | 28s | 7 | 1 | 0 | 1 | 7/8 (87.5%) |
 | `weibo.video`（微博） | Browser | 82s | 12 | 1 | 1 | 1 | 12/14 (85.7%) |
-| `x.post`（X） | API | 8s | 7 | 0 | 0 | 1 | 7/7 (100.0%) |
+| `x.post`（X） | Browser | 25s | 7 | 0 | 0 | 1 | 7/7 (100.0%) |
 | `youtube.video`（YouTube） | API | 12s | 14 | 0 | 0 | 0 | 14/14 (100.0%) |
 | `zhihu.article`（知乎专栏文章） | Browser | 90s | 9 | 5 | 2 | 1 | 9/16 (56.3%) |
 | `zhihu.pin`（知乎） | Browser | 26s | 6 | 4 | 0 | 1 | 6/10 (60.0%) |
@@ -134,11 +134,11 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 以下 **3 个官方 API 通道**无需打开任何浏览器窗口，在 CI、服务器或无头终端均可直接调用：
 
-| Target | API | `--mode review` 安全语义 | 所需环境变量 / 配置键 |
+| Target | API / 通道 | `--mode review` 安全语义 | 所需环境变量 / 配置键 |
 |---|---|---|---|
 | `wechat.newspic` / `wechat.article` | 微信公众号草稿箱 API（≤20k 字） | 只写入草稿箱，绝不群发 | `WECHAT_APP_ID` / `WECHAT_APP_SECRET` |
-| `youtube.video` | YouTube Data API v3 (Resumable) | **强制 `privacyStatus: "private"`**（暂存审阅） | `YOUTUBE_ACCESS_TOKEN` 或 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` |
-| `x.post` | X API v2 + v1.1 Media | **硬拦 dry-run**：绝不发送线上 `POST /2/tweets`（仅 `--mode auto` 显式 opt-in） | ① `X_ACCESS_TOKEN` ② `X_CLIENT_ID`+`X_REFRESH_TOKEN`（可选 `X_CLIENT_SECRET`）③ OAuth 1.0a 四键 `X_API_KEY`/`X_API_SECRET`/`X_OAUTH_TOKEN`/`X_OAUTH_TOKEN_SECRET`（忽略 app-only `X_BEARER_TOKEN`） |
+| `youtube.video` | YouTube Data API v3 (Resumable，免费) | **强制 `privacyStatus: "private"`**（暂存审阅） | `YOUTUBE_ACCESS_TOKEN` 或 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` |
+| `x.post` | **浏览器默认（零 API 成本）** + 可选 X API v2（付费） | 浏览器停在发帖按钮前交人点（访问 `x.com` 需自备代理）；API 模式硬拦 dry-run 绝不发送线上 `POST /2/tweets` | 浏览器默认无需 API Key；如需 API v2：设 `X_TRANSPORT=api` 并配置 ① `X_ACCESS_TOKEN` ② `X_CLIENT_ID`+`X_REFRESH_TOKEN`（可选 `X_CLIENT_SECRET`）③ OAuth 1.0a 四键（忽略 app-only `X_BEARER_TOKEN`） |
 
 ```bash
 # Optional read-only live auth probe (zero tweet posted / 1 YouTube quota unit; plain `doctor` stays 100% offline)
@@ -149,17 +149,18 @@ node bin/publish-kit.mjs doctor --probe-api x --json
 
 **凭据外部隔离（永不入仓）**：
 
-- 推荐直接通过环境变量注入，或写入外部用户目录配置文件（`defaultUserDataDir()`）：
-  - Windows：`%LOCALAPPDATA%\publish-kit\config.yaml`
-  - POSIX：`$XDG_CONFIG_HOME/publish-kit/config.yaml` 或 `~/.config/publish-kit/config.yaml`
+- 推荐直接通过环境变量注入，或写入仓外用户目录的 **`.env`** / **`config.yaml`**（`defaultUserDataDir()`；**绝不**从仓库 cwd 读取 `.env`）：
+  - Windows：`%LOCALAPPDATA%\publish-kit\.env` 或 `%LOCALAPPDATA%\publish-kit\config.yaml`
+  - POSIX：`$XDG_CONFIG_HOME/publish-kit/.env`（或 `~/.config/publish-kit/.env`）
+- 可用 `node bin/publish-kit.mjs doctor --json` 查看本机精确的 `envFilePath` / `envFilePresent` 与 `configPath`；环境变量优先级高于 `.env` 文件。
 - 可通过 `PUBLISH_KIT_HOME` 覆写数据目录，或通过 `PUBLISH_KIT_CONFIG` 显式指定配置文件路径。
 - 复制 [`config.example.yaml`](config.example.yaml) 到上述外部路径按需填入，**切勿提交真实凭据**。
 - **凭据卫生提示**：在共享终端或 CI 测试无凭据预检前，请先清理环境变量（`unset X_* YOUTUBE_* WECHAT_*` / PowerShell `Remove-Item Env:X_*,Env:YOUTUBE_*,Env:WECHAT_*`）；即便设置了 `X_*`，`x.post --mode review` 仍硬拦绝不发线上 `POST /2/tweets`。
 
 ```bash
-# Zero-browser dry-run preview for YouTube & X
-node bin/publish-kit.mjs init --targets youtube.video,x.post --out api-demo.json
-node bin/publish-kit.mjs submit api-demo.json --mode review --dry-run --json
+# Zero-browser dry-run preview (explicit X_TRANSPORT=api for X API v2 preview; default X uses browser)
+X_TRANSPORT=api node bin/publish-kit.mjs init --targets youtube.video,x.post --out api-demo.json
+X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --mode review --dry-run --json
 ```
 
 ---
@@ -202,7 +203,7 @@ npm test                # 7 套跨平台离线测试（Node 18/20/22）
 - `bin/`：`publish-kit.mjs` CLI、`install-skill.mjs`、Windows PowerShell 辅助脚本
 - `core/` 与 `core/lib/`：编排、校验、编译、`init-publish.mjs`、`scaffold-target.mjs`、能力矩阵生成与脱敏扫描器
 - `lib/`：运行时底座、`config.mjs`、`click.mjs`、`form-controls.mjs`、`slot-report.mjs`、`wechat-api.mjs` 等
-- `platforms/`：20 个 ESM 平台驱动（含 `youtube-video.mjs`、`x-post.mjs`）
+- `platforms/`：21 个 ESM 平台驱动（含 `youtube-video.mjs`、`x-post-browser.mjs`、`x-post.mjs`）
 - `schemas/`：`publish.v1/v2.schema.json`、`assets.v1.schema.json`、`planned-targets.json` 与 22 份 `schemas/targets/*.json`
 - `docs/`：`capability-matrix.md`、`publish.example.json`
 - `skills/publish-kit/`：Flash-first 双语 Agent Skill 文档

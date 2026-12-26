@@ -172,6 +172,7 @@ function materializeCompiledDelivery({
         'subtitles_language', 'subtitles_name',
         'thread', 'alt_texts', 'reply_settings', 'poll',
         'quote_tweet_id', 'in_reply_to_tweet_id', 'community_id', 'for_super_followers_only',
+        'transport',
       ]) {
         if (fields[k] !== undefined) entry[k] = fields[k];
       }

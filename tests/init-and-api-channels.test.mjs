@@ -8,8 +8,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { validateBundle } from '../core/lib/bundle-validator.mjs';
-import { uploadYoutubeVideo, buildMultipartRelatedBody } from '../platforms/youtube-video.mjs';
+import { uploadYoutubeVideo, buildMultipartRelatedBody, validateGoogleClientSecret } from '../platforms/youtube-video.mjs';
 import { postToX, buildOAuth1Header, probeXCredentials, resolveXCredentials } from '../platforms/x-post.mjs';
+import { loadOutOfRepoEnvFile } from '../lib/config.mjs';
+
+globalThis.__OP_NO_AUTORUN = true;
+const { countXWeightedChars } = await import('../platforms/x-post-browser.mjs');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -133,7 +137,7 @@ function makeScrubbedEnv(pkHome) {
 test('v2.2.1 clean-env: text-only x.post submit --mode review exits 0 with API_DRY_RUN_READY, canonical receipt, clean dry-run', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-w6d-x-'));
   const pkHome = path.join(tmp, 'pk-home');
-  const env = makeScrubbedEnv(pkHome);
+  const env = { ...makeScrubbedEnv(pkHome), X_TRANSPORT: 'api' };
   const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
   try {
     const pubPath = path.join(tmp, 'publish.json');
@@ -308,4 +312,61 @@ test('v2.2.3: doctor --probe-api scrubbed, OAuth 1.0a HMAC-SHA1, X OAuth2 refres
   assert.equal(mp.contentType, 'multipart/related; boundary=b_test');
   assert.ok(mp.body.includes(Buffer.from('Content-Type: application/octet-stream')));
   assert.ok(mp.body.includes(Buffer.from('Hi')));
+});
+
+test('v2.3.0: X browser-default dry-run, doctor envFilePath/envFilePresent, out-of-repo .env loader, client_secret guard', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-v230-'));
+  const pkHome = path.join(tmp, 'pk-home');
+  const env = makeScrubbedEnv(pkHome);
+  const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
+  try {
+    // 1) X browser-default --dry-run (zero creds -> ego-lite, $0 API cost)
+    const pubPath = path.join(tmp, 'publish.json');
+    fs.writeFileSync(
+      pubPath,
+      JSON.stringify({
+        schema_version: '2.0',
+        common: {},
+        targets: { 'x.post': { enabled: true, fields: { body: 'Zero-cost browser default test.' } } },
+      }),
+      'utf8'
+    );
+    const bDry = spawnSync(process.execPath, [cli, 'submit', pubPath, '--mode', 'review', '--dry-run', '--json'], {
+      cwd: ROOT,
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.equal(bDry.status, 0, bDry.stderr || bDry.stdout);
+    const bOut = JSON.parse(bDry.stdout);
+    assert.equal(bOut.effective_endpoints['x.post'].transport, 'ego-lite');
+    assert.match(bOut.plan_slots[0].side_effect, /零 API 成本|浏览器/);
+    assert.equal(countXWeightedChars('你好ab'), 6);
+
+    // 2) doctor --json exposes envFilePath & envFilePresent=false when absent
+    const d1 = spawnSync(process.execPath, [cli, 'doctor', '--json'], { cwd: ROOT, env, encoding: 'utf8', windowsHide: true });
+    assert.equal(d1.status, 0, d1.stderr || d1.stdout);
+    const d1Out = JSON.parse(d1.stdout);
+    assert.equal(d1Out.envFilePath, path.join(pkHome, '.env'));
+    assert.equal(d1Out.envFilePresent, false);
+
+    // 3) Out-of-repo .env loader populates missing keys without overriding process.env, refuses repo cwd
+    fs.mkdirSync(pkHome, { recursive: true });
+    fs.writeFileSync(path.join(pkHome, '.env'), 'FROM_ENV_FILE=yes\nOVERRIDE_CHECK=file\n', 'utf8');
+    const bag = { OVERRIDE_CHECK: 'env' };
+    const loaded = loadOutOfRepoEnvFile({ envDir: pkHome, targetEnv: bag, cwd: ROOT });
+    assert.equal(loaded.loaded, true);
+    assert.equal(bag.FROM_ENV_FILE, 'yes');
+    assert.equal(bag.OVERRIDE_CHECK, 'env');
+    assert.equal(loadOutOfRepoEnvFile({ envDir: ROOT, targetEnv: {}, cwd: ROOT }).refused, 'refused_repo_or_cwd_env_file');
+
+    const d2 = spawnSync(process.execPath, [cli, 'doctor', '--json'], { cwd: ROOT, env, encoding: 'utf8', windowsHide: true });
+    assert.equal(JSON.parse(d2.stdout).envFilePresent, true);
+
+    // 4) client_secret paste-pollution guard
+    assert.equal(validateGoogleClientSecret('GOCSPX-clean_123').ok, true);
+    assert.equal(validateGoogleClientSecret('GOCSPX-bad Authorization code=xyz').code, 'invalid_client_secret_format');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

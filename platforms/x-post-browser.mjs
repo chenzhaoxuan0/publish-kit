@@ -1,0 +1,591 @@
+// platforms/x-post-browser.mjs — X composer browser form-filler (EgoLite, ZERO API cost)
+//
+// Grounded strictly in Wave 4P-6 / 4P-6b live DOM probes:
+//   - Target URL: https://x.com/compose/post
+//   - Dialog-scoped editor:     [role="dialog"] [data-testid="tweetTextarea_0"] (Draft.js)
+//   - Dialog-scoped fileInput:  [role="dialog"] input[data-testid="fileInput"] (unique inside dialog!)
+//   - ALT text trigger:         a[data-testid="altTextWrapper"]
+//   - Reply restriction portal: [role="radiogroup"] outside dialog (5 <label> rows; bold r-b88u0q + trailing SVG ✓)
+//   - Poll controls:            createPollButton, addPollChoice, selectPollDays/Hours/Minutes, removePollButton
+//   - Schedule (cancel-only!):  scheduleOption -> /compose/post/schedule -> app-bar-close (or confirmationSheetCancel)
+//   - Escape pitfall:           NEVER press Escape to close menus (closes the entire composer modal!)
+//
+// HARD REDLINE (structural):
+//   - ZERO click path for tweetButton, tweetButtonInline, Post, 发帖, or scheduledConfirmationPrimaryAction.
+//   - Always stops before Publish, verifies button enabled state, logs "存在（未点击）", returns HANDOFF_READY.
+//   - Strict LOGIN_REQUIRED detection (zero auto-login, zero password entry, zero CAPTCHA/2FA bypass).
+//   - All clicks use clickVerified (zero bare page.mouse.click calls).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  readArgs,
+  log,
+  warn,
+  openSpaceAuto,
+  getPage,
+  abs,
+  slash,
+  sleep,
+  runDriver,
+  createSlotFinisher,
+} from '../lib/runtime.mjs';
+import * as cfg from '../lib/config.mjs';
+import { clickVerified } from '../lib/click.mjs';
+import { loadDriverJob, createFieldsReport } from '../lib/driver-contract.mjs';
+
+const STEP = 'x-post-browser';
+export const X_COMPOSE_URL = 'https://x.com/compose/post';
+export const X_MAX_WEIGHTED_CHARS = 280;
+
+export const X_SELECTORS = Object.freeze({
+  dialog: '[role="dialog"]',
+  editor: '[role="dialog"] [data-testid="tweetTextarea_0"]',
+  fileInput: '[role="dialog"] input[data-testid="fileInput"]',
+  attachments: '[role="dialog"] [data-testid="attachments"]',
+  altTextWrapper: '[role="dialog"] a[data-testid="altTextWrapper"]',
+  replyGroup: '[role="radiogroup"]',
+  createPollButton: '[role="dialog"] [data-testid="createPollButton"]',
+  addPollChoice: '[role="dialog"] [data-testid="addPollChoice"]',
+  selectPollDays: '[role="dialog"] [data-testid="selectPollDays"]',
+  selectPollHours: '[role="dialog"] [data-testid="selectPollHours"]',
+  selectPollMinutes: '[role="dialog"] [data-testid="selectPollMinutes"]',
+  removePollButton: '[role="dialog"] [data-testid="removePollButton"]',
+  scheduleOption: '[role="dialog"] [data-testid="scheduleOption"]',
+  appBarClose: '[data-testid="app-bar-close"]',
+  confirmationSheet: '[data-testid="confirmationSheetDialog"]',
+  confirmationCancel: '[data-testid="confirmationSheetCancel"]',
+  // Read-only inspection selectors (ZERO click path anywhere in this module!)
+  tweetButton: '[role="dialog"] [data-testid="tweetButton"]',
+  tweetButtonInline: '[data-testid="tweetButtonInline"]',
+});
+
+export const X_REPLY_OPTION_LABELS = Object.freeze({
+  everyone: '每个人',
+  following: '你关注的账号',
+  verified: '认证账号',
+  mentionedUsers: '只有你提及的账号',
+  subscribers: '认证账号',
+  mutual: '你关注的账号及其关注的账号',
+});
+
+/**
+ * X official-style CJK×2 weighted character counter (never truncates).
+ * Wide/CJK/fullwidth/emoji code points count as 2; ASCII/Latin count as 1.
+ */
+export function countXWeightedChars(text) {
+  let weight = 0;
+  for (const ch of String(text || '')) {
+    const cp = ch.codePointAt(0) ?? 0;
+    const isWide =
+      (cp >= 0x1100 && cp <= 0x115f) ||
+      (cp >= 0x2e80 && cp <= 0xa4cf) ||
+      (cp >= 0xac00 && cp <= 0xd7a3) ||
+      (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xfe10 && cp <= 0xfe6f) ||
+      (cp >= 0xff00 && cp <= 0xff60) ||
+      (cp >= 0xffe0 && cp <= 0xffe6) ||
+      (cp >= 0x20000 && cp <= 0x3ffff) ||
+      cp >= 0x1f000;
+    weight += isWide ? 2 : 1;
+  }
+  return weight;
+}
+
+export function assertXCharLimit(text) {
+  const s = String(text || '');
+  const weight = countXWeightedChars(s);
+  if (weight > X_MAX_WEIGHTED_CHARS) {
+    throw new Error(
+      `X_CHAR_LIMIT_EXCEEDED: weighted length ${weight} > ${X_MAX_WEIGHTED_CHARS} (CJK counts x2; never truncated)`
+    );
+  }
+  return weight;
+}
+
+function normalizePollDuration(durationMinutes) {
+  const total = Math.max(5, Math.min(10080, Number(durationMinutes || 1440)));
+  const days = Math.floor(total / 1440);
+  const rem = total - days * 1440;
+  const hours = Math.floor(rem / 60);
+  const minutes = rem - hours * 60;
+  return { days: Math.min(7, days), hours: Math.min(23, hours), minutes: Math.min(59, minutes) };
+}
+
+/**
+ * Pure, fake-DOM-testable X composer form-filler.
+ * Strictly stops before Publish — structurally contains ZERO click paths for
+ * tweetButton, tweetButtonInline, Post, 发帖, or scheduledConfirmationPrimaryAction.
+ */
+export async function fillXComposer(page, opts = {}) {
+  const body = String(opts.body ?? '');
+  const images = Array.isArray(opts.images) ? opts.images.filter(Boolean) : [];
+  const video = opts.video ? String(opts.video) : '';
+  const altTexts = Array.isArray(opts.altTexts) ? opts.altTexts : [];
+  const replySettings = opts.replySettings ? String(opts.replySettings).trim() : '';
+  const poll = opts.poll && typeof opts.poll === 'object' ? opts.poll : null;
+  const verifyScheduleCancelOnly = Boolean(opts.verifyScheduleCancelOnly || opts.scheduleAt);
+  const delayFn = typeof opts.delayFn === 'function' ? opts.delayFn : sleep;
+  const logger = typeof opts.logger === 'function' ? opts.logger : (msg) => log(STEP, msg);
+
+  // 1. Strict LOGIN_REQUIRED detection (never auto-login, never bypass CAPTCHA/2FA)
+  const loginState = await page.evaluate(() => {
+    const href = String(location.href || '');
+    const loginUrl = /\/i\/flow\/login|\/login\b|\/account\/access/i.test(href);
+    const hasPw = !!document.querySelector('input[type="password"]');
+    const hasEditor = !!document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
+    return { href, loginUrl, hasPw, hasEditor };
+  });
+  if (loginState.loginUrl || loginState.hasPw) {
+    throw new Error(
+      `LOGIN_REQUIRED: X 未登录或进入验证页（${loginState.href || 'login'}）。请在 EgoLite 窗口手动登录后重试，本脚本绝不自动登录或绕过验证。`
+    );
+  }
+  if (!loginState.hasEditor) {
+    throw new Error(`LOGIN_REQUIRED: 未在 ${loginState.href || X_COMPOSE_URL} 见到 composer 编辑器（可能未登录或页面未加载）`);
+  }
+
+  // 2. X CJK×2 280 weighted char validation (explicit error, zero silent truncation)
+  const weightedLen = assertXCharLimit(body);
+  if (images.length > 4) {
+    throw new Error(`X_MEDIA_LIMIT_EXCEEDED: max 4 images (got ${images.length})`);
+  }
+  if (images.length > 0 && video) {
+    throw new Error('X_MEDIA_CONFLICT: cannot attach both images and video in a single X post');
+  }
+
+  const applied = [];
+  const unverified = [];
+  const skipped = [];
+
+  // 3. Draft.js text fill into dialog-scoped editor
+  if (body.length > 0) {
+    const editorClick = await clickVerified(page, {
+      locate: async () =>
+        page.evaluate(() => {
+          const el = document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }),
+      want: { attr: { 'data-testid': 'tweetTextarea_0' } },
+      label: '聚焦 X 编辑器',
+      fallback: {
+        dom: async () =>
+          page.evaluate(() => {
+            const el = document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
+            if (el) el.focus();
+          }),
+      },
+    });
+    if (!editorClick.ok) {
+      throw new Error(`X_EDITOR_FOCUS_FAILED: ${editorClick.why || 'editor_not_clickable'}`);
+    }
+    if (page.keyboard && typeof page.keyboard.insertText === 'function') {
+      await page.keyboard.insertText(body);
+    } else {
+      await page.evaluate((text) => {
+        const el = document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
+        if (!el) return false;
+        el.textContent = text;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      }, body);
+    }
+    const readback = await page.evaluate(() => {
+      const el = document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
+      return el ? String(el.textContent || el.innerText || '').trim() : '';
+    });
+    if (readback && readback.includes(body.trim().slice(0, 12))) {
+      applied.push({ field: 'body', value: weightedLen, readback: `${readback.length} chars` });
+      logger(`正文已填 ✓（加权 ${weightedLen}/${X_MAX_WEIGHTED_CHARS}）`);
+    } else {
+      unverified.push({ field: 'body', reason: 'editor_readback_mismatch' });
+    }
+  } else {
+    skipped.push('body');
+  }
+
+  // 4. Optional media upload (dialog-scoped fileInput avoids duplicate page-level twin!)
+  const mediaFiles = video ? [video] : images;
+  if (mediaFiles.length > 0) {
+    const fileInputExists = await page.evaluate(
+      () => !!document.querySelector('[role="dialog"] input[data-testid="fileInput"]')
+    );
+    if (!fileInputExists) {
+      unverified.push({ field: video ? 'video' : 'images', reason: 'dialog_file_input_missing' });
+    } else if (typeof page.setInputFiles === 'function') {
+      await page.setInputFiles(`css=${X_SELECTORS.fileInput}`, mediaFiles.map(slash));
+      // Wait for [data-testid="attachments"] and tweetButton return (4P-6b Pitfall #6)
+      let attached = false;
+      for (let i = 0; i < 16; i++) {
+        const st = await page.evaluate(() => ({
+          hasAttachments: !!document.querySelector('[role="dialog"] [data-testid="attachments"]'),
+          btnPresent: !!document.querySelector('[role="dialog"] [data-testid="tweetButton"]'),
+        }));
+        if (st.hasAttachments && st.btnPresent) {
+          attached = true;
+          break;
+        }
+        await delayFn(500);
+      }
+      if (attached) {
+        applied.push({ field: video ? 'video' : 'images', value: mediaFiles.length, readback: 'attachments_ready' });
+        logger(`媒体已附加 ✓（${mediaFiles.length} 个文件，dialog-scoped fileInput）`);
+      } else {
+        unverified.push({ field: video ? 'video' : 'images', reason: 'attachments_or_button_timeout' });
+      }
+
+      // Optional ALT text via a[data-testid="altTextWrapper"]
+      if (altTexts.length > 0 && altTexts[0]) {
+        const altClick = await clickVerified(page, {
+          locate: async () =>
+            page.evaluate(() => {
+              const el = document.querySelector('[role="dialog"] a[data-testid="altTextWrapper"]');
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { x: r.x, y: r.y, width: r.width, height: r.height };
+            }),
+          want: { attr: { 'data-testid': 'altTextWrapper' } },
+          label: '打开 ALT 描述',
+        });
+        if (altClick.ok) {
+          const altSet = await page.evaluate((txt) => {
+            const ta = document.querySelector('[role="dialog"] textarea, [role="dialog"] input[name="altText"]');
+            if (!ta) return false;
+            ta.value = txt;
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+            return true;
+          }, String(altTexts[0]));
+          if (altSet) {
+            applied.push({ field: 'alt_texts', value: altTexts.length, readback: 'alt_filled' });
+            // Close ALT sub-dialog safely via app-bar-close (never Escape!)
+            await clickVerified(page, {
+              locate: async () =>
+                page.evaluate(() => {
+                  const el = document.querySelector('[data-testid="app-bar-close"]');
+                  if (!el) return null;
+                  const r = el.getBoundingClientRect();
+                  return { x: r.x, y: r.y, width: r.width, height: r.height };
+                }),
+              want: { attr: { 'data-testid': 'app-bar-close' } },
+              label: '关闭 ALT 弹层',
+            }).catch(() => {});
+          } else {
+            unverified.push({ field: 'alt_texts', reason: 'alt_textarea_missing' });
+          }
+        } else {
+          unverified.push({ field: 'alt_texts', reason: altClick.why || 'alt_wrapper_not_found' });
+        }
+      }
+    } else {
+      unverified.push({ field: video ? 'video' : 'images', reason: 'setInputFiles_unavailable' });
+    }
+  } else {
+    skipped.push('media');
+  }
+
+  // 5. Optional reply restriction ([role="radiogroup"] portal outside dialog; close via click-outside, NEVER Escape!)
+  if (replySettings) {
+    const targetLabel = X_REPLY_OPTION_LABELS[replySettings] || replySettings;
+    const pillClick = await clickVerified(page, {
+      locate: async () =>
+        page.evaluate(() => {
+          const btns = [...document.querySelectorAll('[role="dialog"] button')];
+          const el = btns.find((b) => /可以回复|can reply/i.test(b.textContent || ''));
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }),
+      want: { texts: ['可以回复'], contains: true },
+      label: '打开回复限制菜单',
+    });
+    if (pillClick.ok) {
+      await delayFn(200);
+      const optClick = await clickVerified(page, {
+        locate: async () =>
+          page.evaluate((lbl) => {
+            const labels = [...document.querySelectorAll('[role="radiogroup"] label')];
+            const el = labels.find((x) => (x.textContent || '').trim().includes(lbl));
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+          }, targetLabel),
+        want: { texts: [targetLabel], contains: true },
+        label: `选择回复限制: ${targetLabel}`,
+      });
+      const verified = optClick.ok
+        ? await page.evaluate((lbl) => {
+            const labels = [...document.querySelectorAll('[role="radiogroup"] label')];
+            const el = labels.find((x) => (x.textContent || '').trim().includes(lbl));
+            if (!el) return false;
+            const isBold = String(el.className || '').includes('r-b88u0q') || !!el.querySelector('.r-b88u0q');
+            const hasSvg = el.querySelectorAll('svg').length >= 2 || !!el.querySelector('.r-1ck5maq svg');
+            return isBold && hasSvg;
+          }, targetLabel)
+        : false;
+      // Close portal menu by clicking outside (editor area) — NEVER press Escape (closes whole composer!)
+      await clickVerified(page, {
+        locate: async () =>
+          page.evaluate(() => {
+            const el = document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+          }),
+        want: { attr: { 'data-testid': 'tweetTextarea_0' } },
+        label: '点击编辑器关闭回复限制菜单',
+      }).catch(() => {});
+      if (verified) {
+        applied.push({ field: 'reply_settings', value: replySettings, readback: targetLabel });
+        logger(`回复限制已设 ✓（${targetLabel}，r-b88u0q + 勾标校验通过）`);
+      } else {
+        unverified.push({ field: 'reply_settings', reason: `reply_option_not_verified:${targetLabel}` });
+      }
+    } else {
+      unverified.push({ field: 'reply_settings', reason: pillClick.why || 'reply_pill_not_found' });
+    }
+  } else {
+    skipped.push('reply_settings');
+  }
+
+  // 6. Optional poll (cleanup via removePollButton on error/cancel)
+  if (poll && Array.isArray(poll.options) && poll.options.length >= 2) {
+    let pollOpened = false;
+    try {
+      const openPoll = await clickVerified(page, {
+        locate: async () =>
+          page.evaluate(() => {
+            const el = document.querySelector('[role="dialog"] [data-testid="createPollButton"]');
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+          }),
+        want: { attr: { 'data-testid': 'createPollButton' } },
+        label: '打开投票表单',
+      });
+      if (!openPoll.ok) {
+        unverified.push({ field: 'poll', reason: openPoll.why || 'create_poll_button_missing' });
+      } else {
+        pollOpened = true;
+        // Add extra choice inputs beyond the default 2 (up to 4)
+        const extraCount = Math.min(4, poll.options.length) - 2;
+        for (let e = 0; e < extraCount; e++) {
+          await clickVerified(page, {
+            locate: async () =>
+              page.evaluate(() => {
+                const el = document.querySelector('[role="dialog"] [data-testid="addPollChoice"]');
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                return { x: r.x, y: r.y, width: r.width, height: r.height };
+              }),
+            want: { attr: { 'data-testid': 'addPollChoice' } },
+            label: `新增投票选项 #${e + 3}`,
+          });
+        }
+        // Fill choice inputs strictly by position order (4P-6b: poll inputs lack testids)
+        const filledCount = await page.evaluate((optsList) => {
+          const inputs = [...document.querySelectorAll('[role="dialog"] input[type="text"]')];
+          let n = 0;
+          for (let i = 0; i < Math.min(optsList.length, inputs.length); i++) {
+            inputs[i].value = String(optsList[i]);
+            inputs[i].dispatchEvent(new Event('input', { bubbles: true }));
+            n++;
+          }
+          return n;
+        }, poll.options.slice(0, 4));
+
+        // Set duration selects (selectPollDays / Hours / Minutes)
+        const dur = normalizePollDuration(poll.duration_minutes);
+        await page.evaluate((d) => {
+          const setSel = (sel, v) => {
+            const el = document.querySelector(sel);
+            if (!el) return;
+            el.value = String(v);
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          };
+          setSel('[role="dialog"] [data-testid="selectPollDays"]', d.days);
+          setSel('[role="dialog"] [data-testid="selectPollHours"]', d.hours);
+          setSel('[role="dialog"] [data-testid="selectPollMinutes"]', d.minutes);
+        }, dur);
+
+        if (filledCount >= 2) {
+          applied.push({ field: 'poll', value: filledCount, readback: `${dur.days}d${dur.hours}h${dur.minutes}m` });
+          logger(`投票已填 ✓（${filledCount} 项，${dur.days}天${dur.hours}时${dur.minutes}分）`);
+        } else {
+          throw new Error('poll_choice_inputs_not_found');
+        }
+      }
+    } catch (err) {
+      // Safe cleanup via removePollButton on cancel/error
+      if (pollOpened) {
+        await clickVerified(page, {
+          locate: async () =>
+            page.evaluate(() => {
+              const el = document.querySelector('[role="dialog"] [data-testid="removePollButton"]');
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { x: r.x, y: r.y, width: r.width, height: r.height };
+            }),
+          want: { attr: { 'data-testid': 'removePollButton' } },
+          label: '异常时移除投票',
+        }).catch(() => {});
+      }
+      unverified.push({ field: 'poll', reason: String(err?.message || err) });
+    }
+  } else {
+    skipped.push('poll');
+  }
+
+  // 7. Optional cancel-only schedule verification (NEVER clicks scheduledConfirmationPrimaryAction!)
+  let scheduleCancelled = false;
+  if (verifyScheduleCancelOnly) {
+    const schedOpen = await clickVerified(page, {
+      locate: async () =>
+        page.evaluate(() => {
+          const el = document.querySelector('[role="dialog"] [data-testid="scheduleOption"]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }),
+      want: { attr: { 'data-testid': 'scheduleOption' } },
+      label: '打开定时安排表（仅校验后关闭）',
+    });
+    if (schedOpen.ok) {
+      const schedState = await page.evaluate(() => ({
+        href: String(location.href || ''),
+        hasClose: !!document.querySelector('[data-testid="app-bar-close"]'),
+        hasSheetCancel: !!document.querySelector('[data-testid="confirmationSheetCancel"]'),
+      }));
+      if (schedState.hasSheetCancel) {
+        await clickVerified(page, {
+          locate: async () =>
+            page.evaluate(() => {
+              const el = document.querySelector('[data-testid="confirmationSheetCancel"]');
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { x: r.x, y: r.y, width: r.width, height: r.height };
+            }),
+          want: { attr: { 'data-testid': 'confirmationSheetCancel' } },
+          label: '取消确认弹层（绝不点放弃/确认）',
+        }).catch(() => {});
+        scheduleCancelled = true;
+      } else if (schedState.hasClose) {
+        await clickVerified(page, {
+          locate: async () =>
+            page.evaluate(() => {
+              const el = document.querySelector('[data-testid="app-bar-close"]');
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { x: r.x, y: r.y, width: r.width, height: r.height };
+            }),
+          want: { attr: { 'data-testid': 'app-bar-close' } },
+          label: '安全关闭安排表（绝不点确认按钮）',
+        }).catch(() => {});
+        scheduleCancelled = true;
+      }
+      if (scheduleCancelled) {
+        applied.push({ field: 'schedule_at', value: 'cancel_only', readback: 'closed_via_app_bar_close' });
+        logger('定时面板已校验并安全关闭（未点击确认按钮）');
+      } else {
+        unverified.push({ field: 'schedule_at', reason: 'schedule_close_control_missing' });
+      }
+    } else {
+      unverified.push({ field: 'schedule_at', reason: schedOpen.why || 'schedule_option_missing' });
+    }
+  } else {
+    skipped.push('schedule_at');
+  }
+
+  // 8. HARD REDLINE: Inspect Post button state ONLY — NEVER click tweetButton / tweetButtonInline!
+  const postState = await page.evaluate(() => {
+    const btn =
+      document.querySelector('[role="dialog"] [data-testid="tweetButton"]') ||
+      document.querySelector('[data-testid="tweetButtonInline"]');
+    if (!btn) return { present: false, enabled: false, text: '' };
+    const disabled = Boolean(btn.disabled || btn.getAttribute?.('aria-disabled') === 'true');
+    return {
+      present: true,
+      enabled: !disabled,
+      text: String(btn.textContent || '').trim(),
+    };
+  });
+
+  if (postState.present) {
+    logger(`发帖按钮：存在（未点击，"${postState.text || 'Post'}" enabled=${postState.enabled}）`);
+  } else {
+    warn(STEP, '未检出发帖按钮（请人工核对 composer 页面）');
+  }
+
+  return {
+    ok: true,
+    code: 'HANDOFF_READY',
+    postButtonPresent: postState.present,
+    postButtonEnabled: postState.enabled,
+    postButtonClicked: false,
+    scheduleCancelled,
+    weightedChars: weightedLen,
+    applied,
+    unverified,
+    skipped,
+  };
+}
+
+// ── Autorun under EgoLite (skipped when __OP_NO_AUTORUN = true) ─────────────
+(globalThis.__OP_NO_AUTORUN ? null : runDriver(async () => {
+  const args = readArgs();
+  const job = loadDriverJob({ opArgs: args });
+  const f = job?.fields || {};
+  const a = job?.assets || {};
+  const fieldsReport = createFieldsReport(job?.field_sources, job?.required_fields, job?.provided_fields);
+
+  let body = args.body !== undefined ? String(args.body) : f.body !== undefined ? String(f.body) : '';
+  const bodyFileRaw = args.bodyFile || f.body_file || '';
+  if (!body && bodyFileRaw) {
+    const bf = path.isAbsolute(bodyFileRaw)
+      ? bodyFileRaw
+      : job?.job_file
+        ? path.join(path.dirname(path.dirname(job.job_file)), bodyFileRaw)
+        : abs(bodyFileRaw);
+    if (fs.existsSync(bf)) body = fs.readFileSync(bf, 'utf8').trim();
+  }
+  assertXCharLimit(body);
+
+  const images = Array.isArray(a.images) ? a.images : [];
+  const video = a.video?.path || a.video || '';
+
+  const spaceName = args.space || `${cfg.spacePrefix()}-x-post`;
+  const task = await openSpaceAuto(spaceName, { spaceId: args.spaceId });
+  const page = await getPage(task, args.pageLabel || 'p1');
+  await page.goto(X_COMPOSE_URL, { timeout: 45000, waitUntil: 'domcontentloaded' });
+
+  const fillRes = await fillXComposer(page, {
+    body,
+    images,
+    video,
+    altTexts: f.alt_texts,
+    replySettings: f.reply_settings,
+    poll: f.poll,
+    scheduleAt: f.schedule_at,
+  });
+
+  for (const item of fillRes.applied) {
+    fieldsReport.applied(item.field, job?.field_sources?.[item.field] || 'job', item.value, item.readback);
+  }
+  for (const item of fillRes.unverified) {
+    fieldsReport.unverified(item.field, job?.field_sources?.[item.field] || 'job', '', item.reason);
+  }
+  for (const field of fillRes.skipped) {
+    fieldsReport.skippedUnset(field, 'unset');
+  }
+
+  const slot = createSlotFinisher({
+    job,
+    fieldsReport,
+    expectedFields: ['body', 'images', 'video', 'alt_texts', 'reply_settings', 'poll', 'schedule_at'],
+    spaceId: task?.spaceId || '',
+    spaceName: String(task?.name || spaceName),
+    endpoint: 'handoff',
+  });
+  return slot.finish('ready', fillRes, true);
+}));

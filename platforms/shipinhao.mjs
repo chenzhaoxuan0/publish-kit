@@ -2079,7 +2079,12 @@ export async function setShipinhaoLocation(page, location, { step = STEP, timeou
 export async function setShipinhaoLink(page, linkValue, { step = STEP, timeoutMs = 3000, intervalMs = 150 } = {}) {
   const raw = String(linkValue || '').trim();
   const label = SPH_LINK_MAP[raw];
-  if (!label) return { ok: false, status: 'failed', reason: `unknown_link_type:${raw}` };
+  if (!label) {
+    // External URLs cannot be attached via Shipinhao's official link picker (only wechat_article / red_envelope / sticker).
+    // Record as unverified so report.unverified reflects the platform limitation honestly instead of a driver crash.
+    const status = /^https?:\/\//i.test(raw) ? 'unverified' : 'failed';
+    return { ok: false, status, reason: `unknown_link_type:${raw}` };
+  }
 
   // 先确保 location 浮层关闭（overlay 会拦截 link 点击！）
   await closeShipinhaoLocationOverlay(page, step);
