@@ -441,7 +441,8 @@ export function renderReadmeOverviewMarkdown(res) {
   lines.push('');
   lines.push('- **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。');
   lines.push('- **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。');
-  lines.push('- **实测中位耗时（秒）**：API 通道 **8–21s**；短图文浏览器 **26–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。');
+  lines.push('- **实测中位耗时（秒）**：API 通道 **8–21s**（*有凭据真实上传耗时*；无凭据预检 / `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **26–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。');
+  lines.push('- **纯文本与媒体可选说明**：`x.post` 支持纯文本推文（`assets.images` / `assets.video` 均为可选），`--mode review` 永不发线上 `POST /2/tweets`。');
   lines.push('');
   lines.push('### 全平台支持 / 不支持一览表');
   lines.push('');

@@ -1,13 +1,13 @@
 ---
 name: publish-kit
 description: |
-  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.2.0, pure ESM).
+  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.2.1, pure ESM).
   22 active targets (19 auto + 3 manual), 190/236 (80.5%) coverage, ?=0 / 298 controls.
   Zero-browser official APIs (WeChat / YouTube / X) + EgoLite browser fill stopping before Publish.
   Flash-first 1-2 turn JSON workflow: init -> validate -> submit --mode review -> report & stop.
 ---
 
-# publish-kit v2.2.0 (Flash-First Agent Skill)
+# publish-kit v2.2.1 (Flash-First Agent Skill)
 
 > **One `publish.json` v2: set fields are applied; unset fields are skipped untouched.**  
 > **单份 `publish.json` v2：有的就操作，没有的就跳过。** 默认 `--stateless`（无需 `config.yaml` 与 `assets.json`，支持内联 `fields.body`），**绝不点击发布**。
@@ -18,15 +18,16 @@ description: |
 # 1. Start from a minimal valid v2 publish.json (optional)
 node bin/publish-kit.mjs init --targets toutiao.post,youtube.video,x.post --out publish.json --json
 
-# 2. Inspect targets / environment (no config.yaml required)
+# 2. Inspect CLI version, targets / environment (no config.yaml required)
+node bin/publish-kit.mjs --version
 node bin/publish-kit.mjs schema list --json
 node bin/publish-kit.mjs doctor --json
 
-# 3. Validate offline (zero browser)
+# 3. Validate offline (zero browser) and inspect effective_endpoints / side_effect first
 node bin/publish-kit.mjs validate <path/to/publish.json> --json
-
-# 4. Preview or execute in review mode (stops before Publish!)
 node bin/publish-kit.mjs submit <path/to/publish.json> --dry-run --json
+
+# 4. Execute in review mode (API targets: zero browser; browser targets: EgoLite tab stopping before Publish!)
 node bin/publish-kit.mjs submit <path/to/publish.json> --mode review --json
 
 # 5. Add a new target scaffold
@@ -39,6 +40,8 @@ node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 - `x.post` (X API v2 + v1.1 Media, 7/7 = 100%): `--mode review` **hard-blocks live `POST /2/tweets`** (dry-run only; live requires explicit `--mode auto`).
 - `wechat.newspic` / `wechat.article`: writes drafts only; never broadcasts.
 - Credentials live strictly out-of-repo via env (`YOUTUBE_ACCESS_TOKEN`, `X_ACCESS_TOKEN`, `WECHAT_APP_ID` / `WECHAT_APP_SECRET`) or `PUBLISH_KIT_HOME` (`%LOCALAPPDATA%\publish-kit\config.yaml` / `~/.config/publish-kit/config.yaml`).
+- Hygiene: unset `X_*` / `YOUTUBE_*` / `WECHAT_*` in shared shells/CI when testing credential-less preflight (`x.post --mode review` still never posts live even if `X_*` is set).
+- `x.post` accepts **text-only** posts (`assets.images` and `assets.video` are optional).
 
 ## Hard Safety Rules / 不可打破红线
 
@@ -49,10 +52,16 @@ node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 5. **Xiaohongshu** (`xiaohongshu.note` / `card_pack` / `video`) is **manual-only** (zero automation, zero HTTP).
 6. **Flash-first single-pass rule**: run **1** `validate` and **1** `submit --json`, read `code` + `next_action`, summarize concisely in user language, and **stop immediately**. Do not screenshot-loop or re-run blindly.
 
-## Exit Codes & Receipts / 停手信号
+## Exit Codes & Receipts / 退出码与停手信号
 
-- `VALIDATE_FAILED` / `PLAN_BLOCKED` (exit 11): failed offline validation/preflight; zero browser opened.
-- `LOGIN_REQUIRED` (exit 10): browser session expired; user must sign in manually.
+| Exit | `code` | Meaning |
+|---:|---|---|
+| `0` | `HANDOFF_READY` / `API_DRY_RUN_READY` / `VALIDATE_OK` / `DRY_RUN_OK` | Success (form handed off before Publish, X review dry-run ready, or validation/dry-run OK) |
+| `2` | `INVALID_ARGS` | Invalid CLI arguments or schema error |
+| `10` | `LOGIN_REQUIRED` (browser) / `CREDENTIALS_REQUIRED` (API) | Auth missing: browser needs manual scan; API reports missing env vars in per-slot `error` (NOT browser login!) |
+| `11` | `PLAN_BLOCKED` / `VALIDATE_FAILED` | Failed offline validation/preflight; zero browser opened |
+| `20` | `SLOT_FAILED` / `PARTIAL_FAILURE` | One or more slots failed; inspect per-slot `code`, `error`, and `receipt_paths` |
+
 - `HANDOFF_TO_HUMAN` (`HANDOFF_READY`): form filled and handed off before Publish (**success**, not failure).
 - `NO_SLOTS`: 0 runnable slots; inspect `dropped_slots` / `drop_reason` / `blocked_slots`.
 - `report.missing`: check `field_sources` + `risks` to distinguish optional unset vs compliance-gated fields.

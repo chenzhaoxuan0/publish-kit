@@ -564,12 +564,18 @@ export async function submitBundle({
     });
     timer.markStage('validate', Date.now() - valT0);
 
-    // In stateless mode, isolate ALL staging deliveries & ledgers in OS temp dir
-    // so real deliveries/ and ledger/ are never written.
+    // In stateless mode, isolate ALL staging deliveries & ledgers under PUBLISH_KIT_HOME/.stateless-runs/<runId>
+    // (falling back to OS temp dir only when PUBLISH_KIT_HOME is unset) so shared %TEMP% is not polluted.
     let effDeliveriesDir = deliveriesDir;
     let effLedgersDir = ledgersDir;
     if (isStateless && !dryRun && !checkOnly) {
-      statelessRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'op-stateless-'));
+      const pkHome = typeof process.env.PUBLISH_KIT_HOME === 'string' ? process.env.PUBLISH_KIT_HOME.trim() : '';
+      if (pkHome) {
+        statelessRoot = path.join(path.resolve(pkHome), '.stateless-runs', timer.runId);
+        fs.mkdirSync(statelessRoot, { recursive: true });
+      } else {
+        statelessRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'op-stateless-'));
+      }
       effDeliveriesDir = path.join(statelessRoot, 'deliveries');
       effLedgersDir = path.join(statelessRoot, 'ledgers');
       fs.mkdirSync(effDeliveriesDir, { recursive: true });
@@ -619,7 +625,7 @@ export async function submitBundle({
         issues: validation.issues,
         diagnosis: bundleFatal.map((x) => `${x.field_path}: ${x.fix_hint || x.rule}`).join('；'),
         next_action: 'FIX_BUNDLE_AND_RETRY',
-        next_command: `publish-kit validate ${absBundle}${isStateless ? ' --stateless' : ''} --json`,
+        next_command: isStateless ? '' : `publish-kit validate ${absBundle} --json`,
         timing: timer.snapshot(),
       };
     }
@@ -951,6 +957,19 @@ export async function submitBundle({
       ? droppedSlots.map((d) => `${d.slot}: ${d.reason}`).join('；')
       : '';
 
+    // Wave 6D (F5): clean up copied heavy media/video staging blobs after slot execution finishes
+    // (unless OP_KEEP_STAGE=1), keeping lightweight receipts referenced by receipt_paths.
+    if (isStateless && statelessRoot && process.env.OP_KEEP_STAGE !== '1') {
+      for (const sub of ['media', 'video', 'covers', 'media-longform', 'cards']) {
+        const p = path.join(deliveryDir, sub);
+        try {
+          if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
+        } catch {
+          /* best-effort cleanup */
+        }
+      }
+    }
+
     const hasBlocked = mergedBlocked.length > 0;
     const anyActiveOutcome = Boolean(
       buckets.auto_published.length ||
@@ -960,6 +979,9 @@ export async function submitBundle({
         buckets.sent_unconfirmed.length
     );
     const zeroExecuted = (pubRes.results || []).length === 0;
+    const allApiDryRun =
+      !zeroExecuted &&
+      (pubRes.results || []).every((r) => r.ok && String(r.code || '') === 'API_DRY_RUN_READY');
 
     let exitCode = pubRes.exitCode || 0;
     let code = pubRes.code || 'COMPLETED';
@@ -969,6 +991,8 @@ export async function submitBundle({
         exitCode = 11;
       } else if (hasBlocked && anyActiveOutcome) {
         code = 'PARTIAL_BLOCKED_AND_COMPLETED';
+      } else if (allApiDryRun && !buckets.manual.length) {
+        code = 'API_DRY_RUN_READY';
       } else if (buckets.auto_published.length && !buckets.wait_human.length && !buckets.manual.length) {
         code = 'AUTO_PUBLISHED';
       } else if (buckets.wait_human.length) {
@@ -982,18 +1006,22 @@ export async function submitBundle({
 
     const nextAction =
       exitCode === 10
-        ? 'ASK_USER_LOGIN'
+        ? code === 'CREDENTIALS_REQUIRED'
+          ? 'CONFIGURE_API_CREDENTIALS'
+          : 'ASK_USER_LOGIN'
         : exitCode !== 0
           ? pubRes.summary?.succeeded > 0
             ? 'PARTIAL_FAILURE_REPORT_AND_STOP'
             : 'REPORT_AND_STOP'
-          : buckets.wait_human.length || buckets.manual.length
-            ? 'HANDOFF_TO_HUMAN'
-            : buckets.sent_unconfirmed.length
-              ? 'HUMAN_CHECK_SENT_UNCONFIRMED'
-              : code === 'NO_SLOTS' || (zeroExecuted && !anyActiveOutcome)
-                ? 'REPORT_AND_STOP'
-                : 'COLLECT_LINKS_LATER';
+          : code === 'API_DRY_RUN_READY'
+            ? 'REPORT_AND_STOP'
+            : buckets.wait_human.length || buckets.manual.length
+              ? 'HANDOFF_TO_HUMAN'
+              : buckets.sent_unconfirmed.length
+                ? 'HUMAN_CHECK_SENT_UNCONFIRMED'
+                : code === 'NO_SLOTS' || (zeroExecuted && !anyActiveOutcome)
+                  ? 'REPORT_AND_STOP'
+                  : 'COLLECT_LINKS_LATER';
 
     const notClean = (pubRes.summary?.notClean || []).filter((s) => !buckets.failed.includes(s) && !buckets.returned.includes(s));
     const slotReports = {};

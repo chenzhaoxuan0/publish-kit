@@ -308,6 +308,9 @@ export function parseSlotOutput({ item, code, out, attemptFile, timedOut = false
   const sideEffect = SIDE_EFFECTS.includes(resJson?.sideEffect) ? resJson.sideEffect : undefined;
   const failure = resJson?.failure?.message ? resJson.failure : null;
   const declined = String(resJson?.declined || '');
+  const driverCode = String(resJson?.code || '');
+  const driverReason = String(resJson?.reason || '');
+  const driverError = String(resJson?.error || '');
 
   const reachedEnd =
     item.api || item.apiLongform
@@ -334,8 +337,14 @@ export function parseSlotOutput({ item, code, out, attemptFile, timedOut = false
         : `退出码 ${code}`
     : '';
 
+  // Wave 6D (F2): preserve verbatim structured driver error/reason/code even on non-zero exit (e.g. exit 10 CREDENTIALS_REQUIRED)
+  const resolvedError = failure?.message || driverError || driverReason || err || why;
+
   return {
     ok,
+    code: driverCode,
+    reason: driverReason,
+    dryRun: Boolean(resJson?.dryRun),
     hardStop,
     spaceGone,
     sentUnconfirmed,
@@ -351,10 +360,10 @@ export function parseSlotOutput({ item, code, out, attemptFile, timedOut = false
     draftCount,
     materialIds,
     imgCount: item.longform ? 0 : apiImgs ? parseInt(apiImgs, 10) : item.args?.count || 0,
-    // 驱动崩了：优先用结果文件里带归类的失败信息；否则用日志里的 ✗ 行或编排层给的原因
-    error: failure?.message || err || why,
+    // 驱动崩了：优先用结果文件里带归类的失败信息；否则用 driver error/reason、日志里的 ✗ 行或编排层给的原因
+    error: resolvedError,
     failure,
-    failureClass: classifyFailure(failure?.message || err || why),
+    failureClass: classifyFailure(resolvedError),
     sideEffect,
     report,
     declined,
@@ -1414,8 +1423,14 @@ export async function publishAll(opts = {}) {
       return { ...parsed, ok: false, code: rv.code, error: rv.reason, failureClass: classifyFailure(rv.reason) };
     }
     const rec = rv.receipt || {};
+    const recCode = String(rec.code || '');
+    const recErr = String(rec.failure?.message || rec.error || '');
     return {
       ...parsed,
+      code: recCode || parsed.code || '',
+      reason: String(rec.reason || parsed.reason || ''),
+      dryRun: Boolean(parsed.dryRun || rec.dryRun),
+      error: parsed.ok ? parsed.error : (recErr || parsed.error),
       fieldsReport: rec.fields_report || parsed.fieldsReport,
       report: parsed.report || (rec.report && typeof rec.report.cleanForAuto === 'boolean' ? rec.report : parsed.report),
       sideEffect: parsed.sideEffect ?? (SIDE_EFFECTS.includes(rec.sideEffect) ? rec.sideEffect : undefined),
@@ -1490,21 +1505,29 @@ export async function publishAll(opts = {}) {
         };
       }
       if (r.api) {
+        const apiCode = r.code || r.resJson?.code || '';
+        const note =
+          apiCode === 'API_DRY_RUN_READY'
+            ? `官方 API review 预检就绪（API_DRY_RUN_READY，dry-run，未发送线上请求）` +
+              (r.resJson?.reason ? `：${r.resJson.reason}。` : '。') +
+              repNote
+            : r.key === 'youtube-video' && apiCode === 'HANDOFF_READY'
+              ? `YouTube 视频已暂存为 private（HANDOFF_READY${r.resJson?.videoId ? `，id=${r.resJson.videoId}` : ''}）。` + repNote
+              : `官方 API newspic 贴图已入草稿箱（${r.imgCount} 图${r.draftId ? '，media_id 尾号 …' + r.draftId : ''}）。` +
+                (r.draftVerified ? '草稿已独立核验在箱里。' : '') +
+                (r.resJson?.noteExtra || r.noteExtra ? (r.resJson?.noteExtra || r.noteExtra) + '。' : '') +
+                `终点=草稿箱，待人工在 mp.weixin.qq.com 核对后点发布。` +
+                repNote;
         return {
           slot,
           label: r.label,
           line: r.line,
           status: 'filled',
           filledAt: nowIso,
-          note:
-            `官方 API newspic 贴图已入草稿箱（${r.imgCount} 图${r.draftId ? '，media_id 尾号 …' + r.draftId : ''}）。` +
-            (r.draftVerified ? '草稿已独立核验在箱里。' : '') +
-            (r.resJson?.noteExtra || r.noteExtra ? (r.resJson?.noteExtra || r.noteExtra) + '。' : '') +
-            `终点=草稿箱，待人工在 mp.weixin.qq.com 核对后点发布。` +
-            repNote,
+          note,
           space: r.spaceName || '',
           spaceId: r.space || '',
-          sideEffect: side,
+          sideEffect: apiCode === 'API_DRY_RUN_READY' ? 'none' : side,
           report,
         };
       }
@@ -1932,13 +1955,17 @@ export async function publishAll(opts = {}) {
   const notClean = dirty.length + withGaps.length;
   // 没跑成、但已回队列（环境类失败，没锁槽）
   const returned = results.filter((r) => !r.ok && r.ledgerStatus === 'pending');
+  const isStatelessRun = Boolean(opts.stateless || process.env.OP_STATELESS === '1');
   const ledgerNote = (r) => {
     if (!r.ledgerStatus) return '';
     const side = r.sideEffect ? `（副作用 ${r.sideEffect}）` : '';
     if (r.ledgerStatus === 'pending') return `已回队列、未锁槽${side} —— 修好环境直接重跑`;
     if (r.ledgerStatus === 'failed') {
-      return r.sideEffect === 'none' || r.sideEffect === 'draft'
-        ? `failed、未锁槽${side} —— 可直接重跑`
+      if (r.sideEffect === 'none' || r.sideEffect === 'draft') {
+        return `failed、未锁槽${side} —— 可直接重跑`;
+      }
+      return isStatelessRun
+        ? `failed、待核${side} —— 请查看该槽位 error 与 receipt_paths，修正后重新 submit`
         : `failed、待核${side} —— 先去平台核对，再 op ledger release 或 confirm`;
     }
     return `${r.ledgerStatus}${side}`;
@@ -2073,7 +2100,11 @@ export async function publishAll(opts = {}) {
         log('');
         log(`  ⛔ ${notClean} 个平台**核验清单不干净**（上面的「核验」行）—— 补齐前别点发布：`);
         log('     · 内容本身的问题（标题超长 / 缺图 / 缺封面…）→ 改上游内容项目里的 publish.json 后重交；');
-        log('        已交人的槽位要先 publish-kit ledger release 解锁。');
+        if (isStatelessRun) {
+          log('        修正 publish.json 后直接重新执行 submit。');
+        } else {
+          log('        已交人的槽位要先 publish-kit ledger release 解锁。');
+        }
         log('     · 实在补不了 → 直接在页面上手动补完再点发布。');
       }
       log('  ⚠️ 表单内容只在页面内存里，**别刷新**；各平台「发布」别同时按，隔开 20 分钟。');
@@ -2089,19 +2120,26 @@ export async function publishAll(opts = {}) {
   let exitCode = 0;
   let code = 'OK';
   if (hasFailures) {
+    const hasCredMissing = failed.some(
+      (r) => String(r.code || r.resJson?.code || '') === 'CREDENTIALS_REQUIRED'
+    );
+    const hasBrowserLogin = failed.some((r) => {
+      if (String(r.code || r.resJson?.code || '') === 'CREDENTIALS_REQUIRED') return false;
+      const cleaned = `${r.error || ''} ${r.raw || ''}`.replace(/登录态正常|已登录/g, '');
+      return /未登录|登录已失效|登录失效|请.*登录|需要登录|扫码登录|login_required|auth_expired|\/login\b|\/signin\b|passport\./i.test(
+        cleaned
+      );
+    });
     if (probeSummary?.verdict === 'channel_down' || results.some((r) => /ego-browser executable not found/i.test(r.error || ''))) {
       exitCode = 30;
       code = 'CHANNEL_DOWN';
-    } else if (
-      failed.some((r) => {
-        const cleaned = `${r.error || ''} ${r.raw || ''}`.replace(/登录态正常|已登录/g, '');
-        return /未登录|登录已失效|登录失效|请.*登录|需要登录|扫码登录|login_required|auth_expired|\/login\b|\/signin\b|passport\./i.test(
-          cleaned
-        );
-      })
-    ) {
+    } else if (hasBrowserLogin) {
       exitCode = 10;
       code = 'LOGIN_REQUIRED';
+    } else if (hasCredMissing) {
+      // Wave 6D (F2): NEVER mislabel API CREDENTIALS_REQUIRED as browser LOGIN_REQUIRED
+      exitCode = 10;
+      code = 'CREDENTIALS_REQUIRED';
     } else {
       exitCode = 20;
       code = ok.length > 0 ? 'PARTIAL_FAILURE' : 'SLOT_FAILED';
@@ -2131,6 +2169,9 @@ export async function publishAll(opts = {}) {
       line: r.line,
       isApi: r.isApi,
       ok: r.ok,
+      code: r.code || r.resJson?.code || '',
+      reason: r.reason || r.resJson?.reason || '',
+      dryRun: Boolean(r.dryRun || r.resJson?.dryRun),
       outcome: r.ok ? classifySlotOutcome(r) : 'failed',
       sentUnconfirmed: isSentUnconfirmedResult(r) || classifySlotOutcome(r) === 'sent_unconfirmed',
       secs: Number(r.secs) || 0,

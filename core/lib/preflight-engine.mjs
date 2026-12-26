@@ -278,9 +278,15 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
       const files = scanMediaFiles(mediaDir);
       const { list, source } = effectiveImages(spec, p);
       const declared = list ? list.length : 0;
+      const imagesOptional = key === 'x-post';
+      const targetId = regSpec?.target || (key === 'x-post' ? 'x.post' : key);
 
       if (!declared) {
-        e.push('投递单没有声明图集（顶层 images 或平台级 images 都没有）');
+        if (!imagesOptional) {
+          e.push(
+            `投递单没有声明图集（请在 publish.json 填写 targets["${targetId}"].assets.images 或顶层 assets.images）`
+          );
+        }
       } else if (declared !== files.length) {
         e.push(
           `图集张数对不上：投递单声明 ${declared} 张（${source}），media/ 里实际 ${files.length} 张`
@@ -290,9 +296,11 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
         e.push(`图集 ${files.length} 张超平台上限 ${lim.images_max} 张（${label}）`);
       }
 
-      const seq = checkMediaSequence(files);
-      if (!seq.contiguous) {
-        for (const msg of seq.errors) e.push(msg);
+      if (files.length > 0) {
+        const seq = checkMediaSequence(files);
+        if (!seq.contiguous) {
+          for (const msg of seq.errors) e.push(msg);
+        }
       }
 
       const bodyRel = p.body || `body/${slotKey}.md`;

@@ -1,6 +1,6 @@
 # publish-kit
 
-[![Version](https://img.shields.io/badge/version-2.2.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.2.1-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
 [![Targets](https://img.shields.io/badge/targets-19%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
@@ -18,17 +18,36 @@ git clone https://github.com/chenzhaoxuan0/publish-kit.git
 cd publish-kit
 npm ci
 
+# 0. Verify CLI version & environment (zero config.yaml required)
+node bin/publish-kit.mjs --version
+node bin/publish-kit.mjs doctor --json
+
 # 1. Install the Agent Skill (supports Claude Code, Codex, Cursor, etc.)
 node bin/publish-kit.mjs install-skill --agent all
+```
 
-# 2. Generate a minimal valid v2 publish.json starter
-node bin/publish-kit.mjs init --targets toutiao.post,youtube.video,x.post --out publish.json
+### 1) Zero-Browser API Quickstart（保证零浏览器窗口）
 
-# 3. Validate offline (zero browser, zero config.yaml)
-node bin/publish-kit.mjs validate publish.json --json
+```bash
+# Generate a minimal valid v2 publish.json for API-only targets (text-only x.post needs no images)
+node bin/publish-kit.mjs init --targets youtube.video,x.post --out api-demo.json
 
-# 4. Fill forms in review mode (stops before Publish; API channels stage drafts / dry-run)
-node bin/publish-kit.mjs submit publish.json --mode review --json
+# Validate offline & inspect effective_endpoints / side_effect BEFORE running review
+node bin/publish-kit.mjs validate api-demo.json --json
+node bin/publish-kit.mjs submit api-demo.json --dry-run --json
+
+# Safe review run (zero browser, zero live posts: x.post -> API_DRY_RUN_READY; youtube.video -> private or CREDENTIALS_REQUIRED)
+node bin/publish-kit.mjs submit api-demo.json --mode review --json
+```
+
+### 2) Browser-Channel Example（会打开 EgoLite 审阅标签页）
+
+```bash
+# Browser targets open an EgoLite tab and stop before the Publish button for human review.
+# Always inspect --dry-run's effective_endpoints / side_effect first to confirm which targets use a browser.
+node bin/publish-kit.mjs init --targets toutiao.post --out browser-demo.json
+node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
+node bin/publish-kit.mjs submit browser-demo.json --mode review --json
 ```
 
 ---
@@ -72,7 +91,8 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 - **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。
 - **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。
-- **实测中位耗时（秒）**：API 通道 **8–21s**；短图文浏览器 **26–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。
+- **实测中位耗时（秒）**：API 通道 **8–21s**（*有凭据真实上传耗时*；无凭据预检 / `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **26–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。
+- **纯文本与媒体可选说明**：`x.post` 支持纯文本推文（`assets.images` / `assets.video` 均为可选），`--mode review` 永不发线上 `POST /2/tweets`。
 
 ### 全平台支持 / 不支持一览表
 
@@ -127,6 +147,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
   - POSIX：`$XDG_CONFIG_HOME/publish-kit/config.yaml` 或 `~/.config/publish-kit/config.yaml`
 - 可通过 `PUBLISH_KIT_HOME` 覆写数据目录，或通过 `PUBLISH_KIT_CONFIG` 显式指定配置文件路径。
 - 复制 [`config.example.yaml`](config.example.yaml) 到上述外部路径按需填入，**切勿提交真实凭据**。
+- **凭据卫生提示**：在共享终端或 CI 测试无凭据预检前，请先清理环境变量（`unset X_* YOUTUBE_* WECHAT_*` / PowerShell `Remove-Item Env:X_*,Env:YOUTUBE_*,Env:WECHAT_*`）；即便设置了 `X_*`，`x.post --mode review` 仍硬拦绝不发线上 `POST /2/tweets`。
 
 ```bash
 # Zero-browser dry-run preview for YouTube & X
@@ -135,6 +156,16 @@ node bin/publish-kit.mjs submit api-demo.json --mode review --dry-run --json
 ```
 
 ---
+
+## CLI 退出码（Exit Codes）
+
+| 退出码 | 典型 `code` | 含义与处置 |
+|---:|---|---|
+| `0` | `HANDOFF_READY` / `API_DRY_RUN_READY` / `VALIDATE_OK` / `DRY_RUN_OK` | 成功：表单已就绪待人工发布、API dry-run 计划已生成或校验/预演通过 |
+| `2` | `INVALID_ARGS` | CLI 参数错误或 schema 参数不合法 |
+| `10` | `LOGIN_REQUIRED`（浏览器）/ `CREDENTIALS_REQUIRED`（API） | 鉴权缺失：浏览器需用户手动扫码；API 通道请查看槽位 `code` / `error` 中提示的缺失环境变量（非浏览器登录问题） |
+| `11` | `PLAN_BLOCKED` / `VALIDATE_FAILED` | 离线校验或体检阻断（如缺失必填素材），零开浏览器 |
+| `20` | `SLOT_FAILED` / `PARTIAL_FAILURE` | 单槽或部分槽位失败，检查各槽位 `code`、`error` 与 `receipt_paths` |
 
 ## 核心安全红线
 

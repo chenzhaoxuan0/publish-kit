@@ -111,3 +111,122 @@ test('check:readme passes deterministically under empty non-existent PUBLISH_KIT
   assert.match(r.stdout, /README_OK/);
   assert.equal(fs.existsSync(emptyHome), false);
 });
+
+function makeScrubbedEnv(pkHome) {
+  const env = { ...process.env, PUBLISH_KIT_HOME: pkHome };
+  for (const k of Object.keys(env)) {
+    if (
+      k === 'OP_CONFIG_PATH' ||
+      k === 'PUBLISH_KIT_CONFIG' ||
+      k === 'OP_STATELESS' ||
+      k === 'OP_KEEP_STAGE' ||
+      k.startsWith('X_') ||
+      k.startsWith('YOUTUBE_') ||
+      k.startsWith('WECHAT_')
+    ) {
+      delete env[k];
+    }
+  }
+  return env;
+}
+
+test('v2.2.1 clean-env: text-only x.post submit --mode review exits 0 with API_DRY_RUN_READY, canonical receipt, clean dry-run', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-w6d-x-'));
+  const pkHome = path.join(tmp, 'pk-home');
+  const env = makeScrubbedEnv(pkHome);
+  const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
+  try {
+    const pubPath = path.join(tmp, 'publish.json');
+    fs.writeFileSync(
+      pubPath,
+      JSON.stringify({
+        schema_version: '2.0',
+        common: {},
+        targets: { 'x.post': { enabled: true, fields: { body: 'Text-only v2.2.1 X review test.' } } },
+      }),
+      'utf8'
+    );
+
+    const dry = spawnSync(process.execPath, [cli, 'submit', pubPath, '--mode', 'review', '--dry-run', '--json'], {
+      cwd: ROOT,
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.equal(dry.status, 0, dry.stderr || dry.stdout);
+    assert.equal(fs.existsSync(pkHome), false, '--dry-run must leave PUBLISH_KIT_HOME clean');
+
+    const r = spawnSync(process.execPath, [cli, 'submit', pubPath, '--mode', 'review', '--json'], {
+      cwd: ROOT,
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.ok, true);
+    assert.equal(out.code, 'API_DRY_RUN_READY');
+    assert.ok(out.staging_dir && out.staging_dir.startsWith(path.resolve(pkHome)));
+    const recPath = out.receipt_paths['x-post'];
+    assert.ok(recPath && fs.existsSync(recPath), `missing canonical receipt: ${recPath}`);
+    const rec = JSON.parse(fs.readFileSync(recPath, 'utf8'));
+    assert.equal(rec.code, 'API_DRY_RUN_READY');
+    assert.equal(rec.dryRun, true);
+    assert.equal(r.stdout.includes('op ledger'), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('v2.2.1 clean-env: youtube.video CREDENTIALS_REQUIRED surfaces verbatim env error, forcedPrivate=true, zero op ledger', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-w6d-yt-'));
+  const pkHome = path.join(tmp, 'pk-home');
+  const env = makeScrubbedEnv(pkHome);
+  const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
+  try {
+    fs.mkdirSync(path.join(tmp, 'media'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, 'media', 'clip.mp4'),
+      Buffer.concat([Buffer.from('\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom'), Buffer.alloc(2048)])
+    );
+    const pubPath = path.join(tmp, 'publish.json');
+    fs.writeFileSync(
+      pubPath,
+      JSON.stringify({
+        schema_version: '2.0',
+        common: {},
+        targets: {
+          'youtube.video': {
+            enabled: true,
+            fields: { title: 'Clean Env YT', body: 'Testing verbatim CREDENTIALS_REQUIRED.' },
+            assets: { video: 'media/clip.mp4' },
+          },
+        },
+      }),
+      'utf8'
+    );
+    const r = spawnSync(process.execPath, [cli, 'submit', pubPath, '--mode', 'review', '--json'], {
+      cwd: ROOT,
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.equal(r.status, 10, r.stderr || r.stdout);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.code, 'CREDENTIALS_REQUIRED');
+    assert.equal(out.next_action, 'CONFIGURE_API_CREDENTIALS');
+    const ytRes = out.results.find((x) => x.slot === 'youtube-video');
+    assert.ok(ytRes && ytRes.code === 'CREDENTIALS_REQUIRED');
+    assert.match(ytRes.error, /YOUTUBE_ACCESS_TOKEN/);
+    assert.equal(/退出码 10/.test(ytRes.error), false);
+    const recPath = out.receipt_paths['youtube-video'];
+    assert.ok(recPath && fs.existsSync(recPath));
+    const rec = JSON.parse(fs.readFileSync(recPath, 'utf8'));
+    assert.equal(rec.forcedPrivate, true);
+    assert.equal(rec.privacyOverridden, false);
+    assert.equal(fs.existsSync(path.join(out.delivery_dir, 'video')), false);
+    assert.equal(r.stdout.includes('op ledger'), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

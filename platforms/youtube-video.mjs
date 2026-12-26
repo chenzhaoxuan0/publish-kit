@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as cfg from '../lib/config.mjs';
-import { loadDriverJob, createFieldsReport } from '../lib/driver-contract.mjs';
+import { loadDriverJob, writeSlotResult, createFieldsReport } from '../lib/driver-contract.mjs';
 
 const STEP = 'youtube-video';
 const UPLOAD_INIT_URL = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
@@ -85,7 +85,8 @@ export function buildYoutubeVideoRequest({
 
   // Review safety guard: ALWAYS force private unless explicit auto mode without publishAt override
   const isReview = String(mode || 'review').toLowerCase() !== 'auto';
-  const requestedPrivacy = privacyStatus ? String(privacyStatus).trim() : 'private';
+  const requestedRaw = privacyStatus ? String(privacyStatus).trim() : '';
+  const requestedPrivacy = requestedRaw || 'private';
   const effectivePrivacy = isReview || publishAt ? 'private' : requestedPrivacy;
   const status = { privacyStatus: effectivePrivacy };
   if (publishAt) status.publishAt = String(publishAt).trim();
@@ -99,7 +100,9 @@ export function buildYoutubeVideoRequest({
   return {
     initUrl: `${UPLOAD_INIT_URL}${notifyParam}`,
     body: { snippet, status },
-    forcedPrivate: isReview && requestedPrivacy !== 'private',
+    forcedPrivate: Boolean(isReview),
+    privacyOverridden: Boolean((isReview || publishAt) && requestedRaw && requestedRaw !== 'private'),
+    requestedPrivacyStatus: requestedRaw || null,
   };
 }
 
@@ -168,6 +171,8 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
     initUrl: req.initUrl,
     body: req.body,
     forcedPrivate: req.forcedPrivate,
+    privacyOverridden: req.privacyOverridden,
+    requestedPrivacyStatus: req.requestedPrivacyStatus,
     videoPath: videoPath ? path.basename(videoPath) : '',
     thumbnail: opts.cover ? path.basename(String(opts.cover)) : null,
     subtitles: opts.subtitles ? path.basename(String(opts.subtitles)) : null,
@@ -175,7 +180,15 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
   };
 
   if (dryRun) {
-    return { ok: true, code: 'API_DRY_RUN_READY', dryRun: true, plan };
+    return {
+      ok: true,
+      code: 'API_DRY_RUN_READY',
+      dryRun: true,
+      forcedPrivate: req.forcedPrivate,
+      privacyOverridden: req.privacyOverridden,
+      requestedPrivacyStatus: req.requestedPrivacyStatus,
+      plan,
+    };
   }
 
   const creds = resolveYoutubeCredentials({ env });
@@ -184,6 +197,9 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
       ok: false,
       code: 'CREDENTIALS_REQUIRED',
       error: 'Missing YOUTUBE_ACCESS_TOKEN or YOUTUBE_CLIENT_ID/YOUTUBE_CLIENT_SECRET/YOUTUBE_REFRESH_TOKEN',
+      forcedPrivate: req.forcedPrivate,
+      privacyOverridden: req.privacyOverridden,
+      requestedPrivacyStatus: req.requestedPrivacyStatus,
       plan,
     };
   }
@@ -302,6 +318,8 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
     url: videoId ? `https://youtu.be/${videoId}` : '',
     privacyStatus: req.body.status.privacyStatus,
     forcedPrivate: req.forcedPrivate,
+    privacyOverridden: req.privacyOverridden,
+    requestedPrivacyStatus: req.requestedPrivacyStatus,
     applied,
     skipped,
   };
@@ -330,13 +348,18 @@ if (isMain && !globalThis.__OP_NO_AUTORUN) {
   const job = args['job-file'] ? loadDriverJob({ opArgs: { jobFile: args['job-file'] } }) : null;
   const f = job?.fields || {};
   const a = job?.assets || {};
+  let bodyFile = args['body-file'] || f.body_file || '';
+  if (bodyFile && !path.isAbsolute(bodyFile) && job?.job_file) {
+    bodyFile = path.join(path.dirname(path.dirname(job.job_file)), bodyFile);
+  }
+  const fieldsReport = createFieldsReport(job?.field_sources, job?.required_fields, job?.provided_fields);
   const res = await uploadYoutubeVideo({
     mode: args.mode || 'review',
     dryRun: Boolean(args['dry-run']),
     video: args.video || a.video?.path || a.video || '',
     title: args.title || f.title || '',
     body: args.body !== undefined ? args.body : f.body,
-    bodyFile: args['body-file'] || f.body_file,
+    bodyFile: bodyFile || undefined,
     tags: f.tags,
     categoryId: f.category_id,
     privacyStatus: f.privacy_status,
@@ -355,10 +378,27 @@ if (isMain && !globalThis.__OP_NO_AUTORUN) {
     subtitlesLanguage: f.subtitles_language,
     subtitlesName: f.subtitles_name,
   });
-  const fieldsReport = createFieldsReport(job?.field_sources, job?.required_fields, job?.provided_fields);
-  if (args['result-json']) {
-    fs.mkdirSync(path.dirname(args['result-json']), { recursive: true });
-    fs.writeFileSync(args['result-json'], JSON.stringify({ step: STEP, ...res, report: fieldsReport.finalize([]) }, null, 2), 'utf8');
+  const sideEffect =
+    res.code === 'API_DRY_RUN_READY' || res.code === 'CREDENTIALS_REQUIRED' || res.code === 'VIDEO_MISSING'
+      ? 'none'
+      : res.ok
+        ? (res.privacyStatus === 'private' ? 'draft' : 'publish_clicked')
+        : 'none';
+  const resultFile = args['result-json'] || '';
+  const receiptFile = job?.receipt_file || '';
+  if (resultFile || receiptFile) {
+    writeSlotResult({
+      resultFile,
+      receiptFile,
+      job,
+      endpoint: job?.allowed_endpoint || (args.mode === 'auto' ? 'auto_publish' : 'review'),
+      status: res.ok ? 'ready' : 'error',
+      ok: Boolean(res.ok),
+      sideEffect,
+      failure: res.ok ? null : (res.error || res.code || 'youtube_video_failed'),
+      fieldsReport: fieldsReport.finalize([]),
+      extra: { step: STEP, ...res },
+    });
   }
   console.log(JSON.stringify(res, null, 2));
   process.exit(res.ok ? 0 : res.code === 'CREDENTIALS_REQUIRED' ? 10 : 1);

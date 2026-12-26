@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] - 2026-12-26
+
+### Fixed
+- **Canonical receipt 与 `API_DRY_RUN_READY` 编排闭环（F1）**：`platforms/x-post.mjs` 与 `platforms/youtube-video.mjs` 统一调用 `writeSlotResult` 落盘 `.ego-out/<slot>.attempt<N>.receipt.json`（覆盖成功与预网失败）；`API_DRY_RUN_READY` 视为安全成功（exit `0`）并正确回填 `receipt_paths`。
+- **结构化诊断透传与退出码区分（F2）**：编排层原样保留驱动 `code` / `error` / `reason`（如 `CREDENTIALS_REQUIRED` 及其缺失环境变量列表，不再被压扁为 `退出码 10`）；严格区分 API `CREDENTIALS_REQUIRED` 与浏览器 `LOGIN_REQUIRED`（`next_action: CONFIGURE_API_CREDENTIALS`）。
+- **允许纯文本 `x.post`（F3）**：预检不再要求 `x.post` 提供 `assets.images`；真正需要图集的目标在缺失时给出精确 v2 JSON 路径（`targets["<target>"].assets.images`）。
+- **无歧义 `forcedPrivate` 审计标记（F4）**：`youtube.video --mode review` 明确输出 `forcedPrivate: true`、`privacyOverridden` 与 `requestedPrivacyStatus`。
+- **无状态暂存隔离与清理（F5）**：`PUBLISH_KIT_HOME` 存在时改写至 `PUBLISH_KIT_HOME/.stateless-runs/<runId>`；`--dry-run` 零残留；实跑结束后自动清理重媒体拷贝目录（除非 `OP_KEEP_STAGE=1`）。
+- **移除无状态错误文案中的内部 CLI 泄露（F6）**：不再提示外部不可用的 `op ledger release / confirm`。
+
+### Changed
+- **冷启动文档打磨（F7/F8）**：`README.md` 拆分零浏览器 API 快速上手与浏览器渠道示例，补充 `--version`、`--dry-run` 预检指引、完整退出码表（`0/2/10/11/20`）、环境变量卫生提示与 API 耗时脚注（同步更新 `SKILL.md` 与 `troubleshooting.md`）。
+
 ## [2.2.0] - 2026-12-26
 
 ### Added

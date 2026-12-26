@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as cfg from '../lib/config.mjs';
-import { loadDriverJob, createFieldsReport } from '../lib/driver-contract.mjs';
+import { loadDriverJob, writeSlotResult, createFieldsReport } from '../lib/driver-contract.mjs';
 
 const STEP = 'x-post';
 const TWEETS_URL = 'https://api.x.com/2/tweets';
@@ -263,12 +263,17 @@ if (isMain && !globalThis.__OP_NO_AUTORUN) {
   const job = args['job-file'] ? loadDriverJob({ opArgs: { jobFile: args['job-file'] } }) : null;
   const f = job?.fields || {};
   const a = job?.assets || {};
+  let bodyFile = args['body-file'] || f.body_file || '';
+  if (bodyFile && !path.isAbsolute(bodyFile) && job?.job_file) {
+    bodyFile = path.join(path.dirname(path.dirname(job.job_file)), bodyFile);
+  }
+  const fieldsReport = createFieldsReport(job?.field_sources, job?.required_fields, job?.provided_fields);
   const res = await postToX({
     mode: args.mode || 'review',
     confirmLiveApi: Boolean(args['confirm-live-api']),
     dryRun: Boolean(args['dry-run']),
     body: args.body !== undefined ? args.body : f.body,
-    bodyFile: args['body-file'] || f.body_file,
+    bodyFile: bodyFile || undefined,
     thread: f.thread,
     images: Array.isArray(a.images) ? a.images : [],
     video: a.video?.path || a.video || '',
@@ -280,10 +285,27 @@ if (isMain && !globalThis.__OP_NO_AUTORUN) {
     communityId: f.community_id,
     forSuperFollowersOnly: f.for_super_followers_only,
   });
-  const fieldsReport = createFieldsReport(job?.field_sources, job?.required_fields, job?.provided_fields);
-  if (args['result-json']) {
-    fs.mkdirSync(path.dirname(args['result-json']), { recursive: true });
-    fs.writeFileSync(args['result-json'], JSON.stringify({ step: STEP, ...res, report: fieldsReport.finalize([]) }, null, 2), 'utf8');
+  const sideEffect =
+    res.code === 'API_DRY_RUN_READY' || res.code === 'CREDENTIALS_REQUIRED'
+      ? 'none'
+      : res.ok
+        ? 'publish_clicked'
+        : 'none';
+  const resultFile = args['result-json'] || '';
+  const receiptFile = job?.receipt_file || '';
+  if (resultFile || receiptFile) {
+    writeSlotResult({
+      resultFile,
+      receiptFile,
+      job,
+      endpoint: job?.allowed_endpoint || (args.mode === 'auto' ? 'auto_publish' : 'review'),
+      status: res.ok ? 'ready' : 'error',
+      ok: Boolean(res.ok),
+      sideEffect,
+      failure: res.ok ? null : (res.error || res.reason || res.code || 'x_post_failed'),
+      fieldsReport: fieldsReport.finalize([]),
+      extra: { step: STEP, ...res },
+    });
   }
   console.log(JSON.stringify(res, null, 2));
   process.exit(res.ok ? 0 : res.code === 'CREDENTIALS_REQUIRED' ? 10 : 1);

@@ -1,4 +1,4 @@
-# publish-kit v2.2.0 排障速查
+# publish-kit v2.2.1 排障速查
 
 ## 常见现象与处置
 
@@ -8,7 +8,11 @@
 | `cover_ratio_unsupported_by_modal` | 知乎视频封面弹窗仅挂载横版 16:9 裁剪器，拒绝竖版 3:4 | 提供横版 16:9 封面（推荐 1280×720） |
 | `zhihu.video` 上传后 Toast 拦截 | 知乎视频前端硬门槛 ≥100KB（`102400` bytes） | 使用 ≥100KB 的合规视频文件 |
 | `mark_modal_still_open` / `mark_readback_timeout` | 知乎视频标记弹窗未关闭或读回未变更 | 查看 `diag`（`modalVisible`/`scopedVia`/`comboboxTexts`/`clickMethod`/`svgCheckPassed`/`confirmMethod`）定位真实 DOM |
-| `LOGIN_REQUIRED` (exit 10) | 登录态失效 | 请用户在浏览器窗口手动扫码，禁止自动重试或代点登录 |
+| `API_DRY_RUN_READY` (exit 0) | X API v2 无草稿箱端点，`--mode review` 硬拦并输出请求计划 | 正常安全完成；仅显式 `--mode auto` 且有凭据才发线上 |
+| `CREDENTIALS_REQUIRED` (exit 10) | 官方 API 通道缺少环境变量或仓外配置 | 按槽位 `error` 设置对应 env（如 `YOUTUBE_ACCESS_TOKEN`）；**非**浏览器登录问题 |
+| `LOGIN_REQUIRED` (exit 10) | 浏览器登录态失效 | 请用户在浏览器窗口手动扫码，禁止自动重试或代点登录 |
+| `SLOT_FAILED` / `PARTIAL_FAILURE` (exit 20) | 单槽或部分槽位失败 | 查看各槽位 `code`、`error` 与 `receipt_paths` 对应回执 JSON |
+| `INVALID_ARGS` (exit 2) | CLI 参数错误或 schema 参数不合法 | 按提示修正参数后重跑 |
 | `HANDOFF_TO_HUMAN` 附带警告文案 | 浏览器交割时的信息性提醒 | 非失败，停在发布按钮前交人工确认即可 |
 | `NO_SLOTS` | 无可执行槽位 | 检查 `dropped_slots` / `drop_reason` / `blocked_slots` |
 | `找不到 config.yaml` | 非 `--stateless` 模式下缺少外部配置 | 使用默认 `--stateless`，或将 `config.yaml` 放入 `defaultUserDataDir()` |
