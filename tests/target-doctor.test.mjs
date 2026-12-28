@@ -17,6 +17,7 @@ function isolated(fn) {
     PUBLISH_KIT_HOME: home,
     PUBLISH_KIT_CONFIG: path.join(home, 'config.yaml'),
     EGO_BROWSER_EXE: path.join(tmp, 'absent-ego.exe'),
+    LOCALAPPDATA: path.join(tmp, 'local'),
     OP_LEDGER_AUTO_COMMIT: '0',
   };
   for (const key of ['SystemRoot', 'PATH', 'TEMP', 'TMP', 'TMPDIR']) {
@@ -54,16 +55,16 @@ test('README starter and shipped example validate and preview without media or c
   }
   const browser = cli(10, 'doctor', demo);
   assert.ok(browser.checks.every((row) => row.code === 'BROWSER_REQUIRED'));
-  assert.equal(cli(10, 'doctor', '--browser', 'chrome').code, 'BROWSER_NOT_SUPPORTED');
+  assert.equal(cli(10, 'doctor', '--browser', 'chrome').code, 'CHROME_PROFILE_REQUIRED');
   cli(2, 'doctor', '--browser', 'chrome', '--chrome-profile', 'relative');
   const profile = path.join(cwd, 'dedicated-test-profile');
   const chrome = cli(11, 'doctor', demo, '--browser', 'chrome', '--chrome-profile', profile);
-  assert.ok(chrome.checks.every((row) => !row.ok && row.hint.includes('--browser')));
+  assert.ok(chrome.checks.every((row) => !row.ok && row.code === 'CHROME_PROFILE_INVALID' && row.hint.includes('--chrome-profile')));
   assert.ok(!JSON.stringify(chrome).includes(profile));
   assert.equal(fs.existsSync(profile), false);
   const blocked = cli(11, 'submit', demo, '--browser', 'chrome', '--dry-run');
   assert.equal(blocked.plan_slots.length, 0);
-  assert.ok(blocked.issues.some((i) => i.rule === 'browser_not_supported'));
+  assert.ok(blocked.issues.some((i) => i.rule === 'CHROME_PROFILE_REQUIRED'));
 }));
 
 test('doctor distinguishes local API credentials, request preview, and manual targets', () => isolated(({ cli, env }) => {
@@ -80,6 +81,38 @@ test('doctor distinguishes local API credentials, request preview, and manual ta
   assert.equal(ready.checks[3].code, 'PREVIEW_ONLY');
   assert.equal(ready.checks[4].code, 'MANUAL_ONLY');
   assert.ok(!ready.checks.some((c) => c.browser));
+}));
+
+test('synced kit includes the optional runtime, registered offline suites and Chrome CLI guards', () => isolated(({ cli, env }) => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(pkg.optionalDependencies['playwright-core'], '^1.51.0');
+  assert.equal(lock.packages['node_modules/playwright-core'].optional, true);
+  const runner = fs.readFileSync(path.join(root, 'tests/run-all.mjs'), 'utf8');
+  for (const file of ['contract', 'routing']) {
+    assert.ok(runner.includes('core/tests/chrome-' + file + '.test.mjs'));
+  }
+  for (const file of ['host', 'worker', 'browser', 'pages', 'task']) {
+    assert.ok(fs.statSync(path.join(root, 'lib/chrome-' + file + '.mjs')).isFile());
+  }
+  const profile = path.join(env.LOCALAPPDATA, 'publish-kit', 'chrome-test-profile');
+  const flags = ['--browser', 'chrome', '--chrome-profile', profile];
+  env.X_TRANSPORT = 'api';
+  const api = cli(0, 'doctor', '--targets', 'x.post,xiaohongshu.note', ...flags);
+  assert.deepEqual(api.checks.map(c => c.transport), ['api', 'none']);
+  assert.equal(cli(10, 'doctor', '--targets', 'toutiao.post', ...flags, '--mode', 'auto').code, 'CHROME_REVIEW_ONLY');
+  cli(0, 'init', '--targets', 'toutiao.post');
+  fs.mkdirSync(profile, { recursive: true });
+  const lockFile = path.join(profile, 'SingletonLock');
+  fs.writeFileSync(lockFile, 'reserved');
+  assert.equal(cli(11, 'doctor', 'publish.json', ...flags).code, 'CHROME_PROFILE_BUSY');
+  for (const args of [['validate', 'publish.json'], ['submit', 'publish.json', '--dry-run']]) {
+    const blocked = cli(11, ...args, ...flags);
+    assert.equal(blocked.targets['toutiao.post'].transport, 'chrome');
+    assert.equal(blocked.targets['toutiao.post'].code, 'CHROME_PROFILE_BUSY');
+    assert.equal(blocked.staging_dir, undefined);
+  }
+  assert.equal(fs.readFileSync(lockFile, 'utf8'), 'reserved');
 }));
 
 test('missing init files are actionable, a blocked submit has no staging, and doctor follows the actual route', () => isolated(({ cli, cwd }) => {

@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { inspectTargets } from './target-doctor.mjs';
+import { inspectTargets } from '../core/lib/target-doctor.mjs';
 import { submitBundle, validateBundlePlan } from '../core/lib/publish-engine.mjs';
 import { listTargets, getTargetSpec } from '../core/lib/schema-loader.mjs';
 import { writeMinimalV2PublishJson } from '../core/lib/init-publish.mjs';
@@ -48,11 +48,14 @@ Commands:
   schema show <id>     Print full JSON schema for a target id
   matrix [--check]     Generate or drift-check docs/capability-matrix.md
   scaffold-target <id> Generate target scaffold (schema + driver + test)
-  doctor [path] [--targets csv] [--browser ego-lite] Check local prerequisites for the selected routes
+  doctor [path] [--targets csv] Check local prerequisites for the selected routes
   doctor --probe-api [csv] Optional online API auth probe (youtube,x)
   install-skill        Install bundled Agent Skill into local skills directory
 
 Global options:
+  --browser ego-lite|chrome  Browser routes only (default ego-lite). Chrome is experimental.
+  --chrome-profile <path>    Dedicated absolute path under local publish-kit, e.g. chrome-test-profile
+  --mode review              Required for Chrome. Manual handoff only. No publishing or scheduling.
   --json               Print structured JSON output
   -v, --version        Show version
   -h, --help           Show this help`;
@@ -99,7 +102,7 @@ function parseFlags(argv) {
       pos.push(a);
     }
   }
-  if (flags['chrome-profile'] && (flags.browser !== 'chrome' || !path.isAbsolute(flags['chrome-profile']))) {
+  if (flags['chrome-profile'] && ((flags.browser ?? process.env.PUBLISH_KIT_BROWSER) !== 'chrome' || !path.isAbsolute(flags['chrome-profile']))) {
     return { error: '--chrome-profile requires --browser chrome and an absolute dedicated profile path.' };
   }
   return { pos, flags };
@@ -225,16 +228,16 @@ async function main() {
     const probeSpec = flags['probe-api'];
     let exitCode = 0;
     let probeLines = '';
-    if (pos.length || flags.targets || flags.browser) {
+    if (pos.length || flags.targets || flags.browser || flags['chrome-profile'] || (!probeSpec && process.env.PUBLISH_KIT_BROWSER)) {
       if (probeSpec || pos.length > 1) {
         const msg = 'Use doctor [publish.json] [--targets csv] separately from --probe-api.';
         out(Boolean(flags.json), { ok: false, exitCode: 2, error: msg }, msg);
         process.exit(2);
       }
       const ids = flags.targets?.split(',').map((s) => s.trim()) || [];
-      const browserOptions = { browser: flags.browser || 'ego-lite', chromeProfile: flags['chrome-profile'] };
+      const browserOptions = { browser: flags.browser, chromeProfile: flags['chrome-profile'], mode: flags.mode || 'review' };
       const plan = pos[0] ? await validateBundlePlan({
-        bundlePath: path.resolve(pos[0]), targets: ids, mode: flags.mode || 'review',
+        bundlePath: path.resolve(pos[0]), targets: ids,
         stateless: !flags['no-stateless'], ...browserOptions,
       }) : null;
       const checks = inspectTargets({ ids, plan, ...browserOptions });
@@ -343,7 +346,7 @@ async function main() {
       bundlePath: path.resolve(pos[0]),
       targets: flags.targets?.split(',').map((s) => s.trim()) || null,
       mode: flags.mode || 'review',
-      browser: flags.browser || 'ego-lite',
+      browser: flags.browser,
       chromeProfile: flags['chrome-profile'],
       dryRun: Boolean(flags['dry-run']),
       checkOnly: Boolean(flags['check-only']),

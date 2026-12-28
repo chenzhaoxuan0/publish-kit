@@ -15,7 +15,11 @@ AI Agent 操作说明（人类用户请读 [README.md](README.md)）。聚焦版
 
 ---
 
-## 标准单文件工作流（v2.2.0）
+## Chrome 实验通道
+
+默认使用 EgoLite。Chrome 导航保护尚待复测，仅可离线检查。用 Node 20 以上和可选 playwright-core，给 doctor、validate、submit --dry-run 同时传 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。不接管窗口，不自动授权、付费、排期或发布。人工保存交接页并正常关闭专属窗口后才能复用。官方 API 和人工备料单独判断。
+
+## 标准单文件工作流
 
 ```bash
 # 生成最小单文件 publish.json v2（可选）

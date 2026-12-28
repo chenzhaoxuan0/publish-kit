@@ -32,7 +32,24 @@ node bin/publish-kit.mjs doctor --targets toutiao.post --browser ego-lite --json
 node bin/publish-kit.mjs doctor --targets youtube.video,wechat.newspic --json
 ```
 
-`doctor` 只检查本地前置条件，未验证登录或网络权限。未安装 EgoLite 或未设置 API 凭据时会给出对应提示并返回非零。浏览器目标需要 EgoLite，可设置 `EGO_BROWSER_EXE`，登录由本人完成。Chrome 独立配置目录尚未接入，指定 `--browser chrome` 不会回退到其他浏览器。纯 API 和人工交接目标不要求安装 EgoLite。
+`doctor` 只检查本地前置条件，未验证登录或网络权限。默认浏览器为 EgoLite，可设置 `EGO_BROWSER_EXE`。纯 API 和人工备料目标无需浏览器。缺少所选通道的依赖时会返回非零。
+
+### Chrome 实验通道（当前仅做离线验收）
+
+**导航后的发布保护尚待修复和复测，请勿用于真实站点。** 下面的 PowerShell 示例沿用快速上手的 JSON，不打开浏览器。Chrome 通道要求 Node.js 20 以上、标准位置安装的 Google Chrome 稳定版和可选的 `playwright-core`。无需下载 Chromium。只用默认通道时可运行 `npm ci --omit=optional --ignore-scripts`。
+
+```powershell
+npm ci --include=optional --ignore-scripts
+$dir = Join-Path $env:LOCALAPPDATA 'publish-kit\chrome-test-profile'
+$review = @('--browser', 'chrome', '--chrome-profile', $dir, '--mode', 'review', '--json')
+node bin/publish-kit.mjs doctor browser-demo.json @review
+node bin/publish-kit.mjs validate browser-demo.json @review
+node bin/publish-kit.mjs submit browser-demo.json --dry-run @review
+```
+
+- 也可在当前进程设置 `PUBLISH_KIT_BROWSER=chrome` 和 `PUBLISH_KIT_CHROME_PROFILE`。显式参数优先。Windows 只用当前用户本地应用数据下的 `publish-kit\chrome-名称-profile` 专属绝对路径，名称可用英文字母和数字。其他系统使用 `~/.config/publish-kit` 下相同形式的绝对路径。禁止日常目录、链接、调试端口、复制登录数据或接管窗口。
+- 自检只查看本地文件和可见的锁标记。启动仍可能报告 `CHROME_PROFILE_BUSY_OR_LAUNCH_FAILED`。待保护验收后，首次使用由本人在专属窗口登录、验证和授权。先人工检查、保存所有交接页，再正常关闭该目录的全部窗口，下次指定原目录即可复用登录状态。不要强关、删锁或自动重试。
+- Chrome 仅处理 `review` 浏览器目标。同批串行，共用专属窗口，逐目标留页交人。可能上传素材或生成草稿，禁止付费、排期与发布。失败不切换浏览器。API 和人工目标独立决策，混合批次仍会处理有效目标，请先核对 `targets`。要检查 X 的浏览器路线请显式指定 `fields.transport="browser"`。
 
 ### 视频和官方 API 示例
 

@@ -33,20 +33,11 @@ runtime:
   #    与其他 ego 应用前缀隔离，可与多套任务并行运行。
   space_prefix: "pk"
 
-  # 以下 Chrome 参数仅预留，当前版本不能通过设置这些值启用 Chrome。
-  # 浏览器通道使用 EgoLite，可用 EGO_BROWSER_EXE 指定可执行文件。
-  # CDP 调试端口。
-  # 注意：Windows 上靠近动态端口段的固定端口可能被系统保留导致起不来，
-  #      换端口前先跑 `netsh interface ipv4 show excludedportrange protocol=tcp` 查一下。
-  cdp_url: "http://127.0.0.1:39223"
-
-  # Chrome 可执行文件路径（预留）。
-  chrome_path: ""
-
-  # 专用浏览器 profile 目录，登录态全存在这里。
-  # 必须用独立目录：Chrome 136+ 禁止在默认用户数据目录上开 CDP 端口。
-  # 目录一旦定下就别移动，登录态会一直复用。
-  profile_dir: "~/.publish-profile"
+  # 默认 EgoLite，可用 EGO_BROWSER_EXE 指定可执行文件。
+  # Chrome 实验通道只接受 CLI 参数或进程环境变量，不从此文件选择目录。
+  # 仅离线检查 --browser chrome --mode review --chrome-profile <专属绝对路径>。
+  # PUBLISH_KIT_BROWSER 与 PUBLISH_KIT_CHROME_PROFILE 的设置方法见 README。
+  # 禁止日常用户目录、链接和调试端口。登录由本人完成。
 
 content:
   # 你的内容领域（AI 科技 / 财经 / 美食…）。init 会问这一项，
