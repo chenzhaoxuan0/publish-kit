@@ -46,7 +46,9 @@ npm test
 
 ## 关键回执语义
 
-- `VALIDATE_FAILED` / `PLAN_BLOCKED`（exit 11）：校验或体检未过，零开浏览器，按 `issues` / `blocked_slots` 回报。
+- `init` 只写 JSON。先按 `required_files` 补齐真实素材，再校验。
+- `VALIDATE_FAILED` / `PLAN_BLOCKED` / `PARTIAL_PLAN_BLOCKED`（exit 11）表示校验或预演存在阻断，按 `targets` 和 `blocked_slots` 回报。
+- `PARTIAL_BLOCKED_AND_COMPLETED`（exit 20）表示有目标已执行，另有目标被阻断。逐项查回执，勿整批重跑。
 - `LOGIN_REQUIRED`（exit 10）：登录态失效，请用户在浏览器窗口手动扫码。
 - `HANDOFF_TO_HUMAN`（`HANDOFF_READY`）：已填好表单并交割给用户，**等待人工点击发布**（不是失败）；伴随的 `review` 警告文案属信息性交割提示。
 - `NO_SLOTS`：0 个可运行槽位执行（`next_action=REPORT_AND_STOP`），查看 `dropped_slots` / `drop_reason` / `blocked_slots`。

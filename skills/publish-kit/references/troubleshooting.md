@@ -4,7 +4,8 @@
 
 | 现象 | 根因 | 处置 |
 |---|---|---|
-| `VALIDATE_FAILED` / `PLAN_BLOCKED` (exit 11) | 必填字段缺失、媒体魔数/宽高比/最小体积不符 | 按 JSON `issues` / `blocked_slots` 修正 `publish.json` 或媒体文件 |
+| `VALIDATE_FAILED` / `PLAN_BLOCKED` / `PARTIAL_PLAN_BLOCKED` (exit 11) | 校验或预演中部分或全部目标阻断 | 按 `targets`、`issues` 和 `blocked_slots` 修正。init 仅写 JSON，须自行准备 `required_files` 中缺失的素材 |
+| `PARTIAL_BLOCKED_AND_COMPLETED` (exit 20) | 执行时有目标已成功，另有目标被阻断 | 先核对每项回执，勿整批重跑 |
 | `cover_ratio_unsupported_by_modal` | 知乎视频封面弹窗仅挂载横版 16:9 裁剪器，拒绝竖版 3:4 | 提供横版 16:9 封面（推荐 1280×720） |
 | `zhihu.video` 上传后 Toast 拦截 | 知乎视频前端硬门槛 ≥100KB（`102400` bytes） | 使用 ≥100KB 的合规视频文件 |
 | `mark_modal_still_open` / `mark_readback_timeout` | 知乎视频标记弹窗未关闭或读回未变更 | 查看 `diag`（`modalVisible`/`scopedVia`/`comboboxTexts`/`clickMethod`/`svgCheckPassed`/`confirmMethod`）定位真实 DOM |
@@ -16,7 +17,7 @@
 | `SLOT_FAILED` / `PARTIAL_FAILURE` (exit 20) | 单槽或部分槽位失败 | 查看各槽位 `code`、`error` 与 `receipt_paths` 对应回执 JSON |
 | `INVALID_ARGS` (exit 2) | CLI 参数错误或 schema 参数不合法 | 按提示修正参数后重跑 |
 
-> **多目标退出码优先级**：当所有失败槽位均为登录/凭据缺失时，退出码 `10`（`LOGIN_REQUIRED` / `CREDENTIALS_REQUIRED`）优先于 `20`（`SLOT_FAILED`）；仅当存在非鉴权类执行失败时返回 `20`。
+> 实际执行发生登录或凭据问题时可能返回 10。仅人工备料并有阻断时返回 11。逐项检查结果，不能仅凭退出码判断是否已有平台操作。
 | `HANDOFF_TO_HUMAN` 附带警告文案 | 浏览器交割时的信息性提醒 | 非失败，停在发布按钮前交人工确认即可 |
 | `NO_SLOTS` | 无可执行槽位 | 检查 `dropped_slots` / `drop_reason` / `blocked_slots` |
 | `找不到 config.yaml` | 非 `--stateless` 模式下缺少外部配置 | 使用默认 `--stateless`，或将 `config.yaml` 放入 `defaultUserDataDir()` |

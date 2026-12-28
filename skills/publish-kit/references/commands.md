@@ -4,7 +4,7 @@
 
 | 命令 | 说明 |
 |---|---|
-| `init --targets <csv> [--out <file>] [--json]` | 生成可通过 `validate` 的最小单文件 `publish.json` v2 |
+| `init --targets <csv> [--out <file>] [--json]` | 只生成 JSON 模板。按 `required_files` 提供真实素材后再校验 |
 | `validate <publish.json\|dir> [--targets a,b] [--json]` | 校验单文件 `publish.json` v2（默认 `--stateless`） |
 | `submit <publish.json\|dir> [--targets a,b] [--mode review\|draft\|auto] [--dry-run] [--check-only] [--no-stateless] [--json]` | 执行填单或官方 API 分发（默认 `--stateless`，零 `config.yaml`、停在发布按钮前） |
 | `schema list [--json]` | 列出 22 个 SSOT 目标（19 自动 + 3 人工） |
@@ -15,6 +15,22 @@
 | `install-skill [--agent agents\|claude\|codex\|cursor\|all] [--dir <path>] [--dry-run] [--json]` | 安装 Agent Skill 到本地目录（兼容 `--target` 别名） |
 | `--version` / `-v` `[--json]` | 输出版本信息 |
 | `--help` / `-h` | 显示帮助 |
+
+## 冷启动与阻断
+
+在发行库根目录运行以下命令。使用尚未存在的输出路径。纯文字示例无需素材或凭据。
+
+```bash
+node bin/publish-kit.mjs init --targets toutiao.post,x.post --out browser-demo.json --json
+node bin/publish-kit.mjs validate browser-demo.json --json
+node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
+```
+
+对于 `init --targets youtube.video,weibo.post --out media-demo.json --json`，请自行在 JSON 旁准备 `media/clip.mp4`（视频）和 `media/img-01.png`（首张图），也可按实际文件改写 `assets.video` 和 `assets.images[0]`。确认路径后运行 `validate media-demo.json` 和 `submit media-demo.json --dry-run`。生成器不创建素材，不验证文件内容。
+
+`doctor [publish.json] [--targets csv]` 按目标检查本地前置条件。默认 EgoLite。Chrome 实验通道仅离线验收，给 doctor、validate 和 submit --dry-run 传入相同的 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。
+
+校验和预演只要有目标阻断就返回 11。预演中 `PARTIAL_PLAN_BLOCKED` 表示部分阻断，`PLAN_BLOCKED` 表示全部阻断。实际执行时全阻断返回 11，部分驱动成功并有目标被阻断则返回 20（`PARTIAL_BLOCKED_AND_COMPLETED`）。仅人工备料并有阻断时为 11。查看 `targets`、`blocked_slots` 和 `receipt_paths`，勿重跑已触达的目标。
 
 ## npm scripts
 

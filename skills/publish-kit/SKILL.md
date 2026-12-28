@@ -47,6 +47,7 @@ node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 - Out-of-repo isolation (`.env` & `screenshots/`): credentials live strictly via env or `<PUBLISH_KIT_HOME>/.env` / `config.yaml` (`%LOCALAPPDATA%\publish-kit\.env` on Windows, `~/.config/publish-kit/.env` on POSIX; check exact path via `doctor --json` `envFilePath`; strictly refuses `.env` from a git repo cwd). Screenshots resolve via `__OP_ARGS__.screenshot_dir` > `OP_SCREENSHOT_DIR` > explicit `config.yaml` > `<PUBLISH_KIT_HOME>/screenshots` (bare `PUBLISH_KIT_HOME` without `config.yaml` never throws; zero repo writes).
 - Hygiene: unset `X_*` / `YOUTUBE_*` / `WECHAT_*` in shared shells/CI when testing credential-less preflight (`x.post --mode review` still never posts live even if `X_*` is set).
 - `x.post` accepts **text-only** posts (`assets.images` and `assets.video` are optional).
+- `init` writes only the JSON starter. Before validating media targets, provide real files relative to that JSON or edit the asset paths. For `youtube.video`, provide `media/clip.mp4`. For `weibo.post`, provide `media/img-01.png`. Check each entry in `required_files`. Zhihu video requires a 16:9 landscape cover, including when using the legacy `cover_3x4` key.
 
 ## Hard Safety Rules / 不可打破红线
 
@@ -64,10 +65,10 @@ node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 | `0` | `HANDOFF_READY` / `API_DRY_RUN_READY` / `VALIDATE_OK` / `DRY_RUN_OK` | Success (form handed off before Publish, X review dry-run ready, or validation/dry-run OK) |
 | `2` | `INVALID_ARGS` | Invalid CLI arguments or schema error |
 | `10` | `LOGIN_REQUIRED` (browser) / `CREDENTIALS_REQUIRED` (API) | Auth missing: browser needs manual scan; API reports missing env vars in per-slot `error` (NOT browser login!) |
-| `11` | `PLAN_BLOCKED` / `VALIDATE_FAILED` | Failed offline validation/preflight; zero browser opened |
-| `20` | `SLOT_FAILED` / `PARTIAL_FAILURE` | One or more slots failed; inspect per-slot `code`, `error`, and `receipt_paths` |
+| `11` | `PLAN_BLOCKED` / `PARTIAL_PLAN_BLOCKED` / `VALIDATE_FAILED` | Any blocked target during validation or dry-run. No dispatch. Also returned for a fully blocked execution. |
+| `20` | `PARTIAL_BLOCKED_AND_COMPLETED` / `SLOT_FAILED` / `PARTIAL_FAILURE` | Real execution processed valid targets with other targets blocked, or encountered a driver failure. Check `targets`, `blocked_slots`, `results` and `receipt_paths`. |
 
-> **Aggregate precedence**: in multi-target runs, exit `10` (`LOGIN_REQUIRED` / `CREDENTIALS_REQUIRED`) takes precedence over `20` (`SLOT_FAILED`) when every failing slot is an auth/credential prerequisite so callers see the actionable root cause immediately; `20` is returned when any slot hits a non-auth execution failure.
+> Authentication failures can return 10. Manual-only preparation alongside blocked targets returns 11 (`PARTIAL_MANUAL_WITH_BLOCKED`). Never retry the whole batch after partial completion.
 
 - `HANDOFF_TO_HUMAN` (`HANDOFF_READY`): form filled and handed off before Publish (**success**, not failure).
 - `NO_SLOTS`: 0 runnable slots; inspect `dropped_slots` / `drop_reason` / `blocked_slots`.

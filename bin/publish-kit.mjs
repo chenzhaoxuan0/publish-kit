@@ -43,7 +43,7 @@ Usage:
 Commands:
   init --targets <csv> Generate a v2 starter and list required files (--out <file>)
   validate <path>      Check target requirements and routes offline (--targets csv, --mode review|draft|auto)
-  submit <path>        Submit publish.json (--stateless default ON; stops before Publish)
+  submit <path>        Use --dry-run for an offline preview. Real review may upload or save drafts.
   schema list          List all 22 SSOT target schemas (19 auto + 3 manual)
   schema show <id>     Print full JSON schema for a target id
   matrix [--check]     Generate or drift-check docs/capability-matrix.md
@@ -60,16 +60,19 @@ Global options:
   -v, --version        Show version
   -h, --help           Show this help`;
 
-const INIT_HELP = `publish-kit init — Generate minimal valid v2 single-file publish.json
+const INIT_HELP = `publish-kit init — Write a v2 JSON starter only. Media files are never created.
 
 Usage:
   publish-kit init --targets <csv> [--out <file>] [--json]
 
 Options:
-  --targets <csv>      Comma-separated target IDs (e.g. toutiao.post,youtube.video,x.post)
+  --targets <csv>      Text-only preview without credentials: toutiao.post,x.post
   --out <file>         Output file path (default: publish.json)
   --json               Print structured JSON output
-  -h, --help           Show this help`;
+  -h, --help           Show this help
+
+For youtube.video supply media/clip.mp4. For weibo.post supply media/img-01.png.
+Paths are relative to the generated JSON file. Check required_files before validate.`;
 
 function parseFlags(argv) {
   const pos = [];
@@ -115,6 +118,8 @@ function out(jsonMode, payload, text) {
 
 function planText(res) {
   const lines = [res.code || 'FAILED'];
+  if (res.code === 'PARTIAL_PLAN_BLOCKED') lines.push('预演部分阻断（11），未执行任何目标。');
+  if (res.code === 'PARTIAL_BLOCKED_AND_COMPLETED') lines.push('部分目标已执行（20），请逐项核对回执，勿重跑已触达目标。');
   if (res.error || res.diagnosis) lines.push(res.error || res.diagnosis);
   for (const [id, t] of Object.entries(res.targets || {})) {
     const result = res.results?.find((r) => r.slot === t.slot);
@@ -161,10 +166,15 @@ async function main() {
     }
     try {
       const res = writeMinimalV2PublishJson({ targets: flags.targets, outPath: flags.out || 'publish.json' });
+      const missing = res.required_files.some(f => !f.present);
+      const hint = missing
+        ? '仅生成 JSON。请按相对路径提供真实素材或修改 assets，路径相对 JSON 所在目录，然后运行 validate。'
+        : '仅生成 JSON，未校验或发布。请运行 validate 和 submit --dry-run。';
       out(
         Boolean(flags.json),
-        { ok: true, exitCode: 0, outPath: res.outPath, targets: res.targets, required_files: res.required_files },
-        ['INIT_OK ' + res.outPath, ...res.required_files.map((f) =>
+        { ok: true, exitCode: 0, outPath: res.outPath, targets: res.targets, required_files: res.required_files,
+          next_action: missing ? 'PROVIDE_MEDIA' : 'VALIDATE', hint },
+        ['INIT_OK ' + res.outPath, hint, ...res.required_files.map((f) =>
           f.field_path + ' → ' + f.file + (f.present ? '' : ' (请提供文件)'))].join('\n')
       );
       process.exit(0);

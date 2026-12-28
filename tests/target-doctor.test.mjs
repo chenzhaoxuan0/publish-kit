@@ -45,6 +45,7 @@ test('README starter and shipped example validate and preview without media or c
   const demo = 'browser-demo.json';
   const starter = cli(0, 'init', '--targets', 'toutiao.post,x.post', '--out', demo);
   assert.deepEqual(starter.required_files, []);
+  assert.equal(starter.next_action, 'VALIDATE');
   for (const file of [demo, path.join(root, 'docs/publish.example.json')]) {
     const valid = cli(0, 'validate', file);
     const dry = cli(0, 'submit', file, '--dry-run');
@@ -65,6 +66,26 @@ test('README starter and shipped example validate and preview without media or c
   const blocked = cli(11, 'submit', demo, '--browser', 'chrome', '--dry-run');
   assert.equal(blocked.plan_slots.length, 0);
   assert.ok(blocked.issues.some((i) => i.rule === 'CHROME_PROFILE_REQUIRED'));
+}));
+
+test('init lists exact missing media without creating any, mixed and fully blocked previews exit 11', () => isolated(({ cli, cwd }) => {
+  const file = 'media-demo.json';
+  const init = cli(0, 'init', '--targets', 'youtube.video,weibo.post,toutiao.post', '--out', file);
+  assert.equal(init.next_action, 'PROVIDE_MEDIA');
+  assert.deepEqual(init.required_files.map(f => [f.field_path, f.file, f.present]), [
+    ['targets.youtube.video.assets.video', 'media/clip.mp4', false],
+    ['targets.weibo.post.assets.images', 'media/img-01.png', false],
+  ]);
+  assert.deepEqual(fs.readdirSync(cwd), [file]);
+  const dry = cli(11, 'submit', file, '--dry-run');
+  assert.equal(dry.code, 'PARTIAL_PLAN_BLOCKED');
+  assert.deepEqual(dry.plan_slots.map(s => s.target), ['toutiao.post']);
+  for (const entry of init.required_files) {
+    assert.ok(dry.targets[entry.target].errors.some(e => e.field_path === entry.field_path && e.actual === entry.file));
+  }
+  assert.deepEqual(cli(11, 'validate', file).targets, dry.targets);
+  assert.equal(cli(11, 'submit', file, '--targets', 'youtube.video,weibo.post', '--dry-run').code, 'PLAN_BLOCKED');
+  assert.deepEqual(fs.readdirSync(cwd), [file]);
 }));
 
 test('doctor distinguishes local API credentials, request preview, and manual targets', () => isolated(({ cli, env }) => {

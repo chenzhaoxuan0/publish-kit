@@ -51,13 +51,19 @@ node bin/publish-kit.mjs submit browser-demo.json --dry-run @review
 - 自检只查看本地文件和可见的锁标记。启动仍可能报告 `CHROME_PROFILE_BUSY_OR_LAUNCH_FAILED`。待保护验收后，首次使用由本人在专属窗口登录、验证和授权。先人工检查、保存所有交接页，再正常关闭该目录的全部窗口，下次指定原目录即可复用登录状态。不要强关、删锁或自动重试。
 - Chrome 仅处理 `review` 浏览器目标。同批串行，共用专属窗口，逐目标留页交人。可能上传素材或生成草稿，禁止付费、排期与发布。失败不切换浏览器。API 和人工目标独立决策，混合批次仍会处理有效目标，请先核对 `targets`。要检查 X 的浏览器路线请显式指定 `fields.transport="browser"`。
 
-### 视频和官方 API 示例
+### 带素材的示例
+
+先选自己的真实素材。下面分别需要一个 MP4 和一张 PNG。运行 `init` 只会写入 JSON，退出 0 代表文件已生成。请在 JSON 旁创建 `media` 目录，补齐列出的文件，或将 JSON 中的路径改为同一稿件目录下已有的素材。完成这一步后再校验。
 
 ```bash
 node bin/publish-kit.mjs init --targets youtube.video --out api-demo.json --json
-# 先把自有视频放在 api-demo.json 同级的 media/clip.mp4，或修改 assets.video
+node bin/publish-kit.mjs init --targets weibo.post --out image-demo.json --json
+# 暂停，在 api-demo.json 旁提供 media/clip.mp4，在 image-demo.json 旁提供 media/img-01.png
+# 对应字段分别是 assets.video 和 assets.images[0]
 node bin/publish-kit.mjs validate api-demo.json --json
 node bin/publish-kit.mjs submit api-demo.json --dry-run --json
+node bin/publish-kit.mjs validate image-demo.json --json
+node bin/publish-kit.mjs submit image-demo.json --dry-run --json
 ```
 
 `init` 只生成 JSON，`required_files` 列出需要自行提供的相对路径。微博视频和视频号使用 `assets.cover_3x4` 或 `assets.cover`，视频号需短标题。知乎视频请用 `assets.cover` 指向横版 16:9 文件（例如 `media/cover-16x9.png`），旧字段 `assets.cover_3x4` 也要求横版 16:9。B 站视频使用 `assets.cover_4x3` 或 `assets.cover`，另需标题和标签。公众号长文 API 草稿需要 `assets.cover`。超过 2 万字符或指定网页专属控件的长文改走网页交接，`--mode draft` 会阻断这类请求。微博长文混排请核对图序和版式，知乎正文可以使用 GIF。
@@ -189,10 +195,10 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit x-preview.json --mode review --d
 | `0` | `HANDOFF_READY` / `API_DRY_RUN_READY` / `VALIDATE_OK` / `DRY_RUN_OK` | 成功：表单已就绪待人工发布、API dry-run 计划已生成或校验/预演通过 |
 | `2` | `INVALID_ARGS` | CLI 参数错误或 schema 参数不合法 |
 | `10` | `LOGIN_REQUIRED`（浏览器）/ `CREDENTIALS_REQUIRED`（API）/ `invalid_client_secret_format` | 鉴权缺失或格式异常：浏览器需用户手动扫码；API 通道请查看槽位 `code` / `error` 中提示的缺失环境变量或 pre-network `client_secret` 粘贴污染提示（零回显，非浏览器登录问题） |
-| `11` | `PLAN_BLOCKED` / `PARTIAL_PLAN_BLOCKED` / `VALIDATE_FAILED` | 校验或预演存在阻断，检查逐目标原因。全部阻断时不启动驱动 |
-| `20` | `SLOT_FAILED` / `PARTIAL_FAILURE` | 单槽或部分槽位失败，检查各槽位 `code`、`error` 与 `receipt_paths` |
+| `11` | `VALIDATE_FAILED` / `PLAN_BLOCKED` / `PARTIAL_PLAN_BLOCKED` | 校验或预演时部分、全部阻断均返回 11，不执行任何目标。实际执行时全阻断也返回 11 |
+| `20` | `PARTIAL_BLOCKED_AND_COMPLETED` / `SLOT_FAILED` / `PARTIAL_FAILURE` | 实际执行时，有目标被阻断且其他驱动已成功处理，或发生执行错误。检查 `targets`、`blocked_slots`、`results` 与 `receipt_paths`，勿整批重试 |
 
-> **多目标退出码优先级**：当所有失败槽位均为登录/凭据缺失时，退出码 `10`（`LOGIN_REQUIRED` / `CREDENTIALS_REQUIRED`）优先于 `20`（`SLOT_FAILED`），便于直接定位鉴权根因；仅当存在非鉴权类执行失败时返回 `20`。
+> 例外情况包括仅剩人工备料且有阻断（`PARTIAL_MANUAL_WITH_BLOCKED`，11），以及驱动失败均由登录或凭据问题引起（10）。按逐目标原因处理，已触达目标需要人工核对。
 
 ## 核心安全红线
 
@@ -216,7 +222,7 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit x-preview.json --mode review --d
 npm run check:matrix    # 校验 docs/capability-matrix.md 与 SSOT 零漂移
 npm run check:readme    # 校验 README.md CAPABILITY-OVERVIEW 自动块零漂移
 npm run check:secrets   # 脱敏与私密路径硬门禁（0 hits）
-npm test                # 7 套跨平台离线测试（Node 18/20/22）
+npm test                # 发行库原生用例与同步登记的核心离线用例
 ```
 
 ## 目录结构
