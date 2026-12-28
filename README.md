@@ -60,7 +60,7 @@ node bin/publish-kit.mjs validate api-demo.json --json
 node bin/publish-kit.mjs submit api-demo.json --dry-run --json
 ```
 
-`init` 只生成 JSON，`required_files` 列出需要自行提供的相对路径。微博视频、视频号、知乎视频使用 `assets.cover_3x4` 或 `assets.cover`，B 站视频使用 `assets.cover_4x3` 或 `assets.cover`，另需标题和标签。视频号需短标题。公众号长文 API 草稿需要 `assets.cover`。超过 2 万字符或指定网页专属控件的长文改走网页交接，`--mode draft` 会阻断这类请求。微博长文混排请核对图序和版式，知乎正文可以使用 GIF。
+`init` 只生成 JSON，`required_files` 列出需要自行提供的相对路径。微博视频和视频号使用 `assets.cover_3x4` 或 `assets.cover`，视频号需短标题。知乎视频请用 `assets.cover` 指向横版 16:9 文件（例如 `media/cover-16x9.png`），旧字段 `assets.cover_3x4` 也要求横版 16:9。B 站视频使用 `assets.cover_4x3` 或 `assets.cover`，另需标题和标签。公众号长文 API 草稿需要 `assets.cover`。超过 2 万字符或指定网页专属控件的长文改走网页交接，`--mode draft` 会阻断这类请求。微博长文混排请核对图序和版式，知乎正文可以使用 GIF。
 
 仅在换成真实稿件并核对计划后执行 `node bin/publish-kit.mjs submit browser-demo.json --mode review --json`。浏览器会打开填单页并停在发布前。公众号 API 会写入草稿，YouTube 会真实上传私密视频。X 默认使用浏览器，已配置 X API 凭据或选择 `fields.transport="api"` 时 review 只生成请求预览。小红书仅备料交人。
 
