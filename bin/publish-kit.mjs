@@ -22,8 +22,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { validateBundle } from '../core/lib/bundle-validator.mjs';
-import { submitBundle } from '../core/lib/publish-engine.mjs';
+import { inspectTargets } from './target-doctor.mjs';
+import { submitBundle, validateBundlePlan } from '../core/lib/publish-engine.mjs';
 import { listTargets, getTargetSpec } from '../core/lib/schema-loader.mjs';
 import { writeMinimalV2PublishJson } from '../core/lib/init-publish.mjs';
 import { defaultUserDataDir, envFilePath as cfgEnvFilePath, loadOutOfRepoEnvFile, paths as cfgPaths } from '../lib/config.mjs';
@@ -41,14 +41,15 @@ Usage:
   publish-kit <command> [options]
 
 Commands:
-  init --targets <csv> Generate minimal valid v2 publish.json (--out <file>)
-  validate <path>      Validate publish.json v2 (or directory containing publish.json)
+  init --targets <csv> Generate a v2 starter and list required files (--out <file>)
+  validate <path>      Check target requirements and routes offline (--targets csv, --mode review|draft|auto)
   submit <path>        Submit publish.json (--stateless default ON; stops before Publish)
   schema list          List all 22 SSOT target schemas (19 auto + 3 manual)
   schema show <id>     Print full JSON schema for a target id
   matrix [--check]     Generate or drift-check docs/capability-matrix.md
   scaffold-target <id> Generate target scaffold (schema + driver + test)
-  doctor [--probe-api [csv]] Check Node, schemas, user data dir; optional read-only API auth probe (youtube,x)
+  doctor [path] [--targets csv] [--browser ego-lite] Check local prerequisites for the selected routes
+  doctor --probe-api [csv] Optional online API auth probe (youtube,x)
   install-skill        Install bundled Agent Skill into local skills directory
 
 Global options:
@@ -86,9 +87,11 @@ function parseFlags(argv) {
       } else {
         flags['probe-api'] = 'youtube,x';
       }
-    } else if (a === '--targets' || a === '--mode' || a === '--out') {
+    } else if (['--targets', '--mode', '--out', '--browser', '--chrome-profile'].includes(a)) {
       const v = argv[++i];
       if (!v || v.startsWith('--')) return { error: `Missing value for ${a}` };
+      if (a === '--targets' && v.split(',').some((s) => !s.trim())) return { error: 'Invalid --targets' };
+      if (a === '--browser' && !['ego-lite', 'chrome'].includes(v)) return { error: 'Invalid --browser' };
       flags[a.slice(2)] = v;
     } else if (a.startsWith('--')) {
       return { error: `Unknown flag: ${a}` };
@@ -96,12 +99,27 @@ function parseFlags(argv) {
       pos.push(a);
     }
   }
+  if (flags['chrome-profile'] && (flags.browser !== 'chrome' || !path.isAbsolute(flags['chrome-profile']))) {
+    return { error: '--chrome-profile requires --browser chrome and an absolute dedicated profile path.' };
+  }
   return { pos, flags };
 }
 
 function out(jsonMode, payload, text) {
   if (jsonMode) console.log(JSON.stringify(payload));
   else console.log(text);
+}
+
+function planText(res) {
+  const lines = [res.code || 'FAILED'];
+  if (res.error || res.diagnosis) lines.push(res.error || res.diagnosis);
+  for (const [id, t] of Object.entries(res.targets || {})) {
+    const result = res.results?.find((r) => r.slot === t.slot);
+    lines.push([id, result?.outcome || t.status, t.transport, t.endpoint, t.side_effect, t.reason].filter(Boolean).join(' · '));
+    for (const item of t.warnings) lines.push('  ' + item.field_path + ' — ' + item.fix_hint);
+    if (result?.error) lines.push('  ' + result.error);
+  }
+  return lines.join('\n');
 }
 
 async function main() {
@@ -142,8 +160,9 @@ async function main() {
       const res = writeMinimalV2PublishJson({ targets: flags.targets, outPath: flags.out || 'publish.json' });
       out(
         Boolean(flags.json),
-        { ok: true, exitCode: 0, outPath: res.outPath, targets: res.targets },
-        `INIT_OK (${res.outPath}: ${res.targets.join(', ')})`
+        { ok: true, exitCode: 0, outPath: res.outPath, targets: res.targets, required_files: res.required_files },
+        ['INIT_OK ' + res.outPath, ...res.required_files.map((f) =>
+          f.field_path + ' → ' + f.file + (f.present ? '' : ' (请提供文件)'))].join('\n')
       );
       process.exit(0);
     } catch (e) {
@@ -177,7 +196,7 @@ async function main() {
   }
 
   if (cmd === 'doctor') {
-    const { flags, error } = parseFlags(rest);
+    const { flags, pos, error } = parseFlags(rest);
     if (error) {
       out(rest.includes('--json'), { ok: false, exitCode: 2, error }, `ERROR: ${error}`);
       process.exit(2);
@@ -206,6 +225,31 @@ async function main() {
     const probeSpec = flags['probe-api'];
     let exitCode = 0;
     let probeLines = '';
+    if (pos.length || flags.targets || flags.browser) {
+      if (probeSpec || pos.length > 1) {
+        const msg = 'Use doctor [publish.json] [--targets csv] separately from --probe-api.';
+        out(Boolean(flags.json), { ok: false, exitCode: 2, error: msg }, msg);
+        process.exit(2);
+      }
+      const ids = flags.targets?.split(',').map((s) => s.trim()) || [];
+      const browserOptions = { browser: flags.browser || 'ego-lite', chromeProfile: flags['chrome-profile'] };
+      const plan = pos[0] ? await validateBundlePlan({
+        bundlePath: path.resolve(pos[0]), targets: ids, mode: flags.mode || 'review',
+        stateless: !flags['no-stateless'], ...browserOptions,
+      }) : null;
+      const checks = inspectTargets({ ids, plan, ...browserOptions });
+      const failed = checks.find((c) => !c.ok);
+      report.checks = checks;
+      if (plan && !plan.ok) {
+        report.issues = plan.issues;
+        report.error = plan.error || plan.diagnosis;
+      }
+      report.ok = !failed && (!plan || plan.ok);
+      report.code = failed?.code || (plan?.error && plan.code) || (report.ok ? 'LOCAL_CHECKS_OK' : 'PLAN_BLOCKED');
+      exitCode = report.ok ? 0 : plan?.exit_code || (failed?.code === 'UNKNOWN_TARGET' ? 2 : 10);
+      probeLines = '\n' + [report.error, ...checks.map((c) =>
+        [c.target, c.transport, c.code, c.hint, c.note].filter(Boolean).join(' · '))].filter(Boolean).join('\n');
+    }
     if (probeSpec) {
       const wanted = String(probeSpec)
         .split(',')
@@ -287,48 +331,26 @@ async function main() {
     process.exit(2);
   }
 
-  if (cmd === 'validate') {
+  if (cmd === 'validate' || cmd === 'submit') {
     const { pos, flags, error } = parseFlags(rest);
-    if (error || !pos[0]) {
-      const msg = error || 'Missing publish.json path';
-      out(rest.includes('--json'), { ok: false, exitCode: 2, error: msg }, `ERROR: ${msg}`);
+    if (error || pos.length !== 1) {
+      const msg = error || 'Expected one publish.json path';
+      out(rest.includes('--json'), { ok: false, exitCode: 2, error: msg }, 'ERROR: ' + msg);
       process.exit(2);
     }
-    const targetsFilter = flags.targets ? String(flags.targets).split(',').map((s) => s.trim()).filter(Boolean) : null;
-    const stateless = !flags['no-stateless'];
-    const res = validateBundle(path.resolve(pos[0]), { targetsFilter, stateless });
-    const exitCode = res.ok ? 0 : 11;
-    out(
-      Boolean(flags.json),
-      { ...res, exitCode },
-      res.ok ? `VALIDATE_OK (${pos[0]})` : `VALIDATE_FAILED (${res.issues?.length || 0} issue(s))`
-    );
-    process.exit(exitCode);
-  }
-
-  if (cmd === 'submit') {
-    const { pos, flags, error } = parseFlags(rest);
-    if (error || !pos[0]) {
-      const msg = error || 'Missing publish.json path';
-      out(rest.includes('--json'), { ok: false, exitCode: 2, error: msg }, `ERROR: ${msg}`);
-      process.exit(2);
-    }
-    const targets = flags.targets ? String(flags.targets).split(',').map((s) => s.trim()).filter(Boolean) : null;
-    const stateless = !flags['no-stateless'];
-    const res = await submitBundle({
+    const inspectOrSubmit = cmd === 'validate' ? validateBundlePlan : submitBundle;
+    const res = await inspectOrSubmit({
       bundlePath: path.resolve(pos[0]),
-      targets,
+      targets: flags.targets?.split(',').map((s) => s.trim()) || null,
       mode: flags.mode || 'review',
+      browser: flags.browser || 'ego-lite',
+      chromeProfile: flags['chrome-profile'],
       dryRun: Boolean(flags['dry-run']),
       checkOnly: Boolean(flags['check-only']),
-      stateless,
+      stateless: !flags['no-stateless'],
     });
     const exitCode = res.exit_code ?? (res.ok ? 0 : 11);
-    out(
-      Boolean(flags.json),
-      { ...res, exitCode },
-      `${res.code || (res.ok ? 'OK' : 'FAILED')} (${pos[0]})`
-    );
+    out(Boolean(flags.json), { ...res, exitCode }, planText(res));
     process.exit(exitCode);
   }
 

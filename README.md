@@ -13,46 +13,39 @@
 
 ## 60-Second Quickstart
 
+需要 Node.js 18 或更高版本。在仓库根目录准备依赖。以下示例只做本地校验和预演，无需凭据、浏览器或媒体文件。请使用空目录保存示例，避免覆盖已有稿件。
+
 ```bash
-git clone https://github.com/chenzhaoxuan0/publish-kit.git
-cd publish-kit
 npm ci
-
-# 0. Verify CLI version & environment (zero config.yaml required)
-node bin/publish-kit.mjs --version
-node bin/publish-kit.mjs doctor --json
-
-# 1. Install the Agent Skill (supports Claude Code, Codex, Cursor, etc.)
-node bin/publish-kit.mjs install-skill --agent all
-```
-
-### 1) Zero-Browser API Quickstart（保证零浏览器窗口）
-
-```bash
-# Generate a minimal valid v2 publish.json for API targets (text-only x.post needs no images)
-node bin/publish-kit.mjs init --targets youtube.video,x.post --out api-demo.json
-
-# Validate offline & inspect effective_endpoints / side_effect BEFORE running review
-node bin/publish-kit.mjs validate api-demo.json --json
-X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --dry-run --json
-
-# Safe zero-browser review run:
-#   - X_TRANSPORT=api opts x.post into API v2 dry-run (otherwise x.post defaults to zero-cost EgoLite browser!)
-#   - youtube.video uses free Data API v3 (forces privacyStatus="private" or returns CREDENTIALS_REQUIRED)
-#   - On restricted networks, add NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:<port> for YouTube
-X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --mode review --json
-```
-
-### 2) Browser-Channel Example（会打开 EgoLite 审阅标签页，含零成本 `x.post` 默认）
-
-```bash
-# Browser targets (including x.post by default, $0 API cost) open an EgoLite tab and stop before Publish.
-# Note: accessing x.com in the browser requires your own proxy.
-# Always inspect --dry-run's effective_endpoints / side_effect first to confirm which targets use a browser.
-node bin/publish-kit.mjs init --targets toutiao.post,x.post --out browser-demo.json
+node bin/publish-kit.mjs init --targets toutiao.post,x.post --out browser-demo.json --json
+node bin/publish-kit.mjs validate browser-demo.json --json
 node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
-node bin/publish-kit.mjs submit browser-demo.json --mode review --json
 ```
+
+微头条和 X 都可以只写文字。预计返回 `VALIDATE_OK` 和 `DRY_RUN_OK`。也可直接校验仓库内的 `docs/publish.example.json`。查看 `targets` 中的状态、通道、终点、警告和拦截原因，`plan_slots[].side_effect` 描述真正执行时可能产生的操作。修正 `issues[].field_path` 指出的字段，素材路径相对 JSON 所在目录。某个目标缺素材时，其他有效目标仍会列出，真实提交会处理有效目标。不要重跑已经触达的目标。
+
+### 执行前检查所选通道
+
+```bash
+node bin/publish-kit.mjs doctor browser-demo.json --json
+node bin/publish-kit.mjs doctor --targets toutiao.post --browser ego-lite --json
+node bin/publish-kit.mjs doctor --targets youtube.video,wechat.newspic --json
+```
+
+`doctor` 只检查本地前置条件，未验证登录或网络权限。未安装 EgoLite 或未设置 API 凭据时会给出对应提示并返回非零。浏览器目标需要 EgoLite，可设置 `EGO_BROWSER_EXE`，登录由本人完成。Chrome 独立配置目录尚未接入，指定 `--browser chrome` 不会回退到其他浏览器。纯 API 和人工交接目标不要求安装 EgoLite。
+
+### 视频和官方 API 示例
+
+```bash
+node bin/publish-kit.mjs init --targets youtube.video --out api-demo.json --json
+# 先把自有视频放在 api-demo.json 同级的 media/clip.mp4，或修改 assets.video
+node bin/publish-kit.mjs validate api-demo.json --json
+node bin/publish-kit.mjs submit api-demo.json --dry-run --json
+```
+
+`init` 只生成 JSON，`required_files` 列出需要自行提供的相对路径。微博视频、视频号、知乎视频使用 `assets.cover_3x4` 或 `assets.cover`，B 站视频使用 `assets.cover_4x3` 或 `assets.cover`，另需标题和标签。视频号需短标题。公众号长文 API 草稿需要 `assets.cover`。超过 2 万字符或指定网页专属控件的长文改走网页交接，`--mode draft` 会阻断这类请求。微博长文混排请核对图序和版式，知乎正文可以使用 GIF。
+
+仅在换成真实稿件并核对计划后执行 `node bin/publish-kit.mjs submit browser-demo.json --mode review --json`。浏览器会打开填单页并停在发布前。公众号 API 会写入草稿，YouTube 会真实上传私密视频。X 默认使用浏览器，已配置 X API 凭据或选择 `fields.transport="api"` 时 review 只生成请求预览。小红书仅备料交人。
 
 ---
 
@@ -165,9 +158,9 @@ node bin/publish-kit.mjs doctor --probe-api x --json
 - **凭据卫生提示**：在共享终端或 CI 测试无凭据预检前，请先清理环境变量（`unset X_* YOUTUBE_* WECHAT_*` / PowerShell `Remove-Item Env:X_*,Env:YOUTUBE_*,Env:WECHAT_*`）；即便设置了 `X_*`，`x.post --mode review` 仍硬拦绝不发线上 `POST /2/tweets`。
 
 ```bash
-# Zero-browser dry-run preview (explicit X_TRANSPORT=api for X API v2 preview; default X uses browser)
-X_TRANSPORT=api node bin/publish-kit.mjs init --targets youtube.video,x.post --out api-demo.json
-X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --mode review --dry-run --json
+# Text-only X API request preview. No media or account needed.
+node bin/publish-kit.mjs init --targets x.post --out x-preview.json
+X_TRANSPORT=api node bin/publish-kit.mjs submit x-preview.json --mode review --dry-run --json
 ```
 
 ---
@@ -179,7 +172,7 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit api-demo.json --mode review --dr
 | `0` | `HANDOFF_READY` / `API_DRY_RUN_READY` / `VALIDATE_OK` / `DRY_RUN_OK` | 成功：表单已就绪待人工发布、API dry-run 计划已生成或校验/预演通过 |
 | `2` | `INVALID_ARGS` | CLI 参数错误或 schema 参数不合法 |
 | `10` | `LOGIN_REQUIRED`（浏览器）/ `CREDENTIALS_REQUIRED`（API）/ `invalid_client_secret_format` | 鉴权缺失或格式异常：浏览器需用户手动扫码；API 通道请查看槽位 `code` / `error` 中提示的缺失环境变量或 pre-network `client_secret` 粘贴污染提示（零回显，非浏览器登录问题） |
-| `11` | `PLAN_BLOCKED` / `VALIDATE_FAILED` | 离线校验或体检阻断（如缺失必填素材），零开浏览器 |
+| `11` | `PLAN_BLOCKED` / `PARTIAL_PLAN_BLOCKED` / `VALIDATE_FAILED` | 校验或预演存在阻断，检查逐目标原因。全部阻断时不启动驱动 |
 | `20` | `SLOT_FAILED` / `PARTIAL_FAILURE` | 单槽或部分槽位失败，检查各槽位 `code`、`error` 与 `receipt_paths` |
 
 > **多目标退出码优先级**：当所有失败槽位均为登录/凭据缺失时，退出码 `10`（`LOGIN_REQUIRED` / `CREDENTIALS_REQUIRED`）优先于 `20`（`SLOT_FAILED`），便于直接定位鉴权根因；仅当存在非鉴权类执行失败时返回 `20`。

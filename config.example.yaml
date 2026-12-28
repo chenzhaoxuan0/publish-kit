@@ -1,7 +1,10 @@
 # publish-kit v2.3.0 配置文件模板
 #
 # 用法：默认 --stateless 模式无需 config.yaml。
-#       如需配置默认业务字段或官方 API 凭据，请放在仓外用户目录（绝不放进 git 仓库 cwd）：
+#       单文件模式不继承本机业务字段。默认业务值仅供受管模式使用。
+#       仅按目标配置官方 API 凭据。配置与凭据请放在仓外用户目录。
+#       doctor --targets youtube.video,wechat.newspic --json 只检查本地凭据是否已配置。
+#       doctor publish.json --json 会按实际计划检查浏览器或 API 依赖。
 #         Windows: %LOCALAPPDATA%\publish-kit\.env  或  %LOCALAPPDATA%\publish-kit\config.yaml
 #         POSIX:   ~/.config/publish-kit/.env       或  ~/.config/publish-kit/config.yaml
 #       （可通过环境变量 PUBLISH_KIT_HOME 或 PUBLISH_KIT_CONFIG 覆写路径；`doctor --json` 会回显精确路径）
@@ -30,12 +33,14 @@ runtime:
   #    与其他 ego 应用前缀隔离，可与多套任务并行运行。
   space_prefix: "pk"
 
-  # CDP 调试端口（playwright 通道）。
+  # 以下 Chrome 参数仅预留，当前版本不能通过设置这些值启用 Chrome。
+  # 浏览器通道使用 EgoLite，可用 EGO_BROWSER_EXE 指定可执行文件。
+  # CDP 调试端口。
   # 注意：Windows 上靠近动态端口段的固定端口可能被系统保留导致起不来，
   #      换端口前先跑 `netsh interface ipv4 show excludedportrange protocol=tcp` 查一下。
   cdp_url: "http://127.0.0.1:39223"
 
-  # Chrome 可执行文件路径。留空则 doctor 自动探测常见安装位置。
+  # Chrome 可执行文件路径（预留）。
   chrome_path: ""
 
   # 专用浏览器 profile 目录，登录态全存在这里。

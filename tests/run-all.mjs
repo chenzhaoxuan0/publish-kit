@@ -9,6 +9,7 @@ const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(TESTS_DIR, '..');
 
 const SUITES = [
+  'tests/target-doctor.test.mjs',
   'tests/desensitize.test.mjs',
   'tests/schema-and-validator.test.mjs',
   'tests/stateless-submit.test.mjs',

@@ -19,17 +19,18 @@ AI Agent 操作说明（人类用户请读 [README.md](README.md)）。聚焦版
 
 ```bash
 # 生成最小单文件 publish.json v2（可选）
-node bin/publish-kit.mjs init --targets toutiao.post,youtube.video,x.post --out publish.json --json
+node bin/publish-kit.mjs init --targets toutiao.post,x.post --out browser-demo.json --json
 
 # 查看 22 个 SSOT 目标与环境状态（无需 config.yaml）
 node bin/publish-kit.mjs schema list --json
 node bin/publish-kit.mjs doctor --json
 
 # 校验与预演单份 publish.json v2（默认 --stateless）
-node bin/publish-kit.mjs validate <path/to/publish.json> --json
-node bin/publish-kit.mjs submit <path/to/publish.json> --dry-run --json
+node bin/publish-kit.mjs validate browser-demo.json --json
+node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
+node bin/publish-kit.mjs doctor browser-demo.json --json
 
-# 真跑（停在发布按钮前交人点；API 通道只存草稿 / private / dry-run）
+# 仅在用户授权后对实际稿件执行，不提交示例。混合批次中未阻断的目标仍会处理。
 node bin/publish-kit.mjs submit <path/to/publish.json> --mode review --json
 
 # 能力矩阵 / README 漂移门禁 / 脱敏门禁 / 离线测试

@@ -15,8 +15,8 @@ description: |
 ## 60-Second Workflow / 标准闭环（1–2 轮即停）
 
 ```bash
-# 1. Start from a minimal valid v2 publish.json (optional)
-node bin/publish-kit.mjs init --targets toutiao.post,youtube.video,x.post --out publish.json --json
+# 1. Optional text-only starter in an empty directory. Never overwrite a user's file.
+node bin/publish-kit.mjs init --targets toutiao.post,x.post --out browser-demo.json --json
 
 # 2. Inspect CLI version, targets / environment (no config.yaml required)
 node bin/publish-kit.mjs --version
@@ -24,10 +24,11 @@ node bin/publish-kit.mjs schema list --json
 node bin/publish-kit.mjs doctor --json
 
 # 3. Validate offline (zero browser) and inspect effective_endpoints / side_effect first
-node bin/publish-kit.mjs validate <path/to/publish.json> --json
-node bin/publish-kit.mjs submit <path/to/publish.json> --dry-run --json
+node bin/publish-kit.mjs validate browser-demo.json --json
+node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
+node bin/publish-kit.mjs doctor browser-demo.json --json
 
-# 4. Execute in review mode (API targets: zero browser; browser targets: EgoLite tab stopping before Publish!)
+# 4. Only execute authorized, real content. Never submit the sample.
 node bin/publish-kit.mjs submit <path/to/publish.json> --mode review --json
 
 # 5. Add a new target scaffold
@@ -39,7 +40,9 @@ node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 - `youtube.video` (YouTube Data API v3, 14/14 = 100%, live-verified 8.4s private smoke): video description uses **`fields.body`** (not `description`); `--mode review` **forces `privacyStatus: "private"`**; `captions.insert` uses RFC 2387 `multipart/related`; pre-network `invalid_client_secret_format` guard (exit `10`, zero echo); on restricted networks pass `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY=http://127.0.0.1:<port>`.
 - `x.post`: **zero-cost EgoLite browser default** (`x-post-browser.mjs`, live-verified 3/3 `HANDOFF_READY` & 6/6 controls, stops before `tweetButton`, CJK×2 280 check; optional `fields.schedule_at` ISO-8601 performs **cancel-only** schedule-sheet verification in review mode and never confirms schedule or posts; requires user-supplied proxy for `x.com`). Optional paid **X API v2** (`x-post.mjs`) when X credentials are configured or `X_TRANSPORT=api` / `fields.transport: "api"` is set — `--mode review` still **hard-blocks live `POST /2/tweets`** (dry-run only). Supports OAuth 2.0 `X_ACCESS_TOKEN`, OAuth 2.0 refresh (`X_CLIENT_ID`+`X_REFRESH_TOKEN`+optional `X_CLIENT_SECRET`), and RFC 5849 OAuth 1.0a HMAC-SHA1 4-key signing (app-only `X_BEARER_TOKEN` is ignored).
 - Read-only auth probe (optional; plain `doctor` stays 100% offline): `node bin/publish-kit.mjs doctor --probe-api [youtube|x] --json`.
-- `wechat.newspic` / `wechat.article`: writes drafts only; never broadcasts.
+- Inspect `required_files` after init. Validate the actual file and inspect `targets`, `issues`, and `blocked_slots`. A mixed submit still runs eligible targets. Never retry touched slots.
+- `wechat.newspic` and API-routed `wechat.article` write drafts only. API articles need `assets.cover`. Long or browser-only articles require browser handoff. Never broadcast.
+- Use `doctor --targets youtube.video,wechat.newspic --json` for offline API prerequisites. Use `doctor <file> --browser ego-lite --json` to follow actual routes. Chrome and its dedicated profile are pending integration.
 - Out-of-repo isolation (`.env` & `screenshots/`): credentials live strictly via env or `<PUBLISH_KIT_HOME>/.env` / `config.yaml` (`%LOCALAPPDATA%\publish-kit\.env` on Windows, `~/.config/publish-kit/.env` on POSIX; check exact path via `doctor --json` `envFilePath`; strictly refuses `.env` from a git repo cwd). Screenshots resolve via `__OP_ARGS__.screenshot_dir` > `OP_SCREENSHOT_DIR` > explicit `config.yaml` > `<PUBLISH_KIT_HOME>/screenshots` (bare `PUBLISH_KIT_HOME` without `config.yaml` never throws; zero repo writes).
 - Hygiene: unset `X_*` / `YOUTUBE_*` / `WECHAT_*` in shared shells/CI when testing credential-less preflight (`x.post --mode review` still never posts live even if `X_*` is set).
 - `x.post` accepts **text-only** posts (`assets.images` and `assets.video` are optional).
