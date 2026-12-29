@@ -13,14 +13,18 @@
 
 ## 60-Second Quickstart
 
-需要 Node.js 18 或更高版本。在仓库根目录准备依赖。以下示例只做本地校验和预演，无需凭据、浏览器或媒体文件。请使用空目录保存示例，避免覆盖已有稿件。
+需要 Node.js 18 或更高版本。请使用空目录保存示例，避免覆盖已有稿件。以下示例只做本地校验和预演，无需凭据、浏览器或媒体文件。
 
 ```bash
+git clone https://github.com/chenzhaoxuan0/publish-kit.git
+cd publish-kit
 npm ci
 node bin/publish-kit.mjs init --targets toutiao.post,x.post --out browser-demo.json --json
 node bin/publish-kit.mjs validate browser-demo.json --json
 node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
 ```
+
+除源码克隆外，也支持通过本地 `npm pack` 生成 tarball 或以 npm 包形式安装并使用 `publish-kit` 命令（`package.json` 的 `bin.publish-kit`）。
 
 微头条和 X 都可以只写文字。预计返回 `VALIDATE_OK` 和 `DRY_RUN_OK`。也可直接校验仓库内的 `docs/publish.example.json`。查看 `targets` 中的状态、通道、终点、警告和拦截原因，`plan_slots[].side_effect` 描述真正执行时可能产生的操作。修正 `issues[].field_path` 指出的字段，素材路径相对 JSON 所在目录。某个目标缺素材时，其他有效目标仍会列出，真实提交会处理有效目标。不要重跑已经触达的目标。
 
@@ -49,7 +53,7 @@ node bin/publish-kit.mjs submit browser-demo.json --dry-run @review
 
 - 也可在当前进程设置 `PUBLISH_KIT_BROWSER=chrome` 和 `PUBLISH_KIT_CHROME_PROFILE`。显式参数优先。**Chrome 浏览器目标始终需要显式传入 `--mode review`**，包括通过环境变量选择 Chrome 时。纯 API 目标与默认 EgoLite 沿用各自的模式规则。
 - Windows 只用当前用户本地应用数据下的 `publish-kit\chrome-名称-profile` 专属绝对路径，名称可用英文字母和数字。其他系统使用 `~/.config/publish-kit` 下相同形式的绝对路径。禁止日常目录、链接、调试端口、复制登录数据或接管窗口。
-- 命令行传入相对路径会在解析参数时退出 2。绝对路径若目录名不合规（例如含下划线）、位于规定范围外或指向链接，则由逐目标预检拦截。校验、预演及带文件的 doctor 返回 11，单独检查浏览器的 doctor 返回 10。缺少可选依赖 `playwright-core` 会报 `CHROME_DEPENDENCY_MISSING`（按提示执行 `npm ci --include=optional --ignore-scripts`）。多项缺失时查看 `issues[].field_path` 和 `fix_hint`，逐项补齐。
+- 命令行传入相对路径会在解析参数时退出 2。绝对路径若目录名不合规（例如含下划线）、位于规定范围外或指向链接，则由逐目标预检拦截。校验、预演及带文件的 doctor 返回 11，单独检查浏览器的 doctor 返回 10。缺少可选依赖 `playwright-core` 会报 `CHROME_DEPENDENCY_MISSING`（按提示执行 `npm ci --include=optional --ignore-scripts`）；Node.js 低于 20 会报 `CHROME_NODE_VERSION`；标准位置未找到正式版 Google Chrome 会报 `CHROME_NOT_FOUND`。多项缺失时查看 `issues[].field_path` 和 `fix_hint`，逐项补齐。
 - 自检只查看本地文件和可见的锁标记。启动仍可能报告 `CHROME_PROFILE_BUSY_OR_LAUNCH_FAILED`。首次使用由本人在专属窗口登录、验证和授权。先人工检查、保存所有交接页，再正常关闭该目录的全部窗口，下次指定原目录即可复用登录状态。不要强关、删锁或自动重试。
 - Chrome 仅处理 `review` 浏览器目标。对网页目标显式传 `--mode draft` 会返回 `UNSUPPORTED_MODE` / `CHROME_REVIEW_ONLY` 并提示改用 `--targets` + `--mode review`，而 API 草稿目标仍独立保留 `--mode draft`。同批串行，共用专属窗口，逐目标留页交人。可能上传素材或生成草稿，禁止付费、排期与发布。**禁止隐式降级**：失败不切换至 EgoLite 或 API。API 和人工目标独立决策，混合批次仍会处理有效目标，请先核对 `targets`。要检查 X 的浏览器路线请显式指定 `fields.transport="browser"`。
 - **三阶段边界**：① 离线预演（`doctor` / `validate` / `submit --dry-run`，不启动浏览器、不验证登录或页面回读；16 个浏览器目标通过离线预演不代表实站支持或通过）→ ② 真实回读（实站执行填单并读回表单状态，未验证或失败的字段以回执为准）→ ③ 最终人工确认（本人核对、补齐并决定是否发布）。
@@ -213,7 +217,9 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit x-preview.json --mode review --d
 ## 校验范围与生成文档说明
 
 - 上方能力总览块与 [`docs/capability-matrix.md`](docs/capability-matrix.md) 均由 `core/gen-capability-matrix.mjs` 从 `schemas/targets/*.json` 自动生成，请勿手工编辑派生块。改动维护源或 schema 后，在仓库根目录运行 `node core/gen-capability-matrix.mjs` 和 `node core/gen-capability-matrix.mjs --update-readme README.md` 重新生成。
-- v2.5.0 在 Chrome 159 上交接了 16 个浏览器目标，另有 3 个官方 API 目标完成草稿或私密上传回读，未公开发布。记录只反映当次环境和账号，详见 [CHANGELOG.md](CHANGELOG.md)。
+- v2.5.0 在 Chrome 159 上交接了 16 个浏览器目标，另有 3 个官方 API 目标完成草稿或私密上传回读，未公开发布。并用相同输入在 EgoLite 上完成 6/6 对照复核（`toutiao.post`、`weibo.post`、`zhihu.pin`、`douyin.image`、`bilibili.article`、`x.post`）。记录只反映当次环境和账号，详见 [CHANGELOG.md](CHANGELOG.md)。
+- **执行器验收范围**：实机 19/19 主验收由 ZCode（GLM-5.3-Flash）执行；MCode（DeepSeek-Flash-1214）与 CodeBuddy（hy4flash-free）仅完成离线与防误发布门禁验收，未分别重跑全部 19 个实机目标。
+- **v2.4.0 回执评估（EVAL）**：支持基于离线回执聚合四维统计，并提供 `--strict-denominator` 分母一致性校验（缺失实机成本或人工补操作次数如实标为 `unknown`）。
 - 交接后请核对失败和未验证字段。本轮 `douyin.video` 需人工补封面（`failed: cover`）。`weibo.video` 的原创或二创选择、自主声明，以及 `douyin.article`、`weibo.article` 的封面、专栏或推荐设置由本人确认。
 - 离线预演（16 个浏览器目标 / 22 条路由的 `doctor`、`validate`、`submit --dry-run`）仅验证契约、参数与本地前置条件，不代表真实页面回读通过；最终发布一律由本人核对并手动点击。
 

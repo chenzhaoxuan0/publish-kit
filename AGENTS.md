@@ -17,7 +17,7 @@ AI Agent 操作说明（人类用户请读 [README.md](README.md)）。聚焦版
 
 ## Chrome 人工交接通道
 
-默认使用 EgoLite。可选 Chrome 仅支持 review 人工交接。用 Node 20 以上和可选 playwright-core（缺失报 `CHROME_DEPENDENCY_MISSING`），给 `doctor`、`validate`、`submit --dry-run` 及经用户授权的实际 `submit` 传入相同参数 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。显式传 `--mode draft` 会阻断网页目标并提示改用 `--mode review`。相对路径返回参数错 `2`，无效绝对路径在带文件预检返回 `11`、独立 `doctor` 返回 `10`。不接管窗口，不自动授权、付费、排期或发布，**失败禁止隐式降级到 EgoLite 或 API**。人工保存交接页并正常关闭专属窗口后才能复用。守卫报错即停，逐项报告回执中的失败与未验证字段。官方 API 和人工备料单独判断。离线预演 ≠ 真实回读 ≠ 最终人工确认，勿把 16 个浏览器目标的离线预演写成实站通过。
+默认使用 EgoLite（仅默认通道可用 `npm ci --omit=optional --ignore-scripts`）。可选 Chrome 仅支持 review 人工交接。用 Node 20 以上和可选 `playwright-core`（执行 `npm ci --include=optional --ignore-scripts`；缺失报 `CHROME_DEPENDENCY_MISSING`），给 `doctor`、`validate`、`submit --dry-run` 及经用户授权的实际 `submit` 传入相同参数 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。显式传 `--mode draft` 会阻断网页目标并提示改用 `--mode review`。相对路径返回参数错 `2`，无效绝对路径在带文件预检返回 `11`、独立 `doctor` 返回 `10`。不接管窗口，不自动授权、付费、排期或发布，**失败禁止隐式降级到 EgoLite 或 API**。人工保存交接页并正常关闭专属窗口后才能复用。守卫报错即停，逐项报告回执中的失败与未验证字段（含 `douyin.video` 封面、`weibo.video` 原创/二创与自主声明、`douyin.article` 与 `weibo.article` 封面/专栏/推荐设置的人工确认提示）。官方 API 和人工备料单独判断。离线预演 ≠ 真实回读 ≠ 最终人工确认，勿把 16 个浏览器目标的离线预演写成实站通过。
 
 ## 标准单文件工作流
 

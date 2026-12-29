@@ -30,7 +30,7 @@ node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
 
 `doctor [publish.json] [--targets csv]` 按目标检查本地前置条件。默认 EgoLite。可选 Chrome 仅支持人工交接。给 `doctor`、`validate`、`submit --dry-run` 和经授权的实际 `submit` 传入相同的 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。
 
-PowerShell 中先执行 `$dir = Join-Path $env:LOCALAPPDATA 'publish-kit/chrome-test-profile'`，再用 `--chrome-profile "$dir"`。即便由环境变量选择 Chrome，也必须显式指定 `--mode review`。显式传 `--mode draft` 会阻断网页目标并提示改用 `--targets` + `--mode review`，API 草稿目标保持 `--mode draft`。相对路径属于参数错误（2）。绝对路径通过参数检查后，目录名或位置不合规属于目标预检错误（带文件的 doctor、validate 和预演返回 11，仅检查浏览器的 doctor 返回 10）。失败禁止隐式降级至 EgoLite 或 API。
+PowerShell 中先执行 `$dir = Join-Path $env:LOCALAPPDATA 'publish-kit\chrome-test-profile'`，再用 `--chrome-profile "$dir"`。即便由环境变量选择 Chrome，也必须显式指定 `--mode review`。显式传 `--mode draft` 会阻断网页目标并提示改用 `--targets` + `--mode review`，API 草稿目标保持 `--mode draft`。相对路径属于参数错误（2）。绝对路径通过参数检查后，目录名或位置不合规属于目标预检错误（带文件的 doctor、validate 和预演返回 11，仅检查浏览器的 doctor 返回 10）。失败禁止隐式降级至 EgoLite 或 API。
 
 三阶段边界：离线预演（`doctor` / `validate` / `submit --dry-run`）仅校验契约与本地前置条件，不打开网页或验证回读；16 个浏览器目标通过离线预演不代表实站支持或通过；真实回读需查看实际填单后的字段状态，最终人工确认由本人补齐缺项并决定是否发布。
 

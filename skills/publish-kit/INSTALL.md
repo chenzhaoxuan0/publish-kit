@@ -7,7 +7,10 @@
 ```bash
 git clone https://github.com/chenzhaoxuan0/publish-kit.git
 cd publish-kit
-npm ci
+# 仅默认 EgoLite / 官方 API 通道：
+npm ci --omit=optional --ignore-scripts
+# 启用可选 Chrome review 通道（需 Node.js 20+ 与标准位置正式版 Google Chrome，无需下载 Chromium）：
+npm ci --include=optional --ignore-scripts
 
 node bin/publish-kit.mjs install-skill                  # ~/.agents/skills/publish-kit
 node bin/publish-kit.mjs install-skill --agent claude   # ~/.claude/skills/publish-kit
@@ -16,6 +19,8 @@ node bin/publish-kit.mjs install-skill --agent cursor   # ~/.cursor/skills/publi
 node bin/publish-kit.mjs install-skill --agent all      # all four presets
 node bin/publish-kit.mjs install-skill --dir <custom>   # custom path
 ```
+
+也可通过本地 `npm pack` 生成安装包（tarball）并以 npm 包形式安装（提供 `publish-kit` bin）。
 
 ## 验证安装
 
