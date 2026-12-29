@@ -101,7 +101,7 @@ export const LONGFORM_BROWSER_FALLBACK = {
  * @returns {{channel:'api'|'browser'|'none', reason:string, chars:number, max:number}}
  *   channel='none' → 这个 key 没有可用的通道（调用方应报错停下，不要瞎猜）
  */
-export function decideLongformChannel({ key, bodyText, apiMax = WECHAT_CONTENT_MAX, needsBrowserControls = false }) {
+export function decideLongformChannel({ key, bodyText, apiMax = WECHAT_CONTENT_MAX, fields = {}, needsBrowserControls = false }) {
   const k = String(key || '').trim();
   const chars = charLen(bodyText || '');
   const max = Number(apiMax) || WECHAT_CONTENT_MAX;
@@ -115,10 +115,15 @@ export function decideLongformChannel({ key, bodyText, apiMax = WECHAT_CONTENT_M
   }
 
   // Wave 6A-fix (D3): API draft/add does not expose recommend_enabled / topics -> route to browser channel!
-  if (needsBrowserControls && LONGFORM_BROWSER_FALLBACK[k]) {
+  const controls = ['collection', 'claim_source', 'original', 'ai_generated', 'recommend_enabled', 'topics']
+    .filter((name) => {
+      const value = fields[name];
+      return Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== '';
+    });
+  if ((needsBrowserControls || controls.length) && LONGFORM_BROWSER_FALLBACK[k]) {
     return {
       channel: 'browser',
-      reason: '请求了浏览器专属控件（recommend_enabled / topics）→ 自动切公众号网页通道',
+      reason: '请求了浏览器专属控件（' + (controls.join(' / ') || 'recommend_enabled / topics') + '）→ 自动切公众号网页通道',
       chars,
       max,
     };

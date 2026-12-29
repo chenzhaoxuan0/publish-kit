@@ -17,7 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import YAML from 'yaml';
 import { ledgerPathFor, findDeliverySource } from '../lib/ledger-paths.mjs';
 import { PLATFORMS, isRetired } from '../lib/platforms.mjs';
-import { spacePrefix, screenshotDir } from '../lib/config.mjs';
+import { paths as configPaths, spacePrefix, screenshotDir } from '../lib/config.mjs';
 import { effectiveImages, effectiveTitle } from '../lib/preflight.mjs';
 import { resolveTitle, isLongformEntry } from './delivery-plan.mjs';
 import { decideLongformChannel, isLengthFailure, LONGFORM_API_KEYS, LONGFORM_BROWSER_FALLBACK } from './longform-channel.mjs';
@@ -42,6 +42,8 @@ import {
 } from './lib/ledger-core.mjs';
 import { runPreflight } from './lib/preflight-engine.mjs';
 import { runEgoScript } from './lib/ego-direct.mjs';
+import { createChromeRunner, selectBrowser } from '../lib/chrome-browser.mjs';
+import { chromeTaskError, inspectChrome } from './lib/chrome-preflight.mjs';
 import { resolveXTransport } from '../platforms/x-post.mjs';
 import { verifyReceipt } from '../lib/driver-contract.mjs';
 import {
@@ -70,8 +72,12 @@ const STAGGER_MS = 200;
 const MAX_AUTO_RETRY = 5;
 
 /** 环境类失败的修法（回队列时写进台账备注，人看一眼就知道该修什么） */
-export function environmentHint(msg) {
+export function environmentHint(msg, engine = 'ego-lite') {
   const m = String(msg || '');
+  if (engine === 'chrome' && /登录|login|passport|验证码|安全验证|滑块|captcha/i.test(m)) {
+    return '请在专属 Chrome 窗口手动登录或验证，保留待核页面，重新启动前先关闭专属窗口';
+  }
+  if (engine === 'chrome' && /视口外/.test(m)) return '请放大专属 Chrome 窗口并人工核对';
   if (/未登录|登录|login|passport/i.test(m)) return '先在 ego lite 窗口里扫码登录，再重跑';
   if (/ip\s*whitelist|invalid\s+ip|40164|白名单/i.test(m)) return '去公众号后台把当前出口 IP 加进白名单，再重跑';
   if (/ego[- ]browser|spawn\s+\S+\s+ENOENT|找不到\s*ego/i.test(m)) return '先启动 ego lite，再重跑';
@@ -122,26 +128,64 @@ export function attemptLogPath(resultFile, attempt) {
   return resultFile.replace(/\.log$/, `.attempt${attempt}.log`);
 }
 
+export function attemptPath(filePath, attempt) {
+  if (!filePath) return '';
+  const raw = String(filePath);
+  const n = Number(attempt) || 1;
+  if (/\.attempt\d+\.(receipt\.json|job\.json|json|log)$/.test(raw)) {
+    return raw.replace(/\.attempt\d+\.(receipt\.json|job\.json|json|log)$/, `.attempt${n}.$1`);
+  }
+  if (n > 1 && /\.(receipt\.json|job\.json|json|log)$/.test(raw)) {
+    return raw.replace(/\.(receipt\.json|job\.json|json|log)$/, `.attempt${n}.$1`);
+  }
+  return raw;
+}
+
 export function nextSpaceName(base) {
   const s = String(base || '');
   const m = s.match(/^(.*)-r(\d+)$/);
   return m ? `${m[1]}-r${parseInt(m[2], 10) + 1}` : `${s}-r2`;
 }
 
+function isExplicitNonClickScheduleBlock(j) {
+  if (!j || typeof j !== 'object') return false;
+  if (j.status === 'sent_unconfirmed' || j.sentUnconfirmed || j.publishClicked === true || j.sideEffect === 'publish_clicked') {
+    return false;
+  }
+  if (isConfirmedAutoOutcome(j) && !j.declined && !j.scheduleFailed) {
+    return false;
+  }
+  if (j.declined === 'schedule' || j.publishClicked === false) return true;
+  if (j.status === 'ready' && j.published === false && j.sideEffect && j.sideEffect !== 'publish_clicked') {
+    return true;
+  }
+  return false;
+}
+
+function isConfirmedAutoOutcome(j) {
+  if (!j || typeof j !== 'object') return false;
+  if (j.published === true || j.status === 'published') return true;
+  if (j.status === 'scheduled' && j.scheduleAt && j.published !== false) return true;
+  return false;
+}
+
 export function isSentUnconfirmedResult(r) {
-  const j = r?.resJson || {};
-  return Boolean(j.status === 'sent_unconfirmed' || j.sentUnconfirmed || r?.sentUnconfirmed);
+  // Retry decisions and ledger settlement must agree even for legacy results.
+  return classifySlotOutcome(r) === 'sent_unconfirmed';
 }
 
 /**
  * Classify slot outcome from structured resJson safely.
- * Never reports auto-published or scheduled when scheduleFailed is set
- * or when published === false && scheduleAt == null.
+ * Distinguishes explicit non-click schedule blocks (ready / declined=schedule) from
+ * clicked-then-unknown outcomes (sent_unconfirmed, never retried).
  */
 export function classifySlotOutcome(r) {
   const j = r?.resJson || {};
-  if (j.status === 'sent_unconfirmed' || j.sentUnconfirmed || j.scheduleFailed) {
+  if (r?.sentUnconfirmed || j.status === 'sent_unconfirmed' || j.sentUnconfirmed) {
     return 'sent_unconfirmed';
+  }
+  if (isExplicitNonClickScheduleBlock(j)) {
+    return 'ready';
   }
   if (j.published === true && j.scheduleAt) {
     return 'scheduled';
@@ -151,6 +195,9 @@ export function classifySlotOutcome(r) {
   }
   if (j.published === true || j.status === 'published') {
     return 'published';
+  }
+  if (j.publishClicked === true || j.sideEffect === 'publish_clicked' || j.scheduleFailed) {
+    return 'sent_unconfirmed';
   }
   return 'ready';
 }
@@ -298,15 +345,13 @@ export function parseSlotOutput({ item, code, out, attemptFile, timedOut = false
     fullOut
   );
   const spaceGone = /task space not found/i.test(fullOut);
-  const sentUnconfirmed = Boolean(
-    resJson?.status === 'sent_unconfirmed' || resJson?.sentUnconfirmed || resJson?.scheduleFailed
-  );
   // 驱动统一结果（driver-contract.writeSlotResult）里的结构化字段
   const report =
     resJson?.report && typeof resJson.report === 'object' && typeof resJson.report.cleanForAuto === 'boolean'
       ? resJson.report
       : null;
   const sideEffect = SIDE_EFFECTS.includes(resJson?.sideEffect) ? resJson.sideEffect : undefined;
+  const sentUnconfirmed = isSentUnconfirmedResult({ resJson });
   const failure = resJson?.failure?.message ? resJson.failure : null;
   const declined = String(resJson?.declined || '');
   const driverCode = String(resJson?.code || '');
@@ -422,7 +467,6 @@ export async function publishAll(opts = {}) {
   }
 
   const spec = YAML.parse(fs.readFileSync(specPath, 'utf8')) || {};
-  const mediaDir = path.join(deliveryDir, 'media');
 
   const sourceId = (() => {
     if (opts.sourceId || opts.source) return String(opts.sourceId || opts.source).trim();
@@ -476,12 +520,14 @@ export async function publishAll(opts = {}) {
     platforms: only,
   });
   timer.markStage('preflight', Date.now() - pfT0);
-  const mediaCount = Array.isArray(spec.images) ? spec.images.length : 0;
+  const albumCounts = new Map((spec.platforms || [])
+    .filter((p) => lineOfSlot(p.key, p) === 'image')
+    .map((p) => [p.slot || p.key, effectiveImages(spec, p).list?.length || 0]));
 
   log('');
   log('════════════════════════════════════════════════════');
   log(` 投递单：${deliveryId}`);
-  log(` 体检    ：图集 ${mediaCount} 张 · 受理=${spec.reviewed_by_human === true}`);
+  log(` 体检    ：图文槽位 ${albumCounts.size} 个 · 受理=${spec.reviewed_by_human === true}`);
   log('════════════════════════════════════════════════════');
 
   if (pf.errors.length) {
@@ -528,13 +574,15 @@ export async function publishAll(opts = {}) {
       log(`  ${mark} ${p.label.padEnd(6, '　')} 视频线 · 正文 ${p.chars} 字 ${detail}`);
     } else {
       log(
-        `  ${mark} ${p.label.padEnd(6, '　')} 图集 ${mediaCount}/${mediaCount} 张 · 正文 ${p.chars} 字 ${detail}`
+        `  ${mark} ${p.label.padEnd(6, '　')} 图集 ${albumCounts.get(p.slot) ?? 0} 张 · 正文 ${p.chars} 字 ${detail}`
       );
     }
   }
 
   // ── 2. Build Execution Plan ─────────────────────────────────────────────
   const plan = [];
+  const chromeProfile = opts.chromeProfile ?? opts['chrome-profile'] ?? process.env.PUBLISH_KIT_CHROME_PROFILE;
+  let browserEngine, chromeCheck;
   const skippedRetired = [];
   // 单槽隔离（2026-12-09）：真实 fill 对体检/防重没过的槽位本来就是逐槽跳过，check-only 的判定
   // 也改成同一口径 —— 一个 auto 槽的物料缺口只隔离该槽，不再一票否决整单。
@@ -612,11 +660,16 @@ export async function publishAll(opts = {}) {
     let channelNote = '';
     let script = '';
 
-    if (isLongform) {
-      const needsBrowserControls =
-        key === 'wechat-article' &&
-        (p.recommend_enabled !== undefined || (Array.isArray(p.topics) && p.topics.length > 0));
-      const d = decideLongformChannel({ key, bodyText, needsBrowserControls });
+    // Bundle plans are in memory only. Never run a script path from delivery.yaml.
+    const compiled = opts._compiledSlots?.get(slot);
+    if (compiled) {
+      isApi = compiled.transport === 'api';
+      isApiLongform = isApi && isLongform;
+      isBrowserLongform = !isApi && isLongform;
+      script = compiled.script;
+      channelNote = compiled.downgrade_reason || compiled.side_effect_note;
+    } else if (isLongform) {
+      const d = decideLongformChannel({ key, bodyText, fields: p });
       channelNote = d.reason;
       if (d.channel === 'api' && isApiTransport(key, line, bodyLen)) {
         isApi = true;
@@ -660,8 +713,7 @@ export async function publishAll(opts = {}) {
       continue;
     }
 
-    const { list } = isLongform ? { list: null } : effectiveImages(spec, p);
-    const imgCount = isLongform ? 0 : list ? list.length : mediaCount;
+    const imgCount = albumCounts.get(p.slot || p.key) ?? 0;
     const resolvedTitle =
       line === 'video' || isLongform
         ? String(p.publish_title || '').trim() ||
@@ -825,7 +877,7 @@ export async function publishAll(opts = {}) {
         continue;
       }
       a.video = path.join(deliveryDir, p.video || '');
-      a.bodyFile = bodyFile;
+      if (p.body) a.bodyFile = bodyFile;
       if (title) a.title = title;
       if (covers[0]) a.cover = covers[0];
       if (covers[1]) a.coverAlt = covers[1];
@@ -847,8 +899,9 @@ export async function publishAll(opts = {}) {
       if (p.digest) a.digest = p.digest;
       if (p.source_url) a['source-url'] = p.source_url;
     } else {
-      a.media = mediaDir;
-      a.bodyFile = bodyFile;
+      if (imgCount) a.media = path.join(deliveryDir, p.media || 'media');
+      if (p.video) a.video = path.join(deliveryDir, p.video);
+      if (p.body || key !== 'x-post') a.bodyFile = bodyFile;
       a.count = imgCount;
       if (p.title) a.title = pfP?.trimmedFillTitle || p.title;
       if (p.schedule_at) a.scheduleAt = p.schedule_at;
@@ -862,7 +915,16 @@ export async function publishAll(opts = {}) {
       '.ego-out',
       `${String(slot).replace(/[^\w.-]+/g, '-')}.log`
     );
-    if (prevSpace && !isDeadResidue) a.spaceId = parseInt(prevSpace, 10);
+    if (!isApi && !browserEngine) {
+      try { browserEngine = selectBrowser(opts.browser); } catch (error) {
+        return { ok: false, exitCode: 2, code: 'BROWSER_INVALID', error: error.message, results: [], logs };
+      }
+    }
+    if (!isApi && compiled && compiled.transport !== browserEngine) {
+      blockedSlots.push({ slot, code: 'BROWSER_MISMATCH', reason: '浏览器和已校验计划不一致，停止执行。' });
+      continue;
+    }
+    if (prevSpace && !isDeadResidue && browserEngine !== 'chrome') a.spaceId = parseInt(prevSpace, 10);
     else if (prevSpace && isDeadResidue) {
       log(
         `  ↻ ${slot}：上次失败的空间（spaceId=${prevSpace}）可能有死页，不接管 → 脚本会探活自愈/换新空间名`
@@ -870,7 +932,9 @@ export async function publishAll(opts = {}) {
     }
 
     let browserArgs = null;
-    if (isLongform && LONGFORM_API_KEYS.includes(key) && LONGFORM_BROWSER_FALLBACK[key]) {
+    // A compiled API plan must not launch an unplanned browser after a failed write.
+    if ((isBrowserLongform || (!compiled && (opts.browser ?? process.env.PUBLISH_KIT_BROWSER ?? 'ego-lite') === 'ego-lite')) &&
+        isLongform && LONGFORM_API_KEYS.includes(key) && LONGFORM_BROWSER_FALLBACK[key]) {
       const fb = LONGFORM_BROWSER_FALLBACK[key];
       browserArgs = {
         ...a,
@@ -911,6 +975,19 @@ export async function publishAll(opts = {}) {
           ? PLATFORMS['wechat-article-browser']?.measured ?? 65
           : PLATFORMS[key]?.measured ?? regSpec?.measured ?? 60;
 
+    const args = isBrowserLongform && browserArgs ? browserArgs : a;
+    if (!isApi && browserEngine === 'chrome') {
+      const check = (opts.mode === 'review' && chromeTaskError({ scriptPath: path.join(WORKSPACE, script),
+        target: compiled?.target, fields: compiled?.fields, endpoint: compiled?.endpoint, mode: opts.mode,
+        args: { ...args, allowRepeat, autoPublish: p.auto_publish || args.autoPublish } }))
+        || (chromeCheck ??= inspectChrome({ chromeProfile, mode: opts.mode,
+          checkInstallation: opts._runSlot || opts._browserRunners ? opts._checkChromeInstallation : undefined }));
+      if (!check.ok) {
+        blockedSlots.push({ slot, label: labelOf(slot, line, p), code: check.code, reason: check.hint });
+        log('  ✗ ' + slot + ' ' + check.code + ' ' + check.hint);
+        continue;
+      }
+    }
     plan.push({
       key,
       slot,
@@ -924,7 +1001,8 @@ export async function publishAll(opts = {}) {
       longform: isLongform,
       channelNote,
       browserArgs,
-      args: isBrowserLongform && browserArgs ? browserArgs : a,
+      transport: isApi ? 'api' : browserEngine,
+      args,
       title,
       prevSpace: prevSpace || '',
       exclusive: p.exclusive === true,
@@ -950,7 +1028,7 @@ export async function publishAll(opts = {}) {
       sourceId,
       checkOnly: true,
       preflight: pf,
-      plan: plan.map((x) => ({ key: x.key, slot: x.slot, label: x.label, isApi: x.isApi, script: x.script })),
+      plan: plan.map((x) => ({ key: x.key, slot: x.slot, label: x.label, isApi: x.isApi, transport: x.transport, script: x.script })),
       blocked_slots: blockedSlots,
       dup_skipped: dupSkipped,
       skipped_retired: skippedRetired,
@@ -981,9 +1059,9 @@ export async function publishAll(opts = {}) {
         '。'
     );
     return {
-      ok: true,
-      exitCode: 0,
-      code: 'NO_SLOTS',
+      ok: blockedSlots.length === 0,
+      exitCode: blockedSlots.length ? 11 : 0,
+      code: blockedSlots.length ? 'PLAN_BLOCKED' : 'NO_SLOTS',
       deliveryId,
       sourceId,
       dryRun,
@@ -1074,9 +1152,16 @@ export async function publishAll(opts = {}) {
   // ── 3. Partition Lanes & Print Schedule ─────────────────────────────────
   const ordered = [...plan].sort((a, b) => (b.measured || 60) - (a.measured || 60));
   const { apiLanes, exclusiveLanes, browserLanes } = partitionLanes(ordered, { useExclusive });
+  // Inject the whole pair for offline tests so an absent mock never starts a real browser.
+  const runners = opts._browserRunners ?? { runEgoScript, createChromeRunner };
+  const chrome = browserEngine === 'chrome' && ordered.some((item) => !item.isApi)
+    ? runners.createChromeRunner({ profile: chromeProfile, mode: opts.mode })
+    : null;
+  const runBrowser = chrome ? chrome.run : runners.runEgoScript;
 
   log(`  调度顺序：${ordered.map((x) => `${x.label}(${x.measured}s)`).join(' → ')}`);
-  log(`  并发上限：${concurrency}${allParallel ? '（全并行：独占标记已忽略）' : ''}`);
+  log(chrome ? '  Chrome 专属窗口串行填单，交人审核' :
+    `  并发上限：${concurrency}${allParallel ? '（全并行：独占标记已忽略）' : ''}`);
   if (apiLanes.length) {
     log(
       `  ⚡ API 通道单独跑（不占浏览器并发额度）：${apiLanes.flat().map((x) => x.label).join('、')}`
@@ -1097,8 +1182,8 @@ export async function publishAll(opts = {}) {
   }
   log('');
 
-  // Skip ego-window-restore.ps1 when --dry-run is set OR when no browser/exclusive lanes exist
-  if (!checkOnly && !dryRun && (browserLanes.length > 0 || exclusiveLanes.length > 0)) {
+  // Only restore a window for real browser execution, never for injected offline runners.
+  if (!chrome && !checkOnly && !dryRun && !opts._runSlot && !opts._browserRunners && (browserLanes.length > 0 || exclusiveLanes.length > 0)) {
     try {
       const restore = spawnSync(
         'pwsh',
@@ -1156,6 +1241,8 @@ export async function publishAll(opts = {}) {
         if (a['source-url']) argv.push('--source-url', a['source-url']);
         log(`  · ${item.label}（长文线 · API 通道）`);
         log(`      ${argv.join(' ')}`);
+      } else if (chrome) {
+        log(`  · ${item.label}（Chrome · review） ${item.script} space=${item.args.space}`);
       } else if (item.browserLongform) {
         log(`  · ${item.label}（长文线 · 浏览器通道 · ${item.channelNote}）`);
         log(`      ego-direct ${item.script} space=${item.args.space}`);
@@ -1179,6 +1266,7 @@ export async function publishAll(opts = {}) {
         line: x.line,
         label: x.label,
         isApi: x.isApi,
+        transport: x.transport,
         exclusive: x.exclusive,
         measured: x.measured,
         script: x.script,
@@ -1199,12 +1287,50 @@ export async function publishAll(opts = {}) {
 
   // ── 4. Run Slots (ego-direct for browser, node for API) ─────────────────
   async function runOne(item, attempt = 1) {
+    let runItem = item;
+    let runJobFile = item.args?.jobFile || '';
     let jobSpec = null;
-    if (item.args?.jobFile && fs.existsSync(item.args.jobFile)) {
+    if (runJobFile && fs.existsSync(runJobFile)) {
       try {
-        jobSpec = JSON.parse(fs.readFileSync(item.args.jobFile, 'utf8'));
+        jobSpec = JSON.parse(fs.readFileSync(runJobFile, 'utf8'));
       } catch {
         jobSpec = null;
+      }
+      if (jobSpec && typeof jobSpec === 'object') {
+        const nextReceipt = attemptPath(jobSpec.receipt_file, attempt);
+        const nextJobFile = attemptPath(runJobFile, attempt);
+        const transportChanged = Boolean(item.transport && jobSpec.transport !== item.transport);
+        const attemptChanged = Number(jobSpec.attempt) !== Number(attempt);
+        if (attemptChanged || nextReceipt !== jobSpec.receipt_file || nextJobFile !== runJobFile || transportChanged) {
+          const targetJobFile = nextJobFile === runJobFile && attemptChanged
+            ? runJobFile.replace(/\.json$/, `.attempt${attempt}.json`)
+            : nextJobFile;
+          const targetReceiptFile = nextReceipt === jobSpec.receipt_file && attemptChanged
+            ? String(jobSpec.receipt_file || '').replace(/\.json$/, `.attempt${attempt}.json`)
+            : nextReceipt;
+          jobSpec = {
+            ...jobSpec,
+            attempt,
+            receipt_file: targetReceiptFile,
+            ...(item.transport ? { transport: item.transport } : {}),
+          };
+          // Never mutate attempt1.job.json; write a dedicated per-attempt job file on retry.
+          if (targetJobFile !== runJobFile) {
+            fs.mkdirSync(path.dirname(targetJobFile), { recursive: true });
+            const tmpJob = `${targetJobFile}.tmp.${process.pid}.${Date.now()}`;
+            fs.writeFileSync(tmpJob, JSON.stringify(jobSpec, null, 2) + '\n', 'utf8');
+            fs.renameSync(tmpJob, targetJobFile);
+            runJobFile = targetJobFile;
+          }
+          runItem = {
+            ...item,
+            args: {
+              ...item.args,
+              jobFile: runJobFile,
+              ...(targetReceiptFile ? { receiptFile: targetReceiptFile } : {}),
+            },
+          };
+        }
       }
       if (jobSpec?.assets?.video?.path) {
         const chk = verifyLargeAssetUnchanged(jobSpec.assets.video.path, {
@@ -1213,7 +1339,9 @@ export async function publishAll(opts = {}) {
         });
         if (!chk.ok) {
           return {
-            ...item,
+            ...runItem,
+            attempt,
+            receiptFile: jobSpec?.receipt_file || '',
             ok: false,
             code: 'BUNDLE_CHANGED',
             hardStop: false,
@@ -1233,13 +1361,21 @@ export async function publishAll(opts = {}) {
     }
 
     if (typeof opts._runSlot === 'function') {
-      return opts._runSlot(item, attempt);
+      const mockRes = await opts._runSlot(runItem, attempt);
+      if (mockRes && typeof mockRes === 'object') {
+        return {
+          ...mockRes,
+          attempt: mockRes.attempt ?? attempt,
+          receiptFile: mockRes.receiptFile || jobSpec?.receipt_file || '',
+        };
+      }
+      return mockRes;
     }
 
     const t0 = Date.now();
-    const resultFile = item.args.resultFile;
+    const resultFile = runItem.args.resultFile;
     const attemptFile = attemptLogPath(resultFile, attempt);
-    const scriptArgs = { ...item.args, resultFileAttempt: attemptFile };
+    const scriptArgs = { ...runItem.args, resultFileAttempt: attemptFile };
     const timeoutMs = slotTimeoutMs({ line: item.line, bodyFile: item.args?.bodyFile, nativeUpload: isNativeUploadSlot(item.slot, item.line) });
 
     if (attemptFile) {
@@ -1257,7 +1393,7 @@ export async function publishAll(opts = {}) {
       const argv = isGenericApi
         ? [path.join(WORKSPACE, item.script)]
         : [path.join(WORKSPACE, item.script), 'push'];
-      if (item.args?.jobFile) argv.push('--job-file', item.args.jobFile);
+      if (runItem.args?.jobFile) argv.push('--job-file', runItem.args.jobFile);
       // API 驱动也落统一结果文件（失败归类 / 副作用等级 / 核验清单），和浏览器驱动同一套
       if (attemptFile) argv.push('--result-json', attemptFile.replace(/\.log$/, '.json'));
       if (isGenericApi) {
@@ -1353,19 +1489,23 @@ export async function publishAll(opts = {}) {
         });
         parsed = applyReceipt(parsed, rv);
       }
-      return parsed;
+      return {
+        ...parsed,
+        attempt,
+        receiptFile: jobSpec?.receipt_file || '',
+      };
     }
 
-    // Browser slot via direct Node ego-browser runner (zero PowerShell)
+    // Browser slots only. Official API jobs above retain their independent Node execution path.
     // R17-D1: 显式经 __OP_ARGS__ 透传 configPath / stateless / configFallback（EgoLite 不继承 process.env）
     let egoRes;
     try {
       const effStateless = scriptArgs.stateless ?? (process.env.OP_STATELESS === '1' || Boolean(opts.stateless));
-      egoRes = await runEgoScript({
+      egoRes = await runBrowser({
         scriptPath: path.join(WORKSPACE, item.script),
         args: {
           ...scriptArgs,
-          configPath: scriptArgs.configPath ?? (process.env.OP_CONFIG_PATH || ''),
+          configPath: scriptArgs.configPath ?? configPaths.CONFIG_PATH,
           stateless: effStateless,
           configFallback: scriptArgs.configFallback ?? (process.env.OP_CONFIG_FALLBACK ?? ''),
           screenshot_dir: scriptArgs.screenshot_dir ?? screenshotDir({ stateless: Boolean(effStateless) }),
@@ -1376,7 +1516,9 @@ export async function publishAll(opts = {}) {
     } catch (e) {
       const secs = ((Date.now() - t0) / 1000).toFixed(1);
       return {
-        ...item,
+        ...runItem,
+        attempt,
+        receiptFile: jobSpec?.receipt_file || '',
         ok: false,
         hardStop: false,
         spaceGone: false,
@@ -1395,8 +1537,10 @@ export async function publishAll(opts = {}) {
         draftCount: '',
         materialIds: [],
         imgCount: item.longform ? 0 : item.args.count || 0,
-        // 起不来 ego（没开 / 可执行文件不在）：驱动一行都没跑 → 副作用 none
-        sideEffect: 'none',
+        // An interrupted Chrome host may already have changed the page. Preserve its attempt evidence.
+        sideEffect: chrome && /^CHROME_(?:HOST_|DISCONNECTED)/.test(e.message)
+          ? parseSlotOutput({ item, code: 1, out: '', attemptFile }).sideEffect
+          : 'none',
         failureClass: classifyFailure(e.message || String(e)),
         error: e.message || String(e),
         gaps: [],
@@ -1427,7 +1571,13 @@ export async function publishAll(opts = {}) {
         inputDigest: jobSpec.input_digest,
       }));
     }
-    return parsed;
+    // The guard can fail during handoff, after the driver already wrote a ready receipt.
+    if (chrome && (egoRes.code !== 0 || egoRes.timedOut || /^CHROME_/.test(egoRes.out))) {
+      const code = /^CHROME_[A-Z_]+/.exec(egoRes.out)?.[0] || 'CHROME_DRIVER_ERROR';
+      return { ...parsed, attempt, receiptFile: jobSpec?.receipt_file || '', ok: false, hardStop: true, code,
+        error: code + ' ' + (parsed.error || 'Chrome 交接失败，请人工核对当前页面，不要重试。') };
+    }
+    return { ...parsed, attempt, receiptFile: jobSpec?.receipt_file || '' };
   }
 
   /** 回执（= 结果文件的副本）校验：身份不对 → 判失败；对得上 → 带回清单 / 副作用 / 失败信息 */
@@ -1481,7 +1631,7 @@ export async function publishAll(opts = {}) {
     const repNote = report && !report.clean ? `｜核验：${report.summary}` : '';
     // 内容已经离开页面（点过发送 / 已发布 / 已排期）：页面不在了，驱动的 ⚠ 告警是唯一记录 → 留在备注里
     const gapNote = r.gaps && r.gaps.length ? ` ⚠ 待人工补：${r.gaps.join('；')}` : '';
-    if (isSentUnconfirmedResult(r) || classifySlotOutcome(r) === 'sent_unconfirmed') {
+    if (isSentUnconfirmedResult(r)) {
       return {
         slot,
         label: r.label,
@@ -1563,9 +1713,11 @@ export async function publishAll(opts = {}) {
       const why = r.declined
         ? r.declined === 'report'
           ? '核验清单不干净，没有自动发布'
-          : r.declined === 'error'
-            ? `自动发布前出错（${r.error || ''}），没有点`
-            : '没有自动发布'
+          : r.declined === 'schedule'
+            ? '定时排期阻断，禁止降级为立即发布'
+            : r.declined === 'error'
+              ? `自动发布前出错（${r.error || ''}），没有点`
+              : '没有自动发布'
         : '';
       const tailNote =
         r.browserLongform && r.key === 'wechat-article'
@@ -1582,7 +1734,7 @@ export async function publishAll(opts = {}) {
         status: 'filled',
         filledAt: nowIso,
         note:
-          tailNote +
+          (chrome ? tailNote.replace('ego lite', 'Chrome') : tailNote) +
           `停在「发布」前${why ? `（${why}）` : ''}。空间 ${r.spaceName || ''}（spaceId=${r.space}）。` +
           (r.resJson?.noteExtra || r.noteExtra ? (r.resJson?.noteExtra || r.noteExtra) + '。' : '') +
           '待人工核对后点击发布。' +
@@ -1616,7 +1768,7 @@ export async function publishAll(opts = {}) {
         label: r.label,
         line: r.line,
         status: 'pending',
-        note: `没跑成（环境）：${msg} —— 已回队列、未锁槽。${environmentHint(msg)}${sideNote}`,
+        note: `没跑成（环境）：${msg} —— 已回队列、未锁槽。${environmentHint(msg, browserEngine)}${sideNote}`,
         space: '',
         spaceId: r.space || '',
         sideEffect: side,
@@ -1733,8 +1885,35 @@ export async function publishAll(opts = {}) {
               });
             }
 
+            const summarizeAttempt = (res, fallbackAttempt) => ({
+              attempt: Number(res.attempt || fallbackAttempt) || 1,
+              ok: Boolean(res.ok),
+              code: res.code || res.resJson?.code || '',
+              transport: res.transport || item.transport || '',
+              sideEffect: res.sideEffect || '',
+              ...(res.ok
+                ? {}
+                : {
+                    failureClass: res.failureClass || 'deterministic',
+                    error: res.error || '',
+                  }),
+              secs: Number(res.secs) || 0,
+              receipt_file: res.receiptFile || '',
+            });
+            const attachAttemptMeta = (res, history) => {
+              res.attemptHistory = [...history];
+              res.attemptReceipts = history.map((h) => h.receipt_file).filter(Boolean);
+              if (!res.receiptFile && history.length) {
+                res.receiptFile = history[history.length - 1].receipt_file || '';
+              }
+              return res;
+            };
+
             timer.startSlot(item.slot);
             let r = await runOne(item, 1);
+            r.attempt = r.attempt || 1;
+            const attemptHistory = [summarizeAttempt(r, 1)];
+            const firstAttemptError = attemptHistory[0]?.error || '';
             let totalSecs = parseFloat(r.secs) || 0;
             let nextAttempt = 2;
 
@@ -1742,6 +1921,7 @@ export async function publishAll(opts = {}) {
             if (isSentUnconfirmedResult(r)) {
               r.sentUnconfirmed = true;
               r.ok = true;
+              attachAttemptMeta(r, attemptHistory);
               timer.finishSlot(item.slot, { outcome: 'sent_unconfirmed' });
               persistSingleSlot(r);
               results.push(r);
@@ -1767,6 +1947,7 @@ export async function publishAll(opts = {}) {
                   ...item,
                   apiLongform: false,
                   isApi: false,
+                  transport: chrome ? 'chrome' : 'ego-lite',
                   browserLongform: true,
                   script: fb.script,
                   args: {
@@ -1780,10 +1961,15 @@ export async function publishAll(opts = {}) {
                     setTimeout(res, 5000 + Math.floor(Math.random() * 3000))
                   );
                 }
-                const r2 = await runOne(fbItem, nextAttempt++);
+                const fbAttempt = nextAttempt++;
+                const r2 = await runOne(fbItem, fbAttempt);
+                r2.attempt = r2.attempt || fbAttempt;
+                attemptHistory.push(summarizeAttempt(r2, fbAttempt));
                 totalSecs += parseFloat(r2.secs) || 0;
                 r2.degraded = true;
                 r2.retried = true;
+                r2.retries = attemptHistory.length - 1;
+                r2.firstError = firstAttemptError;
                 r2.secs = totalSecs.toFixed(1);
                 r2.noteExtra =
                   `API 通道因正文长度失败（${lenFail.why}）→ 自动降级到浏览器通道（${fb.mode}）` +
@@ -1795,6 +1981,7 @@ export async function publishAll(opts = {}) {
                 if (isSentUnconfirmedResult(r)) {
                   r.sentUnconfirmed = true;
                   r.ok = true;
+                  attachAttemptMeta(r, attemptHistory);
                   timer.finishSlot(item.slot, { outcome: 'sent_unconfirmed' });
                   persistSingleSlot(r);
                   results.push(r);
@@ -1811,6 +1998,7 @@ export async function publishAll(opts = {}) {
             let attemptNo = nextAttempt;
             while (
               !r.ok &&
+              !(chrome && !item.isApi) &&
               !r.timedOut &&
               !isSentUnconfirmedResult(r) &&
               r.failureClass === 'transient' &&
@@ -1831,16 +2019,18 @@ export async function publishAll(opts = {}) {
                   ledgerFile: ledgerPath,
                 });
               }
-              const first = r;
-              r = await runOne(item, attemptNo++);
-              r.attempt = attemptNo - 1;
+              const curAttempt = attemptNo++;
+              r = await runOne(item, curAttempt);
+              r.attempt = r.attempt || curAttempt;
+              attemptHistory.push(summarizeAttempt(r, curAttempt));
               totalSecs += parseFloat(r.secs) || 0;
               r.retried = true;
-              r.retries = attemptNo - 2;
-              r.firstError = first.error;
+              r.retries = attemptHistory.length - 1;
+              r.firstError = firstAttemptError;
               if (isSentUnconfirmedResult(r)) break;
             }
             if (r.retried) r.secs = totalSecs.toFixed(1);
+            attachAttemptMeta(r, attemptHistory);
 
             timer.finishSlot(item.slot, {
               outcome: r.ok ? classifySlotOutcome(r) : 'failed',
@@ -1857,14 +2047,18 @@ export async function publishAll(opts = {}) {
   }
 
   const wallStart = Date.now();
-  await Promise.all([
-    runBatch(browserLanes, concurrency, { stagger: true }),
-    runBatch(apiLanes, Math.max(1, apiLanes.length), { stagger: false }),
-  ]);
-  if (exclusiveLanes.length) {
-    log('');
-    log('  ── 独占通道开始（串行，避免并发掉图）──');
-    await runBatch(exclusiveLanes, 1, { stagger: false });
+  try {
+    await Promise.all([
+      runBatch(browserLanes, chrome ? 1 : concurrency, { stagger: true }),
+      runBatch(apiLanes, Math.max(1, apiLanes.length), { stagger: false }),
+    ]);
+    if (exclusiveLanes.length) {
+      log('');
+      log('  ── 独占通道开始（串行，避免并发掉图）──');
+      await runBatch(exclusiveLanes, 1, { stagger: false });
+    }
+  } finally {
+    chrome?.close();
   }
   const wallSecs = ((Date.now() - wallStart) / 1000).toFixed(1);
   timer.markStage('execute', Date.now() - wallStart);
@@ -1902,7 +2096,7 @@ export async function publishAll(opts = {}) {
   // 触发收紧为：浏览器槽失败 ≥2，或全部浏览器槽都失败（多槽同坏才大概率是通道环境问题）。
   // 单槽失败时失败原因已经在该槽 report 里，直接看即可。
   const probeWorthy = browserFailed.length >= 2 || (browserTotal > 0 && browserFailed.length === browserTotal);
-  if (probeWorthy && !opts.skipProbe) {
+  if (!chrome && probeWorthy && !opts.skipProbe) {
     log('');
     log('  ── 失败诊断：跑一次通道探针（只探测，不填单）──');
     let probeOut = '';
@@ -1912,10 +2106,10 @@ export async function publishAll(opts = {}) {
         probeOut = pr?.out || '';
       } else {
         const effStateless = process.env.OP_STATELESS === '1' || Boolean(opts.stateless);
-        const pr = await runEgoScript({
+        const pr = await runners.runEgoScript({
           scriptPath: path.join(TOOLS, 'channel-probe.mjs'),
           args: {
-            configPath: process.env.OP_CONFIG_PATH || '',
+            configPath: configPaths.CONFIG_PATH,
             stateless: effStateless,
             configFallback: process.env.OP_CONFIG_FALLBACK ?? '',
             screenshot_dir: screenshotDir({ stateless: Boolean(effStateless) }),
@@ -2121,6 +2315,8 @@ export async function publishAll(opts = {}) {
             log(
               `     · ${r.label} → 草稿箱（mp.weixin.qq.com「内容管理-草稿」），长文**整篇一条**（不分片、不带「（N/M）」）`
             );
+          } else if (chrome && !r.api && !r.isApi) {
+            log(`     · ${r.label} → 在专属 Chrome 窗口核对并人工提交（${r.spaceName || r.slot}）`);
           } else if (r.browserLongform && r.key === 'wechat-article') {
             log(
               `     · ${r.label} → ego lite 空间 ${r.spaceName || ''}（id=${r.space}）的 mp 编辑器，点「发表」（正文已用 wenyan HTML 粘贴）`
@@ -2218,12 +2414,13 @@ export async function publishAll(opts = {}) {
       label: r.label,
       line: r.line,
       isApi: r.isApi,
+      transport: r.transport,
       ok: r.ok,
       code: r.code || r.resJson?.code || '',
       reason: r.reason || r.resJson?.reason || '',
       dryRun: Boolean(r.dryRun || r.resJson?.dryRun),
       outcome: r.ok ? classifySlotOutcome(r) : 'failed',
-      sentUnconfirmed: isSentUnconfirmedResult(r) || classifySlotOutcome(r) === 'sent_unconfirmed',
+      sentUnconfirmed: isSentUnconfirmedResult(r),
       secs: Number(r.secs) || 0,
       space: r.space || '',
       spaceName: r.spaceName || '',
@@ -2239,11 +2436,19 @@ export async function publishAll(opts = {}) {
       declined: r.declined || '',
       ledgerStatus: r.ledgerStatus || '',
       failure: r.ok ? null : { class: r.failureClass || 'deterministic', message: r.error || '' },
+      attempt: r.attempt || 1,
       attempts: r.attempt || 1,
       retried: Boolean(r.retried),
       // 自动重跑了几次、首轮错在哪（只读 JSON 的调用方据此说清「重试 N 次才成」）
       retries: r.retried ? r.retries || 0 : 0,
       first_error: r.retried ? r.firstError || '' : '',
+      receipt_file: r.receiptFile || '',
+      attempt_receipts: Array.isArray(r.attemptReceipts) && r.attemptReceipts.length
+        ? r.attemptReceipts
+        : r.receiptFile ? [r.receiptFile] : [],
+      ...(Array.isArray(r.attemptHistory) && r.attemptHistory.length
+        ? { attempt_history: r.attemptHistory }
+        : {}),
       degraded: Boolean(r.degraded),
       error: r.error || '',
     })),
@@ -2258,7 +2463,7 @@ export async function publishAll(opts = {}) {
       // 交了人但清单不干净（补齐前别点发布）
       notClean: [...dirty, ...withGaps].map((r) => r.slot),
       // 没跑成但已回队列、未锁槽（环境问题：没登录 / IP 白名单 / ego 不在 / 空间被回收或归用户）
-      returnedToQueue: returned.map((r) => ({ slot: r.slot, reason: r.error || '', fix: environmentHint(r.error || '') })),
+      returnedToQueue: returned.map((r) => ({ slot: r.slot, reason: r.error || '', fix: environmentHint(r.error || '', browserEngine) })),
       retried: retried.map((r) => r.slot),
     },
     logs,

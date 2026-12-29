@@ -445,6 +445,20 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
 
   const wantFansOnly = args.fansOnlyRead !== undefined ? args.fansOnlyRead : job?.fields?.fans_only_read;
   if (wantFansOnly === undefined || wantFansOnly === null) {
+    // 只读探测页面残留态（如旧草稿恢复导致「仅粉丝阅读全文」已勾，避免交接后人不知情）
+    try {
+      const pageChecked = await page.evaluate(() => {
+        const hit = [...document.querySelectorAll('div.n-checkbox[role="checkbox"]')].find((cb) =>
+          /仅粉丝阅读全文/.test(String((cb.parentElement || cb).textContent || ''))
+        );
+        return hit ? hit.getAttribute('aria-checked') === 'true' : false;
+      });
+      if (pageChecked) {
+        warn(STEP, '微博长文「仅粉丝阅读全文」页面当前为已勾选态（疑似草稿恢复/默认），但投递单未设 fans_only_read（已保持 skipped_unset）—— 发布前请人工核对');
+      }
+    } catch {
+      /* read-only probe best-effort */
+    }
     if (fieldsReport) fieldsReport.skippedUnset('fans_only_read', 'unset');
   } else {
     const fr = await setWeiboArticleFansOnlyRead(page, Boolean(wantFansOnly), { step: STEP });

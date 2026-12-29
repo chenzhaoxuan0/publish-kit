@@ -188,12 +188,20 @@ function mdCell(val) {
     .trim();
 }
 
+// For an adaptive API-first route the concrete channel depends on the bundle.
+function defaultChannel(spec) {
+  if (spec.automation === 'manual') return 'none';
+  return spec.default_transport === 'auto-degrade'
+    ? spec.transports[0] : spec.default_transport || spec.transports?.[0];
+}
+
 function channelLabel(spec) {
-  if (spec.automation === 'manual') return '人工备料（零自动化/零HTTP）';
-  if (spec.default_transport === 'api') return '官方 API + 网页补项';
-  if (spec.default_transport === 'auto-degrade') return '官方 API / 网页降级';
-  if (spec.target === 'shipinhao.video') return 'EgoLite（wujie shadowDOM）';
-  return 'EgoLite 浏览器';
+  if (spec.automation === 'manual') return '人工备料（零自动化/零 HTTP）';
+  if (spec.target === 'wechat.newspic') return '官方 API（可选 EgoLite 补项）';
+  if (spec.default_transport === 'auto-degrade') return '默认官方 API，按稿件选择网页';
+  if (defaultChannel(spec) === 'api') return '官方 API';
+  if (spec.target === 'x.post') return '默认 EgoLite，可选 X API';
+  return '默认 EgoLite';
 }
 
 export function generateMatrix({
@@ -250,7 +258,9 @@ export function generateMatrix({
   lines.push('> **自动生成文件，请勿手工编辑。**');
   lines.push(`> 单一事实源（SSOT）：\`schemas/targets/*.json\`（${targetSpecs.length} 份活跃 Target）+ \`schemas/planned-targets.json\`（已探待建与候选拓展平台）。`);
   lines.push('> 重新生成：`node core/gen-capability-matrix.mjs`｜漂移与脱敏门禁：`node core/gen-capability-matrix.mjs --check`。');
-  lines.push('> 实证基线：融合 2026-12-25 全量盘点、R17（知乎视频上传通道与 7 项表单）及 R17-B（知乎想法/专栏、微博长文 O-1/图文、头条文章 7 项声明与合集）。');
+  lines.push('> 本表统计目标契约中的控件。验收轮次与备注记录历史观察，不能推断当前账号或 Chrome 实站成功率。');
+  lines.push('> 三阶段边界：离线预演（`doctor` / `validate` / `submit --dry-run`）≠ 真实回读（实站填单并读回表单状态）≠ 最终人工确认（本人核对并点击发布）；16 个浏览器目标通过离线预演不代表实站支持或通过。');
+  lines.push('> 通道按默认配置列出，实际分流请查看 `validate` 的 `targets`。Chrome 是实验性网页通道，仅做离线预演，需显式指定 `--mode review`。');
   lines.push('');
   lines.push('**状态图例**：');
   lines.push('- `✅` `supported`：已支持（契约与驱动已实现，具体见备注验收轮次）');
@@ -402,13 +412,13 @@ export const README_BEGIN_MARKER = '<!-- BEGIN:CAPABILITY-OVERVIEW -->';
 export const README_END_MARKER = '<!-- END:CAPABILITY-OVERVIEW -->';
 
 /**
- * Deterministic README capability/value/speed/cost overview block (SSOT derived from target schemas).
+ * Deterministic README overview of default routes and schema control coverage.
  * Zero sensitive strings allowed — verified by checkDesensitization().
  */
 export function renderReadmeOverviewMarkdown(res) {
   const { autoSpecs = [], manualSpecs = [], stats } = res;
-  const apiAuto = autoSpecs.filter((s) => (s.default_transport || s.transports?.[0]) === 'api');
-  const browserAuto = autoSpecs.filter((s) => (s.default_transport || s.transports?.[0]) !== 'api');
+  const apiAuto = autoSpecs.filter((s) => defaultChannel(s) === 'api');
+  const browserAuto = autoSpecs.filter((s) => defaultChannel(s) !== 'api');
   const apiSum = apiAuto.reduce((acc, s) => addCounts(acc, countControls(s.page_controls)), {
     total: 0, supported: 0, unsupported: 0, partial: 0, forbidden_write: 0, unprobed: 0,
   });
@@ -422,36 +432,30 @@ export function renderReadmeOverviewMarkdown(res) {
 
   const lines = [];
   lines.push(README_BEGIN_MARKER);
-  lines.push('## 能帮你做多少事（SSOT 自动生成）');
+  lines.push('## 默认通道与控件覆盖（自动生成）');
   lines.push('');
   lines.push(
-    `> **一键分发**：单份 \`publish.json\` 覆盖 **${stats.activeTargetCount} 个活跃入口**` +
-    `（**${stats.autoTargetCount} 自动** = ${browserAuto.length} 浏览器 + ${apiAuto.length} 官方 API；` +
-    `**${stats.manualTargetCount} 人工备料**）。`
+    `共 **${stats.activeTargetCount} 个目标**。默认计划中，**${stats.autoTargetCount} 个自动化目标**分为 ` +
+    `${browserAuto.length} 个浏览器目标和 ${apiAuto.length} 个官方 API 目标，另有 **${stats.manualTargetCount} 个人工备料目标**。`
   );
   lines.push('');
-  lines.push('| 维度 | 数值 | 说明 |');
+  lines.push('覆盖率只统计契约中已支持的控件（✅ / 总可操作控件）。离线预演（`doctor` / `validate` / `submit --dry-run`）不会打开网页或验证回读，不能据此推断实站成功率；16 个浏览器目标通过离线预演不代表实站支持或通过，最终发布仍须用户人工确认。');
+  lines.push('');
+  lines.push('| 目标分组 | 控件覆盖率 | 默认行为 |');
   lines.push('|---|---|---|');
-  lines.push(`| 整体可自动化覆盖率 | **${pct(stats.auto)}** | \`✅ / (总 - 🚫)\`，\`❓ = ${stats.grand.unprobed}\` |`);
-  lines.push(`| 官方 API 通道覆盖率 | **${pct(apiSum)}** | YouTube Data API v3（免费）/ 微信公众号草稿箱（\`x.post\` 另支持可选付费 X API v2） |`);
-  lines.push(`| 浏览器填单通道覆盖率 | **${pct(browserSum)}** | EgoLite TaskSpace 并行填单（含零 API 成本 \`x.post\` 浏览器默认），默认停在发布按钮前交人点 |`);
-  lines.push(`| 单次手工填单替代量 | **最多 ${stats.autoTargetCount} 平台/次** | 1 份 \`publish.json\` 并发执行 + 严格 skip-unset |`);
+  lines.push(`| 自动化目标 | **${pct(stats.auto)}** | 实际通道由稿件和配置决定，请核对 \`targets\` |`);
+  lines.push(`| 官方 API 组 | **${pct(apiSum)}** | 公众号写草稿，YouTube Data API v3 在 review 下上传私密视频 |`);
+  lines.push(`| 浏览器组 | **${pct(browserSum)}** | 默认 EgoLite 填单，用户核对后决定是否发布 |`);
   lines.push('');
-  lines.push('### 速度与成本压测基准');
+  lines.push('- `wechat.article` 依据正文长度和网页专属字段分流。`wechat.newspic` 的可选网页补项可能需要 EgoLite。');
+  lines.push('- `x.post` 默认使用浏览器。显式选择 X API v2 或配置相应凭据时，review 只生成请求预览。可用 `fields.transport="browser"` 锁定网页通道。');
+  lines.push('- Chrome 是实验性网页选项，仅做离线预演。`--mode draft` 无法用它写入草稿。');
   lines.push('');
-  lines.push('- **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。');
-  lines.push('- **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。');
-  lines.push('- **实测中位耗时（秒）**：API 通道 **8–21s**（*有凭据真实上传耗时*：`youtube.video` 私密冒烟实测 **8.4s**；无凭据预检 / `X_TRANSPORT=api` `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **25–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。');
-  lines.push('- **`x.post` 混合通道说明**：默认零 API 成本 **EgoLite 浏览器填单**（`x-post-browser.mjs`，`$0` API 成本，真机 **3/3 `HANDOFF_READY`** / **6/6 控件全通**：`body` CJK×2 280、`images`、`alt_texts`、`reply_settings` pill 自动收起回读、cancel-only `schedule_at`、`poll`；`tweetButton` 3/3 存在未点击且 enabled；需用户自备访问 `x.com` 的代理）。可选官方 **X API v2**（`x-post.mjs`，需自备付费额度）：配置 X 凭据或设 `X_TRANSPORT=api` / `fields.transport: "api"` 时启用，`--mode review` 仍硬拦绝不发线上 `POST /2/tweets`。');
-  lines.push('- **`youtube.video` 真机实证（零浏览器）**：描述字段使用 **`fields.body`**（非 `description`）；resumable `videos.insert` + `thumbnails.set` + RFC 2387 `multipart/related` `captions.insert` 在 `--mode review` 下强制 `privacyStatus="private"`，真机冒烟 `AUTH_OK` + **`HANDOFF_READY` 8.4s**（`applied=[video,title,cover,subtitles]`，0 unverified；支持 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY` 代理与 pre-network `invalid_client_secret_format` 拦截）。');
-  lines.push('');
-  lines.push('### 全平台支持 / 不支持一览表');
-  lines.push('');
-  lines.push('| Target | 通道 | 中位耗时 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 覆盖率 |');
+  lines.push('| Target | 默认通道 | 历史耗时参考 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 控件覆盖率 |');
   lines.push('|---|---|---:|---:|---:|---:|---:|---|');
   for (const s of [...autoSpecs, ...manualSpecs]) {
     const c = countControls(s.page_controls);
-    const ch = (s.default_transport || s.transports?.[0]) === 'api' ? 'API' : s.automation === 'manual' ? 'Manual' : 'Browser';
+    const ch = mdCell(channelLabel(s));
     const ms = s.measured ? `${s.measured}s` : '—';
     lines.push(
       `| \`${s.target}\`（${mdCell(s.label)}） | ${ch} | ${ms} | ${c.supported} | ${c.unsupported} | ${c.partial} | ${c.forbidden_write} | ${pct(c)} |`

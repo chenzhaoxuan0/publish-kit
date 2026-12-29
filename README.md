@@ -99,51 +99,46 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 ---
 
 <!-- BEGIN:CAPABILITY-OVERVIEW -->
-## 能帮你做多少事（SSOT 自动生成）
+## 默认通道与控件覆盖（自动生成）
 
-> **一键分发**：单份 `publish.json` 覆盖 **22 个活跃入口**（**19 自动** = 17 浏览器 + 2 官方 API；**3 人工备料**）。
+共 **22 个目标**。默认计划中，**19 个自动化目标**分为 16 个浏览器目标和 3 个官方 API 目标，另有 **3 个人工备料目标**。
 
-| 维度 | 数值 | 说明 |
+覆盖率只统计契约中已支持的控件（✅ / 总可操作控件）。离线预演（`doctor` / `validate` / `submit --dry-run`）不会打开网页或验证回读，不能据此推断实站成功率；16 个浏览器目标通过离线预演不代表实站支持或通过，最终发布仍须用户人工确认。
+
+| 目标分组 | 控件覆盖率 | 默认行为 |
 |---|---|---|
-| 整体可自动化覆盖率 | **190/236 (80.5%)** | `✅ / (总 - 🚫)`，`❓ = 0` |
-| 官方 API 通道覆盖率 | **21/24 (87.5%)** | YouTube Data API v3（免费）/ 微信公众号草稿箱（`x.post` 另支持可选付费 X API v2） |
-| 浏览器填单通道覆盖率 | **169/212 (79.7%)** | EgoLite TaskSpace 并行填单（含零 API 成本 `x.post` 浏览器默认），默认停在发布按钮前交人点 |
-| 单次手工填单替代量 | **最多 19 平台/次** | 1 份 `publish.json` 并发执行 + 严格 skip-unset |
+| 自动化目标 | **190/236 (80.5%)** | 实际通道由稿件和配置决定，请核对 `targets` |
+| 官方 API 组 | **35/43 (81.4%)** | 公众号写草稿，YouTube Data API v3 在 review 下上传私密视频 |
+| 浏览器组 | **155/193 (80.3%)** | 默认 EgoLite 填单，用户核对后决定是否发布 |
 
-### 速度与成本压测基准
+- `wechat.article` 依据正文长度和网页专属字段分流。`wechat.newspic` 的可选网页补项可能需要 EgoLite。
+- `x.post` 默认使用浏览器。显式选择 X API v2 或配置相应凭据时，review 只生成请求预览。可用 `fields.transport="browser"` 锁定网页通道。
+- Chrome 是实验性网页选项，仅做离线预演。`--mode draft` 无法用它写入草稿。
 
-- **零多模态截图循环**：全程基于确定性 DOM / 官方 API + JSON 回执，不依赖 VLM 反复看图重试。
-- **Flash 模型 1–2 轮零重试完成**：推荐 GLM-5.3-Flash / DeepSeek-Flash / MiniMax M3.1 Flash / Hy4 Flash——结构化 `publish.json` + 单次 `validate`/`submit` 即可闭环，单次分发模型成本接近零。
-- **实测中位耗时（秒）**：API 通道 **8–21s**（*有凭据真实上传耗时*：`youtube.video` 私密冒烟实测 **8.4s**；无凭据预检 / `X_TRANSPORT=api` `x.post --mode review` dry-run **<0.5s**）；短图文浏览器 **25–35s**；长文/视频浏览器 **48–125s**（多平台并发墙钟 ≈ 最慢单槽）。
-- **`x.post` 混合通道说明**：默认零 API 成本 **EgoLite 浏览器填单**（`x-post-browser.mjs`，`$0` API 成本，真机 **3/3 `HANDOFF_READY`** / **6/6 控件全通**：`body` CJK×2 280、`images`、`alt_texts`、`reply_settings` pill 自动收起回读、cancel-only `schedule_at`、`poll`；`tweetButton` 3/3 存在未点击且 enabled；需用户自备访问 `x.com` 的代理）。可选官方 **X API v2**（`x-post.mjs`，需自备付费额度）：配置 X 凭据或设 `X_TRANSPORT=api` / `fields.transport: "api"` 时启用，`--mode review` 仍硬拦绝不发线上 `POST /2/tweets`。
-- **`youtube.video` 真机实证（零浏览器）**：描述字段使用 **`fields.body`**（非 `description`）；resumable `videos.insert` + `thumbnails.set` + RFC 2387 `multipart/related` `captions.insert` 在 `--mode review` 下强制 `privacyStatus="private"`，真机冒烟 `AUTH_OK` + **`HANDOFF_READY` 8.4s**（`applied=[video,title,cover,subtitles]`，0 unverified；支持 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY` 代理与 pre-network `invalid_client_secret_format` 拦截）。
-
-### 全平台支持 / 不支持一览表
-
-| Target | 通道 | 中位耗时 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 覆盖率 |
+| Target | 默认通道 | 历史耗时参考 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 控件覆盖率 |
 |---|---|---:|---:|---:|---:|---:|---|
-| `bilibili.article`（B站专栏文章） | Browser | 125s | 11 | 0 | 2 | 1 | 11/13 (84.6%) |
-| `bilibili.video`（B站） | Browser | 118s | 17 | 4 | 3 | 4 | 17/24 (70.8%) |
-| `douyin.article`（抖音长文） | Browser | 100s | 10 | 1 | 0 | 1 | 10/11 (90.9%) |
-| `douyin.image`（抖音） | Browser | 78s | 12 | 0 | 2 | 4 | 12/14 (85.7%) |
-| `douyin.video`（抖音） | Browser | 90s | 13 | 0 | 2 | 4 | 13/15 (86.7%) |
-| `shipinhao.video`（视频号） | Browser | 48s | 12 | 1 | 0 | 2 | 12/13 (92.3%) |
-| `toutiao.article`（今日头条长文） | Browser | 90s | 8 | 0 | 1 | 3 | 8/9 (88.9%) |
-| `toutiao.post`（头条微头条） | Browser | 35s | 6 | 2 | 0 | 2 | 6/8 (75.0%) |
-| `toutiao.video`（头条视频） | Browser | — | 9 | 1 | 0 | 2 | 9/10 (90.0%) |
-| `wechat.article`（公众号长文） | Browser | 40s | 14 | 3 | 2 | 4 | 14/19 (73.7%) |
-| `wechat.newspic`（公众号） | API | 21s | 7 | 2 | 1 | 1 | 7/10 (70.0%) |
-| `weibo.article`（微博长文） | Browser | 90s | 8 | 2 | 0 | 1 | 8/10 (80.0%) |
-| `weibo.post`（微博） | Browser | 28s | 7 | 1 | 0 | 1 | 7/8 (87.5%) |
-| `weibo.video`（微博） | Browser | 82s | 12 | 1 | 1 | 1 | 12/14 (85.7%) |
-| `x.post`（X） | Browser | 25s | 7 | 0 | 0 | 1 | 7/7 (100.0%) |
-| `youtube.video`（YouTube） | API | 12s | 14 | 0 | 0 | 0 | 14/14 (100.0%) |
-| `zhihu.article`（知乎专栏文章） | Browser | 90s | 9 | 5 | 2 | 1 | 9/16 (56.3%) |
-| `zhihu.pin`（知乎） | Browser | 26s | 6 | 4 | 0 | 1 | 6/10 (60.0%) |
-| `zhihu.video`（知乎） | Browser | 104s | 8 | 2 | 1 | 1 | 8/11 (72.7%) |
-| `xiaohongshu.card_pack`（小红书卡片） | Manual | — | 0 | 0 | 0 | 5 | — |
-| `xiaohongshu.note`（小红书） | Manual | — | 0 | 0 | 0 | 11 | — |
-| `xiaohongshu.video`（小红书） | Manual | — | 0 | 0 | 0 | 11 | — |
+| `bilibili.article`（B站专栏文章） | 默认 EgoLite | 125s | 11 | 0 | 2 | 1 | 11/13 (84.6%) |
+| `bilibili.video`（B站） | 默认 EgoLite | 118s | 17 | 4 | 3 | 4 | 17/24 (70.8%) |
+| `douyin.article`（抖音长文） | 默认 EgoLite | 100s | 10 | 1 | 0 | 1 | 10/11 (90.9%) |
+| `douyin.image`（抖音） | 默认 EgoLite | 78s | 12 | 0 | 2 | 4 | 12/14 (85.7%) |
+| `douyin.video`（抖音） | 默认 EgoLite | 90s | 13 | 0 | 2 | 4 | 13/15 (86.7%) |
+| `shipinhao.video`（视频号） | 默认 EgoLite | 48s | 12 | 1 | 0 | 2 | 12/13 (92.3%) |
+| `toutiao.article`（今日头条长文） | 默认 EgoLite | 90s | 8 | 0 | 1 | 3 | 8/9 (88.9%) |
+| `toutiao.post`（头条微头条） | 默认 EgoLite | 35s | 6 | 2 | 0 | 2 | 6/8 (75.0%) |
+| `toutiao.video`（头条视频） | 默认 EgoLite | — | 9 | 1 | 0 | 2 | 9/10 (90.0%) |
+| `wechat.article`（公众号长文） | 默认官方 API，按稿件选择网页 | 40s | 14 | 3 | 2 | 4 | 14/19 (73.7%) |
+| `wechat.newspic`（公众号） | 官方 API（可选 EgoLite 补项） | 21s | 7 | 2 | 1 | 1 | 7/10 (70.0%) |
+| `weibo.article`（微博长文） | 默认 EgoLite | 90s | 8 | 2 | 0 | 1 | 8/10 (80.0%) |
+| `weibo.post`（微博） | 默认 EgoLite | 28s | 7 | 1 | 0 | 1 | 7/8 (87.5%) |
+| `weibo.video`（微博） | 默认 EgoLite | 82s | 12 | 1 | 1 | 1 | 12/14 (85.7%) |
+| `x.post`（X） | 默认 EgoLite，可选 X API | 25s | 7 | 0 | 0 | 1 | 7/7 (100.0%) |
+| `youtube.video`（YouTube） | 官方 API | 12s | 14 | 0 | 0 | 0 | 14/14 (100.0%) |
+| `zhihu.article`（知乎专栏文章） | 默认 EgoLite | 90s | 9 | 5 | 2 | 1 | 9/16 (56.3%) |
+| `zhihu.pin`（知乎） | 默认 EgoLite | 26s | 6 | 4 | 0 | 1 | 6/10 (60.0%) |
+| `zhihu.video`（知乎） | 默认 EgoLite | 104s | 8 | 2 | 1 | 1 | 8/11 (72.7%) |
+| `xiaohongshu.card_pack`（小红书卡片） | 人工备料（零自动化/零 HTTP） | — | 0 | 0 | 0 | 5 | — |
+| `xiaohongshu.note`（小红书） | 人工备料（零自动化/零 HTTP） | — | 0 | 0 | 0 | 11 | — |
+| `xiaohongshu.video`（小红书） | 人工备料（零自动化/零 HTTP） | — | 0 | 0 | 0 | 11 | — |
 
 <details><summary>完整字段与坑位矩阵</summary>
 

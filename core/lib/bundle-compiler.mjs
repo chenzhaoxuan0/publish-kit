@@ -4,12 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import YAML from 'yaml';
-import { getTargetSpec, DEFAULT_SCHEMAS_DIR, DEFAULT_SOURCES_PATH } from './schema-loader.mjs';
-import { labelOf, getPlatformSpec } from './registry.mjs';
+import { getTargetSpec, DEFAULT_SCHEMAS_DIR, DEFAULT_SOURCES_PATH, WORKSPACE } from './schema-loader.mjs';
+import { labelOf, getPlatformSpec, primaryCoverRoles } from './registry.mjs';
 import { isRetired } from '../../lib/platforms.mjs';
 import { matchCatalogOption } from './catalog.mjs';
 import { readAllActiveLedgers } from './ledger-core.mjs';
-import { convertLongformMarkdownBody } from './materialize.mjs';
+import { prepareBundleBody, stagedImageName } from './materialize.mjs';
+import { runPreflight } from './preflight-engine.mjs';
+import { chromeTaskError, inspectChrome } from './chrome-preflight.mjs';
+import { decideLongformChannel } from '../longform-channel.mjs';
 import { resolveXTransport } from '../../platforms/x-post.mjs';
 
 const VALID_MODES = new Set(['review', 'draft', 'auto']);
@@ -75,17 +78,30 @@ export function compileExecutionPlan({
   validation,
   sourceAuth,
   requestedTargets = null,
-  requestedMode = 'review',
+  requestedMode,
+  browser = process.env.PUBLISH_KIT_BROWSER ?? 'ego-lite',
+  chromeProfile,
+  checkChromeInstallation,
+  stateless = false,
   ledgersDir,
   schemasDir = DEFAULT_SCHEMAS_DIR,
   catalog = null,
 } = {}) {
-  const mode = String(requestedMode || 'review').trim().toLowerCase();
+  // API and EgoLite keep their default. Chrome requires an explicit review choice.
+  const explicitMode = String(requestedMode ?? '').trim().toLowerCase();
+  const mode = explicitMode || 'review';
+  if (!['ego-lite', 'chrome'].includes(browser)) {
+    return { ok: false, code: 'INVALID_ARGS', error: '--browser 只支持 ego-lite 或 chrome。' };
+  }
+  let chromeCheck;
+  if (chromeProfile !== undefined && (browser !== 'chrome' || typeof chromeProfile !== 'string' || !path.isAbsolute(chromeProfile))) {
+    return { ok: false, code: 'INVALID_ARGS', error: '--chrome-profile 只接受与 --browser chrome 配套的专用绝对路径。' };
+  }
   if (!VALID_MODES.has(mode)) {
     return {
       ok: false,
       code: 'INVALID_ARGS',
-      error: `--mode 只支持 review | draft | auto（收到 "${requestedMode}"）`,
+      error: '--mode 只支持 review | draft | auto。' + (browser === 'chrome' ? 'Chrome 浏览器目标请指定 --mode review。' : ''),
     };
   }
 
@@ -93,7 +109,7 @@ export function compileExecutionPlan({
   const sourceCfg = sourceAuth?.sourceCfg || null;
   const sourceId = managed ? sourceCfg.id : 'external';
   const contentId = validation.content_id;
-  const deliveryId = resolveDeliveryId(sourceId, contentId, { ledgersDir });
+  const deliveryId = stateless ? contentId : resolveDeliveryId(sourceId, contentId, { ledgersDir });
 
   const filterSet =
     Array.isArray(requestedTargets) && requestedTargets.length
@@ -104,6 +120,13 @@ export function compileExecutionPlan({
   const manualSlots = [];
   const blockedSlots = [];
   const excludedTargets = [];
+  const issues = [...(validation.issues || [])];
+  for (const issue of issues) {
+    if (issue.severity !== 'error' || ['_bundle', '_common'].includes(issue.target)) continue;
+    if (!Object.hasOwn(validation.targets || {}, issue.target) || validation.targets[issue.target].enabled === false) {
+      blockedSlots.push({ target: issue.target, slot: issue.target, reason: issue.field_path + ': ' + issue.fix_hint });
+    }
+  }
 
   for (const [targetId, tVal] of Object.entries(validation.targets || {})) {
     if (filterSet && !filterSet.has(targetId)) continue;
@@ -196,12 +219,12 @@ export function compileExecutionPlan({
     const canAutoPublish = supportedEndpoints.includes('auto_publish');
     const sourceAllowsAuto = Boolean(managed && srcPlatform?.auto_publish === true);
 
-    if (mode === 'draft' && !canDraft) {
+    if (mode === 'draft' && !canDraft && !(browser === 'chrome' && spec.default_transport === 'ego-lite')) {
       blockedSlots.push({
         target: targetId,
         slot: legacySlot,
         code: 'UNSUPPORTED_MODE',
-        reason: `UNSUPPORTED_MODE: 目标 ${targetId} 不支持可核验草稿通道（禁止静默切到浏览器填单）`,
+        reason: `UNSUPPORTED_MODE: 目标 ${targetId} 不支持 --mode draft 可核验草稿通道，请改用 --mode review 人工交接。`,
       });
       continue;
     }
@@ -220,7 +243,23 @@ export function compileExecutionPlan({
       }
     }
 
-    // Select transport once (wechat.article API vs browser fallback; x.post browser default / optional API v2)
+    const fields = tVal.merged_fields;
+    const assets = tVal.assets || {};
+    const failures = [];
+    const fail = (field, rule, hint) => {
+      const field_path = field.startsWith('--') ? field : 'targets.' + targetId + '.' + field;
+      issues.push({ target: targetId, field_path, rule, severity: 'error', fix_hint: hint });
+      failures.push(field_path + ': ' + hint);
+    };
+    let preparedBody;
+    try {
+      preparedBody = prepareBundleBody({ root: validation.bundle_root, target: targetId, slot: legacySlot, line: spec.line, fields, assets });
+    } catch (e) {
+      fail('fields.body_file', 'body_prepare_failed', String(fields.body_file || '') + ' ' + e.message);
+      blockedSlots.push({ target: targetId, slot: legacySlot, reason: failures.join('；') });
+      continue;
+    }
+    // Select transport once, using the body that will actually be staged.
     let transport = spec.default_transport || 'ego-lite';
     let script = spec.script || '';
     let sideEffectNote = '';
@@ -235,6 +274,11 @@ export function compileExecutionPlan({
             ? '允许自动提交发布'
             : 'API 仅生成请求预览（dry-run，不发帖、零副作用）';
       } else {
+        if (mode === 'draft' && browser !== 'chrome') {
+          blockedSlots.push({ target: targetId, slot: legacySlot, code: 'UNSUPPORTED_MODE',
+            reason: 'X 浏览器通道只能交接，不能用 --mode draft。' });
+          continue;
+        }
         transport = 'ego-lite';
         script = spec.script || 'platforms/x-post-browser.mjs';
         endpoint = 'handoff';
@@ -245,36 +289,12 @@ export function compileExecutionPlan({
         sideEffectNote = '浏览器填单并停在发帖前交人（零 API 成本，绝不自动点击发帖）';
       }
     } else if (targetId === 'wechat.article') {
-      const bodyRel = String(tVal.merged_fields?.body_file || '');
-      const inlineBody = typeof tVal.merged_fields?.body === 'string' ? tVal.merged_fields.body : '';
-      const bodyAbs = bodyRel ? path.join(validation.bundle_root, bodyRel) : '';
-      let bodyLen = 0;
-      if (bodyAbs && fs.existsSync(bodyAbs)) {
-        if (/\.(md|markdown)$/i.test(bodyAbs)) {
-          try {
-            const conv = convertLongformMarkdownBody({
-              srcAbs: bodyAbs,
-              targetId,
-              title: tVal.merged_fields?.title || '',
-            });
-            bodyLen = conv.converted ? conv.chars : [...fs.readFileSync(bodyAbs, 'utf8')].length;
-          } catch {
-            bodyLen = [...fs.readFileSync(bodyAbs, 'utf8')].length;
-          }
-        } else {
-          bodyLen = [...fs.readFileSync(bodyAbs, 'utf8')].length;
-        }
-      } else if (inlineBody) {
-        bodyLen = [...inlineBody].length;
-      }
-      const needsBrowser =
-        bodyLen > (spec.degrade_char_limit || 20000) ||
-        Boolean(tVal.merged_fields?.collection) ||
-        Boolean(tVal.merged_fields?.claim_source) ||
-        Boolean(tVal.merged_fields?.original) ||
-        tVal.merged_fields?.ai_generated !== undefined;
-      if (needsBrowser) {
-        if (mode === 'draft') {
+      const route = decideLongformChannel({
+        key: legacySlot, fields, bodyText: preparedBody?.text, apiMax: spec.degrade_char_limit,
+      });
+      if (route.channel === 'browser') {
+        downgradeReason = route.reason;
+        if (mode === 'draft' && browser !== 'chrome') {
           blockedSlots.push({
             target: targetId,
             slot: legacySlot,
@@ -286,12 +306,82 @@ export function compileExecutionPlan({
         transport = 'ego-lite';
         script = spec.fallback_script || 'platforms/wechat-article-browser.mjs';
         endpoint = 'handoff';
+        if (!assets.cover) issues.push({
+          target: targetId, field_path: 'targets.wechat.article.assets.cover', rule: 'browser_cover_handoff',
+          severity: 'warning', fix_hint: '公众号网页通道未提供封面，请在交接页手动选择或上传。',
+        });
       } else {
         transport = 'api';
         endpoint = 'draft';
       }
     }
 
+    if (!script || !fs.existsSync(path.join(WORKSPACE, script))) {
+      blockedSlots.push({ target: targetId, slot: legacySlot, transport, endpoint, code: 'DRIVER_MISSING',
+        reason: '缺少目标驱动 ' + (script || targetId) + '，请检查安装目录。' });
+      continue;
+    }
+    if (transport === 'ego-lite' && browser === 'chrome') {
+      transport = 'chrome';
+      const check = (explicitMode === 'review' && chromeTaskError({ scriptPath: path.join(WORKSPACE, script), target: targetId,
+        fields, endpoint, mode })) || (chromeCheck ??= inspectChrome({ chromeProfile, mode: explicitMode, checkInstallation: checkChromeInstallation }));
+      if (check.issues) {
+        for (const issue of check.issues) fail(issue.field_path, issue.rule, issue.fix_hint);
+      } else if (!check.ok) {
+        const field = check.code.startsWith('CHROME_PROFILE_') ? '--chrome-profile' : '--browser';
+        fail(field, check.code, check.hint);
+      }
+      sideEffectNote = '专属 Chrome 仅 review 填单并人工交接，可能上传素材或写入草稿，不点击发布。';
+    }
+    const primary = primaryCoverRoles(legacySlot, transport);
+    if (primary.length && !primary.some((role) => assets[role]?.path)) {
+      fail('assets.' + primary[0], 'missing_required_cover', targetId === 'wechat.article'
+        ? '公众号 API 草稿必须提供 assets.cover，例如 media/cover.png，正文插图不能替代封面。'
+        : targetId === 'zhihu.video'
+        ? '知乎视频主封面请用 assets.cover，例如 media/cover-16x9.png。旧字段 assets.cover_3x4 同样要求横版 16:9。'
+        : '请提供主封面 ' + primary.map((name) => 'assets.' + name).join(' 或 ') + '，例如 media/' + primary[0] + '.png。');
+    }
+    if (targetId === 'bilibili.video' && !(Array.isArray(fields.tags) && fields.tags.some((tag) => typeof tag === 'string' && tag.trim()))) {
+      fail('fields.tags', 'missing_required_field', 'B 站视频驱动需要至少一个非空标签。');
+    }
+    if (['bilibili.video', 'shipinhao.video'].includes(targetId) && !fields.short_title && !fields.title) {
+      fail(targetId === 'shipinhao.video' ? 'fields.short_title' : 'fields.title', 'missing_required_field',
+        targetId === 'shipinhao.video' ? '请提供视频号短标题 short_title 或 title。' : '请提供 B 站稿件标题 title。');
+    }
+    if (targetId === 'x.post' && !preparedBody && !assets.images?.length && !assets.video && !fields.thread?.length) {
+      fail('fields.body', 'empty_post', '请提供正文、图片或视频。');
+    }
+    if (!failures.length) {
+      // The source files are already confined to bundle_root by validateBundle.
+      // Project only the names which change in staging, without writing a delivery.
+      const images = (assets.images || []).map((item, i) => path.basename(stagedImageName('media', item, i)));
+      const p = {
+        key: legacySlot, slot: legacySlot, line: spec.line, title: fields.short_title || fields.title || '',
+        body: preparedBody ? 'body/' + legacySlot + preparedBody.ext : '', images,
+        video: assets.video?.path, cover: assets.cover?.path,
+        covers: spec.line === 'video'
+          ? ['cover_3x4', 'cover_4x3', 'cover', 'cover_16x9'].map((k) => assets[k]?.path).filter(Boolean)
+          : assets.covers?.map((item) => item.path),
+        tags: Array.isArray(fields.tags) && fields.tags.length ? fields.tags : undefined, thread: fields.thread,
+      };
+      const pf = runPreflight({
+        deliveryDir: validation.bundle_root, spec: { platforms: [p] },
+        projectedInputs: new Map([[legacySlot, { images, body: preparedBody }]]),
+      }).bySlot[legacySlot];
+      for (const message of pf.errors) {
+        const field = /封面/.test(message) ? (assets.cover ? 'assets.cover' : 'assets.covers')
+          : /标题/.test(message) ? (fields.short_title ? 'fields.short_title' : 'fields.title')
+          : /标签/.test(message) ? 'fields.tags' : /图集/.test(message) ? 'assets.images'
+          : /视频文件/.test(message) ? 'assets.video' : fields.body_file ? 'fields.body_file' : 'fields.body';
+        fail(field, 'delivery_preflight', message);
+      }
+    }
+    if (failures.length) {
+      const chromeIssue = issues.find((i) => i.target === targetId && i.rule?.startsWith('CHROME_'));
+      blockedSlots.push({ target: targetId, slot: legacySlot, transport, endpoint,
+        ...(chromeIssue ? { code: mode === 'draft' ? 'UNSUPPORTED_MODE' : chromeIssue.rule } : {}), reason: failures.join('；') });
+      continue;
+    }
     const regSpec = getPlatformSpec(legacySlot, spec.line);
     const inputDigest = crypto
       .createHash('sha256')
@@ -300,6 +390,7 @@ export function compileExecutionPlan({
           content_id: contentId,
           revision: validation.revision,
           target: targetId,
+          transport,
           endpoint,
           fields: tVal.merged_fields,
           bundle_digest: validation.bundle_digest,
@@ -340,6 +431,7 @@ export function compileExecutionPlan({
       assets: tVal.assets,
       fields: tVal.merged_fields,
       field_sources: tVal.field_sources,
+      preparedBody,
       input_digest: inputDigest,
     });
   }
@@ -355,8 +447,9 @@ export function compileExecutionPlan({
   }
 
   return {
-    ok: blockedSlots.length === 0 || planSlots.length > 0 || manualSlots.length > 0,
-    code: blockedSlots.length > 0 && !planSlots.length && !manualSlots.length ? 'PLAN_BLOCKED' : 'PLAN_OK',
+    issues,
+    ok: planSlots.length > 0 || manualSlots.length > 0,
+    code: !planSlots.length && !manualSlots.length ? 'PLAN_BLOCKED' : blockedSlots.length ? 'PARTIAL_PLAN_BLOCKED' : 'PLAN_OK',
     schema_version: validation.schema_version,
     source_id: sourceId,
     managed,
@@ -365,7 +458,7 @@ export function compileExecutionPlan({
     delivery_id: deliveryId,
     bundle_root: validation.bundle_root,
     bundle_digest: validation.bundle_digest,
-    requested_mode: mode,
+    requested_mode: !explicitMode && blockedSlots.some(s => s.transport === 'chrome') ? null : mode,
     effective_endpoints: effectiveEndpoints,
     plan_slots: planSlots,
     manual_slots: manualSlots,

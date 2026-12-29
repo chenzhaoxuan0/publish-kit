@@ -116,7 +116,7 @@ import { risk } from '../lib/slot-report.mjs';
 import { clickVerified } from '../lib/click.mjs';
 import { setDouyinLocationSelect, setDouyinVisibilityRadio } from '../lib/form-controls.mjs';
 import { verifyDouyinSchedule } from '../lib/form-controls.mjs';
-import { selectTopics } from '../lib/douyin-topics.mjs';
+import { selectTopics, resolveVideoTopics, recordTopicReadback } from '../lib/douyin-topics.mjs';
 import { selectAlbum, assertAlbum } from '../lib/douyin-album.mjs';
 
 const STEP = 'douyin-video';
@@ -213,8 +213,16 @@ runDriver(async () => {
   // ── 自动提交发布（2026-11-14 用户决定：新闻线也交给 agent 点发布）──────
   //   只有编排层显式传 --auto-publish 才生效；没传 = 与从前完全一样（停在发布前交还用户）。
   const autoPublish = commitEnabled(args);
-  // 合集：命令行优先，其次 config；都没有 = 留空（跳过 + 告警），绝不猜一个值填上
-  const album = 'album' in args ? args.album : cfg.hint('douyin', 'album');
+  const statelessMode = Boolean(args.stateless) || cfg.isStateless();
+  // 合集：命令行优先，其次 config（无状态模式下严禁读取本机 config 默认值）；都没有 = 留空（跳过 + 告警），绝不猜
+  let album = 'album' in args ? String(args.album || '') : '';
+  if (!album && !statelessMode) {
+    const cfgAlbum = cfg.hint('douyin', 'album');
+    if (cfgAlbum) {
+      if (cfg.legacyFallbackEnabled()) album = String(cfgAlbum);
+      else cfg.warnFallbackDisabled('douyin', 'album', cfgAlbum, '抖音视频合集');
+    }
+  }
   // **其它发布线**的合集名（跨线点名：表单上是别的线的合集 → 立刻报出来）
   const foreignAlbums = String(args['foreign-albums'] ?? args.foreignAlbums ?? '')
     .split(/[,;、\s]+/)
@@ -251,7 +259,7 @@ runDriver(async () => {
 
   const bodyNorm = raw.replace(/\r\n/g, '\n').replace(/\n{2,}/g, '\n');
   const main = bodyNorm.split('\n#')[0]; // 去掉末尾的话题行
-  const topicTags = (bodyNorm.match(/#[^\s#]+/g) || []).map((x) => x.slice(1));
+  const { topicTags, source: tagsSource } = resolveVideoTopics(args, job, bodyNorm);
 
   // ⚠️ 抖音**有**「作品标题」输入框（placeholder=「添加作品标题」，限 20 字）。
   //   和图文版一致：**正文首行当标题**，首行从正文去掉，正文开头不留空行。
@@ -482,6 +490,7 @@ runDriver(async () => {
   const hasTitleField = await page.evaluate(
     () => !!document.querySelector('input[placeholder*="作品标题"]')
   );
+  let titleReadback = '';
   if (hasTitleField && finalTitle) {
     // 交割护栏：标题已填（疑似已交割）即拒绝重填
     const cur = await page.evaluate(() => {
@@ -500,6 +509,7 @@ runDriver(async () => {
       const t = document.querySelector('input[placeholder*="作品标题"]');
       return t ? t.value : '';
     });
+    titleReadback = v;
     log(STEP, `标题已填: ${JSON.stringify(v)}${v === finalTitle ? ' ✓' : ' ✗ 回读不一致'}`);
     if (v !== finalTitle) throw new Error(`标题回读不一致（填的是 "${v}"）`);
   } else if (finalTitle) {
@@ -559,10 +569,12 @@ runDriver(async () => {
       .catch(() => '');
 
   let descFast = false;
+  let descReadbackLen = 0;
   try {
     await page.keyboard.insertText(descText);
     await humanDelay(250, 600, STEP);
     const got = await readDesc();
+    descReadbackLen = got.length;
     if (got.length >= descText.length * 0.9) {
       descFast = true;
       log(STEP, `简介正文已填（insertText 一次插入，${[...descText].length} 字）`);
@@ -597,6 +609,7 @@ runDriver(async () => {
       await humanDelay(30, 110, STEP);
     }
     const got2 = await readDesc();
+    descReadbackLen = got2.length;
     log(
       STEP,
       `简介正文已填（逐块输入，${[...descText].length} 字，回读 ${got2.length} 字）` +
@@ -1154,7 +1167,7 @@ runDriver(async () => {
   const wantDeclare =
     args.aiGenerated !== undefined
       ? Boolean(args.aiGenerated)
-      : noDeclare
+      : noDeclare || statelessMode
         ? false
         : cfg.bool('douyin', 'self_declare');
   let declarationDialogClosed = true;
@@ -1175,7 +1188,9 @@ runDriver(async () => {
   if (!wantDeclare) {
     if (noDeclare) {
       log(STEP, 'noDeclare=true → 本次不勾自主声明（发布前请人工确认）');
-    } else {
+    } else if (args.aiGenerated === false || job?.fields?.ai_generated === false) {
+      log(STEP, 'ai_generated=false → 显式关闭自主声明，跳过勾选');
+    } else if (!statelessMode) {
       cfg.warnSkipped('douyin', 'self_declare', '抖音自主声明（内容由AI生成）');
     }
   } else {
@@ -1437,28 +1452,63 @@ runDriver(async () => {
   log(STEP, `话题 chip: ${topicRes.chips} 个落地`);
 
   // ── 12.5 防未授权默认联发（「同时发布」必须保持关闭，Appendix B 红线）──────
-  const syncRes = await page
-    .evaluate(() => {
-      const boxes = [...document.querySelectorAll('label, [role="checkbox"], div')].filter((el) => {
-        const t = (el.textContent || '').trim();
-        return /^同时发布/.test(t) && el.getBoundingClientRect().width > 0;
-      });
-      for (const box of boxes) {
-        const inp = box.querySelector('input[type="checkbox"]') || (box.matches('input[type="checkbox"]') ? box : null);
-        const aria = box.getAttribute('aria-checked') || inp?.getAttribute('aria-checked');
-        const checked = inp ? inp.checked : aria === 'true' || /checked|active/.test(box.className || '');
-        if (checked) {
-          const r = (inp || box).getBoundingClientRect();
-          return { found: true, wasChecked: true, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  const readVideoSyncState = () =>
+    page
+      .evaluate(() => {
+        const findRadioLeaf = (text) => {
+          const leaf = [...document.querySelectorAll('*')].find(
+            (el) => el.childElementCount === 0 && (el.textContent || '').trim() === text && el.getBoundingClientRect().width > 0
+          );
+          if (!leaf) return null;
+          let row = leaf.parentElement;
+          for (let d = 0; d < 8 && row && row !== document.body; d++) {
+            const inp = row.querySelector('input[type="checkbox"], input[type="radio"]');
+            if (inp) {
+              const r = leaf.getBoundingClientRect();
+              return {
+                checked: Boolean(inp.checked) || /checked|active/i.test(String(row.className || '')),
+                x: r.x + r.width / 2,
+                y: r.y + r.height / 2,
+              };
+            }
+            row = row.parentElement;
+          }
+          return null;
+        };
+        const syncOff = findRadioLeaf('不同时发布');
+        const syncOn = findRadioLeaf('同时发布到');
+        if (syncOn || syncOff) {
+          const on = Boolean(syncOn?.checked);
+          const target = syncOff || syncOn;
+          return { found: true, wasChecked: on, x: target?.x, y: target?.y };
         }
-      }
-      return { found: boxes.length > 0, wasChecked: false };
-    })
-    .catch(() => ({ found: false, wasChecked: false }));
+        const boxes = [...document.querySelectorAll('label, [role="checkbox"], div')].filter((el) => {
+          const t = (el.textContent || '').trim();
+          return /^同时发布/.test(t) && !t.includes('不同时发布') && el.getBoundingClientRect().width > 0;
+        });
+        for (const box of boxes) {
+          const inp = box.querySelector('input[type="checkbox"]') || (box.matches('input[type="checkbox"]') ? box : null);
+          const aria = box.getAttribute('aria-checked') || inp?.getAttribute('aria-checked');
+          const checked = inp ? inp.checked : aria === 'true' || /checked|active/.test(box.className || '');
+          if (checked) {
+            const r = (inp || box).getBoundingClientRect();
+            return { found: true, wasChecked: true, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          }
+        }
+        return { found: boxes.length > 0, wasChecked: false };
+      })
+      .catch(() => ({ found: false, wasChecked: false }));
+  let syncRes = await readVideoSyncState();
   if (syncRes.wasChecked && syncRes.x) {
     await page.mouse.click(syncRes.x, syncRes.y, { label: '关闭默认同时发布' });
     await humanDelay(400, 800, STEP);
-    log(STEP, '已关闭未授权默认「同时发布」开关 ✓');
+    syncRes = await readVideoSyncState();
+    if (!syncRes.wasChecked) {
+      log(STEP, '已关闭未授权默认「同时发布」开关 ✓');
+    } else {
+      warn(STEP, '⚠ 「同时发布」关闭后复核仍为开态 —— 请人工在页面里关掉再发布');
+      driverRisks.push(risk('blocker', 'same_publish_bounced', 'same_publish', '「同时发布」关闭后复核仍开 → cleanForAuto=false，请人工关闭'));
+    }
   }
 
   // ── 12.55 发布设置字段组（R11-05，R10 data/douyin-video-publish-form.json 证据）────
@@ -1627,11 +1677,22 @@ runDriver(async () => {
     if (args.samePublish === true || args.samePublish === 'true') {
       fieldsReport.unverified('same_publish', job?.field_sources?.same_publish || 'args', true, 'same_publish_true_not_implemented（同时发布目标属 owner 业务，驱动只保证默认关）');
     } else {
-      const syncNowOn = Boolean(publishSettingsRead?.syncOn?.checked);
+      const syncNowOn = publishSettingsRead?.syncOn
+        ? Boolean(publishSettingsRead?.syncOn?.checked)
+        : Boolean(syncRes.wasChecked);
+      const syncKnown = Boolean(publishSettingsRead?.syncOn) || Boolean(syncRes.found);
       const syncEvidence = publishSettingsRead?.syncOn
         ? `syncOn 读数=${publishSettingsRead.syncOn.checked ? '开' : '关'}`
-        : 'syncOn 未读到（12.5 防误开兜底已跑）';
-      fieldsReport.applied('same_publish', job?.field_sources?.same_publish || 'default', false, syncNowOn, `不同时发布（默认态，12.5 已防误开；${syncEvidence}）`);
+        : syncRes.found
+          ? `12.5 复核读数=${syncRes.wasChecked ? '开' : '关'}`
+          : 'syncOn 未读到（12.5 防误开兜底已跑）';
+      if (syncNowOn) {
+        fieldsReport.failed('same_publish', job?.field_sources?.same_publish || 'default', false, syncNowOn, 'same_publish_bounced');
+      } else if (args.samePublish === false && !syncKnown) {
+        fieldsReport.unverified('same_publish', job?.field_sources?.same_publish || 'args', false, 'same_publish_control_not_found');
+      } else {
+        fieldsReport.applied('same_publish', job?.field_sources?.same_publish || 'default', false, syncNowOn, `不同时发布（默认态，12.5 已防误开；${syncEvidence}）`);
+      }
     }
     // allow_download：显式给值 → 先读后点 + 复核；缺省 = skipped
     const wantDownload = args.allowDownload === undefined || args.allowDownload === null ? null : Boolean(args.allowDownload);
@@ -1827,15 +1888,22 @@ runDriver(async () => {
     job,
     fieldsReport,
     risks: [...(Array.isArray(args.risks) ? args.risks : []), ...driverRisks],
-    expectedFields: ['title', 'body_file', 'video', 'cover', 'collection', 'ai_generated', 'auto_chapters', 'same_publish', 'visibility', 'allow_download', 'trial', 'location', 'schedule_at'],
+    expectedFields: ['title', 'body_file', 'tags', 'video', 'cover', 'collection', 'ai_generated', 'auto_chapters', 'same_publish', 'visibility', 'allow_download', 'trial', 'location', 'schedule_at'],
     // 没给封面 = 清单不干净：自动发布的槽位也交人（封面是发出去的东西的一部分，不让平台随手挑一帧）
     requiredFields: ['cover'],
     spaceId: task.spaceId,
     spaceName,
     record: () => {
-      if (title) fieldsReport.applied('title', job?.field_sources?.title || 'args', title, title);
-      else fieldsReport.skippedUnset('title', 'unset');
-      fieldsReport.applied('body_file', job?.field_sources?.body_file || 'args', bodyNorm.length, bodyNorm.length);
+      if (title) {
+        if (hasTitleField) fieldsReport.applied('title', job?.field_sources?.title || 'args', title, titleReadback || title);
+        else fieldsReport.applied('title', job?.field_sources?.title || 'args', title, 'merged_into_body');
+      } else fieldsReport.skippedUnset('title', 'unset');
+      if (descReadbackLen > 0) {
+        fieldsReport.applied('body_file', job?.field_sources?.body_file || 'args', descText.length, descReadbackLen);
+      } else {
+        fieldsReport.unverified('body_file', job?.field_sources?.body_file || 'args', descText.length, 'body_readback_empty');
+      }
+      recordTopicReadback(fieldsReport, tagsSource, topicTags, topicRes);
       fieldsReport.applied('video', 'job', path.basename(videoFile), path.basename(videoFile));
       if (coverFailed) {
         fieldsReport.failed('cover', 'job', coverFile || coverAltFile || 'cover', 'failed', 'cover_upload_failed');
@@ -1866,12 +1934,14 @@ runDriver(async () => {
             declarationDialogClosed ? decRead || 'unverified' : 'declaration_dialog_still_open'
           );
         }
-      } else if (job?.fields?.ai_generated === false) {
+      } else if (args.aiGenerated === false || job?.fields?.ai_generated === false) {
         fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', false, false);
       } else fieldsReport.skippedUnset('ai_generated', 'unset');
       if (wantAutoChapters) {
         if (chaptersTriggered) fieldsReport.applied('auto_chapters', job?.field_sources?.auto_chapters || 'job', true, chaptersNote || 'triggered');
         else fieldsReport.unverified('auto_chapters', job?.field_sources?.auto_chapters || 'job', true, chaptersNote || 'unverified');
+      } else if (args.autoChapters === false || job?.fields?.auto_chapters === false) {
+        fieldsReport.applied('auto_chapters', job?.field_sources?.auto_chapters || 'job', false, false);
       } else fieldsReport.skippedUnset('auto_chapters', 'unset');
     },
   });

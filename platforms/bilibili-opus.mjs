@@ -409,6 +409,7 @@ export function localImageFile(mediaDir, i) {
   const nn = String(i + 1).padStart(2, '0');
   const cands = [
     'img-' + nn + '.jpg',
+    'img-' + nn + '.jpeg',
     'img-' + nn + '.png',
     'img-' + nn + '.gif',
     'img-' + nn + '.webp',

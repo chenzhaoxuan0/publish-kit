@@ -365,6 +365,26 @@ async function cdpSetFiles(page, { spec, mark, files }) {
   await page.cdp('DOM.setFileInputFiles', { nodeId: q.nodeId, files: files.map(slash) });
 }
 
+export function resolveShipinhaoLocation(args, job, statelessMode) {
+  const explicitHideLoc =
+    'location' in args
+      ? args.location === 'off'
+      : 'hide-location' in args
+        ? Boolean(args['hide-location'])
+        : 'hideLocation' in args
+          ? Boolean(args.hideLocation)
+          : job?.fields?.hide_location !== undefined
+            ? Boolean(job.fields.hide_location)
+            : undefined;
+  const hideLoc =
+    explicitHideLoc !== undefined
+      ? explicitHideLoc
+      : statelessMode
+        ? false
+        : cfg.bool('shipinhao', 'hide_location');
+  return { explicitHideLoc, hideLoc };
+}
+
 (globalThis.__OP_NO_AUTORUN ? null : runDriver(async () => {
   // ── 自动化闸门 ────────────────────────────────────────────────────────
   assertAutoAllowed('shipinhao');
@@ -390,6 +410,9 @@ async function cdpSetFiles(page, { spec, mark, files }) {
     if (args.album === undefined && job.fields?.collection !== undefined) args.album = job.fields.collection || '';
     if (args['hide-location'] === undefined && job.fields?.hide_location !== undefined) {
       args['hide-location'] = Boolean(job.fields.hide_location);
+    }
+    if (args.hideLocation === undefined && job.fields?.hide_location !== undefined) {
+      args.hideLocation = Boolean(job.fields.hide_location);
     }
     if (args.original === undefined && job.fields?.original !== undefined) args.original = Boolean(job.fields.original);
     if (args.aiGenerated === undefined && job.fields?.ai_generated !== undefined) args.aiGenerated = job.fields.ai_generated;
@@ -477,28 +500,23 @@ async function cdpSetFiles(page, { spec, mark, files }) {
   materialGuard(bodyRaw, { step: STEP });
   const body = bodyRaw.replace(/\r\n/g, '\n').replace(/\n{2,}/g, '\n');
 
+  const statelessMode = Boolean(args.stateless) || cfg.isStateless();
   // 合集 / 位置：**显式值才动**（R11 选择性执行收敛，R10 code-audit F-4）：publish.json/命令行
   // 没给 = 不再回退 config 自动选合集。OP_CONFIG_FALLBACK=1 可临时恢复旧兜底；位置（hide_location）
   // 常规模式保留 config 布尔合规默认；无状态模式（--stateless / OP_STATELESS=1）未显式传值则跳过（零点击、零 config_default_used）。
   let album = 'album' in args ? String(args.album || '') : '';
-  if (!album) {
+  if (!album && !statelessMode) {
     const cfgAlbum = cfg.hint('shipinhao', 'album');
     if (cfgAlbum) {
       if (cfg.legacyFallbackEnabled()) album = String(cfgAlbum);
       else cfg.warnFallbackDisabled('shipinhao', 'album', cfgAlbum, '视频号合集');
     }
   }
-  const statelessMode = Boolean(args.stateless) || cfg.isStateless();
-  const hideLoc =
-    'location' in args
-      ? args.location === 'off'
-      : 'hide-location' in args
-        ? Boolean(args['hide-location'])
-        : statelessMode
-          ? false
-          : cfg.bool('shipinhao', 'hide_location');
-  if (!album && !cfg.hint('shipinhao', 'album')) cfg.warnSkipped('shipinhao', 'album', '视频号合集');
-  if (!hideLoc && !statelessMode) cfg.warnSkipped('shipinhao', 'hide_location', '视频号位置（不显示位置）');
+  const { explicitHideLoc, hideLoc } = resolveShipinhaoLocation(args, job, statelessMode);
+  if (!album && !statelessMode && !cfg.hint('shipinhao', 'album')) cfg.warnSkipped('shipinhao', 'album', '视频号合集');
+  if (explicitHideLoc === undefined) {
+    if (!hideLoc && !statelessMode) cfg.warnSkipped('shipinhao', 'hide_location', '视频号位置（不显示位置）');
+  }
 
   const force = Boolean(args.force);
   const handoff = args.handoff !== false;
@@ -508,7 +526,7 @@ async function cdpSetFiles(page, { spec, mark, files }) {
   const wantDeclare =
     args.aiGenerated !== undefined
       ? Boolean(args.aiGenerated)
-      : args.noDeclare
+      : args.noDeclare || statelessMode
         ? false
         : cfg.declareAi();
   const wantOriginal = args.original === true;
@@ -712,8 +730,9 @@ async function cdpSetFiles(page, { spec, mark, files }) {
   }
 
   // ── 7.4 原创声明（按显式 original 控制，绝不未传代勾）───────────────────
+  let originalRes = null;
   if (wantOriginal) {
-    await setOriginalDeclare(page);
+    await setOriginalDeclare(page).then((r) => { originalRes = r; });
   } else {
     log(STEP, 'original 未设为 true → 跳过「声明原创」（绝不未授权代勾）');
   }
@@ -867,6 +886,14 @@ async function cdpSetFiles(page, { spec, mark, files }) {
   );
   console.log('════════════════════════════════════════');
 
+  // ── 默认位置带出风险（R10 #14：页面默认「肇庆市」非空）──────────────
+  if (!hideLoc && !wantLocation && locTxt && locTxt !== '不显示位置') {
+    driverRisks.push(
+      risk('blocker', 'default_location_carried', 'hide_location',
+        `位置将按页面默认「${locTxt}」带出 —— 未设 hide_location 且平台默认位置非空，发布前请人工选「不显示位置」或确认该位置`)
+    );
+  }
+
   // 核验清单：逐字段回读 → assess() → 随结果文件/回执落盘。commitPublish 只在清单干净时点。
   const finish = createSlotFinisher({
     job,
@@ -898,14 +925,28 @@ async function cdpSetFiles(page, { spec, mark, files }) {
       if (hideLoc) {
         if (locTxt === '不显示位置') fieldsReport.applied('hide_location', job?.field_sources?.hide_location || 'job', true, true, locTxt);
         else fieldsReport.unverified('hide_location', job?.field_sources?.hide_location || 'job', true, locTxt || 'unverified');
+      } else if (explicitHideLoc === false) {
+        if (locTxt === '不显示位置') {
+          fieldsReport.failed('hide_location', job?.field_sources?.hide_location || 'args', false, true, 'hide_location_unexpectedly_set');
+        } else {
+          fieldsReport.applied('hide_location', job?.field_sources?.hide_location || 'args', false, false, locTxt || 'not_hidden');
+        }
       } else fieldsReport.skippedUnset('hide_location', 'unset');
-      if (wantOriginal) fieldsReport.applied('original', job?.field_sources?.original || 'job', true, true);
-      else if (job?.fields?.original === false) fieldsReport.applied('original', job?.field_sources?.original || 'job', false, false);
-      else fieldsReport.skippedUnset('original', 'unset');
+      if (wantOriginal) {
+        if (originalRes?.ok && originalRes?.checked === true) {
+          fieldsReport.applied('original', job?.field_sources?.original || 'job', true, true, originalRes.reason || originalRes.status);
+        } else if (originalRes?.checked === false || originalRes?.status === 'failed') {
+          fieldsReport.failed('original', job?.field_sources?.original || 'job', true, false, originalRes?.reason || 'original_checkbox_unchecked');
+        } else {
+          fieldsReport.unverified('original', job?.field_sources?.original || 'job', true, originalRes?.reason || 'original_missing_readback');
+        }
+      } else if (args.original === false || job?.fields?.original === false) {
+        fieldsReport.applied('original', job?.field_sources?.original || 'args', false, false);
+      } else fieldsReport.skippedUnset('original', 'unset');
       if (wantDeclare) {
         if (/含AI生成内容|内容由AI生成/.test(markTxt)) fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', true, true, markTxt);
         else fieldsReport.unverified('ai_generated', job?.field_sources?.ai_generated || 'job', true, markTxt || 'unverified');
-      } else if (job?.fields?.ai_generated === false) fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', false, false);
+      } else if (args.aiGenerated === false || job?.fields?.ai_generated === false) fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'args', false, false);
       else fieldsReport.skippedUnset('ai_generated', 'unset');
       // ── link（Wave 5A-2：显式选项写入 + .choosen-link-wrap 回读）──
       if (linkWanted) {
@@ -920,6 +961,8 @@ async function cdpSetFiles(page, { spec, mark, files }) {
       if (Array.isArray(tagsWanted) && tagsWanted.length > 0) {
         if (tagsRes?.ok) fieldsReport.applied('tags', job?.field_sources?.tags || 'args', tagsWanted, tagsRes.chips);
         else fieldsReport.unverified('tags', job?.field_sources?.tags || 'args', tagsWanted, tagsRes?.reason || 'tags_unverified');
+      } else if (Array.isArray(tagsWanted) && tagsWanted.length === 0) {
+        fieldsReport.applied('tags', job?.field_sources?.tags || 'args', [], []);
       } else fieldsReport.skippedUnset('tags', 'unset');
       if (activityWanted) {
         if (activityRes?.ok) fieldsReport.applied('activity', job?.field_sources?.activity || 'args', activityWanted, activityRes.actual);
@@ -929,13 +972,6 @@ async function cdpSetFiles(page, { spec, mark, files }) {
         if (schedRes?.ok) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), 'verified_readonly', schedRes.defaultAt);
         else fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), schedRes?.reason || 'verify_failed');
       } else fieldsReport.skippedUnset('schedule_at', 'unset');
-      // ── 默认位置带出风险（R10 #14：页面默认「肇庆市」非空）──────────────
-      if (!hideLoc && !wantLocation && locTxt && locTxt !== '不显示位置') {
-        driverRisks.push(
-          risk('blocker', 'default_location_carried', 'hide_location',
-            `位置将按页面默认「${locTxt}」带出 —— 未设 hide_location 且平台默认位置非空，发布前请人工选「不显示位置」或确认该位置`)
-        );
-      }
     },
   });
 
@@ -1492,9 +1528,33 @@ async function setHideLocation(page) {
 }
 
 /** 原创声明「声明原创」开关（2026-12-17 新增）：找 label → 点 → 回读勾选态 */
-async function setOriginalDeclare(page) {
+export async function setOriginalDeclare(page) {
   let origOk = false;
   let origDiag = '';
+  const readOriginalChecked = () =>
+    page
+      .evaluate(() => {
+        const all = [];
+        const walk = (root, depth) => {
+          if (!root || depth > 12) return;
+          let list = [];
+          try { list = root.querySelectorAll('*'); } catch (_) { return; }
+          for (const el of list) {
+            if (el.shadowRoot) walk(el.shadowRoot, depth + 1);
+            all.push(el);
+          }
+        };
+        walk(document, 0);
+        const host = all.find((el) => /declare-original-checkbox/.test(String(el.className || '')));
+        if (!host) return { found: false, marker: null };
+        const inp = host.querySelector('input[type="checkbox"]');
+        if (inp && inp.checked) return { found: true, marker: 'checked' };
+        if (/ant-checkbox-checked|is-checked/.test(host.innerHTML || '') || /ant-checkbox-checked|is-checked/.test(String(host.className || ''))) {
+          return { found: true, marker: 'checked-class' };
+        }
+        return { found: true, marker: null };
+      })
+      .catch(() => ({ found: false, marker: null }));
   try {
     // ⚠ 2026-12-19 实测：视频号「声明原创」真正的可点控件是 .declare-original-checkbox .ant-checkbox-wrapper（不是左侧纯标签 div），
     //   点开后会弹出协议弹窗（含「我已阅读并同意《原创声明须知》和《使用条款》」复选框），必须先勾选阅读同意 checkbox 再点确认「声明原创」！
@@ -1529,11 +1589,11 @@ async function setOriginalDeclare(page) {
     const boxPos = await findBox(true);
     if (!boxPos) {
       warn(STEP, '表单里没找到 .declare-original-checkbox 控件 —— 发布前请人工勾选');
-      return;
+      return { ok: false, checked: null, status: 'unverified', reason: 'original_checkbox_not_found' };
     }
     if (boxPos.already) {
       log(STEP, '原创声明已勾选 ✓（already checked）');
-      return;
+      return { ok: true, checked: true, status: 'already_checked', reason: 'already_checked' };
     }
 
     const ticked = await clickVerified(page, {
@@ -1549,7 +1609,16 @@ async function setOriginalDeclare(page) {
     });
     if (!ticked.ok) {
       warn(STEP, `「声明原创」没勾上（${ticked.why}）—— 发布前请人工勾选`);
-      return;
+      const afterClickFail = await readOriginalChecked();
+      if (afterClickFail.marker) {
+        return { ok: true, checked: true, status: 'applied', reason: afterClickFail.marker };
+      }
+      return {
+        ok: false,
+        checked: afterClickFail.found ? false : null,
+        status: afterClickFail.found ? 'failed' : 'unverified',
+        reason: `original_click_failed:${ticked.why || 'unknown'}`,
+      };
     }
     await humanDelay(1200, 1800, STEP);
 
@@ -1655,33 +1724,25 @@ async function setOriginalDeclare(page) {
     }
 
     // 勾选态硬证据：.declare-original-checkbox input[type=checkbox] checked
-    const checked = await page.evaluate(() => {
-      const all = [];
-      const walk = (root, depth) => {
-        if (!root || depth > 12) return;
-        let list = [];
-        try { list = root.querySelectorAll('*'); } catch (_) { return; }
-        for (const el of list) {
-          if (el.shadowRoot) walk(el.shadowRoot, depth + 1);
-          all.push(el);
-        }
-      };
-      walk(document, 0);
-      const host = all.find((el) => /declare-original-checkbox/.test(String(el.className || '')));
-      const inp = host?.querySelector('input[type="checkbox"]');
-      if (inp && inp.checked) return 'checked';
-      if (host && /ant-checkbox-checked|is-checked/.test(host.innerHTML || '')) return 'checked-class';
-      return null;
-    });
+    const finalRead = await readOriginalChecked();
+    const checked = finalRead.marker;
     if (checked) origOk = true;
-    origDiag = checked || 'checkbox_unchecked';
+    origDiag = checked || (finalRead.found ? 'checkbox_unchecked' : 'original_checkbox_not_found');
     if (origOk) {
       log(STEP, '原创声明已勾选 ✓（' + checked + '）');
-    } else {
-      warn(STEP, '原创声明勾选未确认（' + origDiag + '）—— 发布前请人工确认');
+      return { ok: true, checked: true, status: 'applied', reason: checked };
     }
+    warn(STEP, '原创声明勾选未确认（' + origDiag + '）—— 发布前请人工确认');
+    return {
+      ok: false,
+      checked: finalRead.found ? false : null,
+      status: finalRead.found ? 'failed' : 'unverified',
+      reason: origDiag,
+    };
   } catch (e) {
-    warn(STEP, '原创声明步异常（' + String(e.message || e).slice(0, 120) + '）—— 发布前请人工勾选');
+    const msg = String(e?.message || e).slice(0, 120);
+    warn(STEP, '原创声明步异常（' + msg + '）—— 发布前请人工勾选');
+    return { ok: false, checked: null, status: 'unverified', reason: `original_error:${msg}` };
   }
 }
 

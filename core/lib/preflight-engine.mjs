@@ -187,15 +187,15 @@ function findUnresolvedLocalPaths(bodyText) {
  * Run unified preflight checks across all 4 content types:
  *   image-text | video | longform | card-pack
  */
-export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manifest = null, platforms } = {}) {
+export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manifest = null, platforms, projectedInputs } = {}) {
   const errors = [];
   const warnings = [];
   const bySlot = {};
 
-  if (!ledgerEntry) {
+  if (!projectedInputs && !ledgerEntry) {
     errors.push('台账里没有这条投递单 —— 先受理（publish-review 环节一）再填单，否则防重复闸门对它失效');
   }
-  if (spec?.reviewed_by_human !== true || ledgerEntry?.reviewed_by_human !== true) {
+  if (!projectedInputs && (spec?.reviewed_by_human !== true || ledgerEntry?.reviewed_by_human !== true)) {
     warnings.push('这期还没标记 reviewed_by_human —— 填单后请逐个平台核对再点发布（不拦你填单）');
   }
 
@@ -207,6 +207,7 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
     if (!key) continue;
     const line = lineOfSlot(key, p);
     const slotKey = p.slot || slotKeyOf(key, line, allSpecPlatforms);
+    const projected = projectedInputs?.get(slotKey);
     if (filterSet && !filterSet.has(key) && !filterSet.has(slotKey)) continue;
 
     const regSpec = getPlatformSpec(slotKey, line) || getPlatformSpec(key, line);
@@ -275,10 +276,10 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
 
     if (contentType === 'image-text') {
       const mediaDir = path.join(deliveryDir, p.media || 'media');
-      const files = scanMediaFiles(mediaDir);
+      const files = projected?.images ?? scanMediaFiles(mediaDir);
       const { list, source } = effectiveImages(spec, p);
       const declared = list ? list.length : 0;
-      const imagesOptional = key === 'x-post';
+      const imagesOptional = key === 'x-post' || key === 'toutiao-post';
       const targetId = regSpec?.target || (key === 'x-post' ? 'x.post' : key);
 
       if (!declared) {
@@ -306,10 +307,12 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
       const bodyRel = p.body || `body/${slotKey}.md`;
       const bodyPath = path.join(deliveryDir, bodyRel);
       let bodyText = '';
-      if (!fs.existsSync(bodyPath)) {
+      if (key === 'x-post' && !p.body && (p.video || declared || p.thread?.length)) {
+        // A media-only X post has no generated body file.
+      } else if (projected ? !projected.body : !fs.existsSync(bodyPath)) {
         e.push(`正文文件不存在：${bodyRel}`);
       } else {
-        bodyText = fs.readFileSync(bodyPath, 'utf8');
+        bodyText = projected?.body?.text ?? fs.readFileSync(bodyPath, 'utf8');
         const trimmed = bodyText.trim();
         bytes = Buffer.byteLength(trimmed, 'utf8');
         const specCount = specChars(bodyText);
@@ -348,11 +351,11 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
       const bodyPath = bodyRel ? path.join(deliveryDir, bodyRel) : '';
       let bodyText = '';
       if (!bodyRel) {
-        e.push('投递单没写 body（视频线正文路径）');
-      } else if (!fs.existsSync(bodyPath)) {
+        if (key !== 'youtube-video' && key !== 'toutiao-video') e.push('投递单没写 body（视频线正文路径）');
+      } else if (!projected?.body && !fs.existsSync(bodyPath)) {
         e.push(`正文文件不存在：${bodyRel}`);
       } else {
-        bodyText = fs.readFileSync(bodyPath, 'utf8');
+        bodyText = projected?.body?.text ?? fs.readFileSync(bodyPath, 'utf8');
         const trimmed = bodyText.trim();
         chars = charLen(trimmed);
         bytes = Buffer.byteLength(trimmed, 'utf8');
@@ -421,10 +424,10 @@ export function runPreflight({ deliveryDir, spec = {}, ledgerEntry = null, manif
         e.push('投递单没写 body（长文正文路径）');
       } else {
         const bodyPath = path.join(deliveryDir, bodyRel);
-        if (!fs.existsSync(bodyPath)) {
+        if (!projected?.body && !fs.existsSync(bodyPath)) {
           e.push(`正文文件不存在：${bodyRel}`);
         } else {
-          const bodyText = fs.readFileSync(bodyPath, 'utf8');
+          const bodyText = projected?.body?.text ?? fs.readFileSync(bodyPath, 'utf8');
           const trimmed = bodyText.trim();
           chars = charLen(trimmed);
           bytes = Buffer.byteLength(bodyText, 'utf8');

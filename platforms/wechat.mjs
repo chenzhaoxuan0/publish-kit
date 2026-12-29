@@ -77,6 +77,24 @@ import {
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DRAFT_SETTINGS_SCRIPT = path.resolve(THIS_DIR, '..', 'lib', 'wechat-draft-settings.mjs');
 
+// Forward only the runtime settings and selected draft fields, never the API arguments.
+export function runDraftSettings(args, settings, run = runEgoScript) {
+  const stateless = args.stateless ?? (process.env.OP_STATELESS === '1');
+  return run({
+    scriptPath: DRAFT_SETTINGS_SCRIPT,
+    args: {
+      ...settings,
+      handoff: true,
+      configPath: args.configPath ?? cfg.paths.CONFIG_PATH,
+      stateless,
+      configFallback: args.configFallback ?? (process.env.OP_CONFIG_FALLBACK ?? ''),
+      screenshot_dir: args.screenshot_dir ?? cfg.screenshotDir({ stateless: Boolean(stateless) }),
+      publish_kit_home: args.publish_kit_home ?? (process.env.PUBLISH_KIT_HOME || ''),
+    },
+    timeoutMs: 90000,
+  });
+}
+
 const TITLE_MAX = 20; // newspic 标题上限（2026-11-14 用户裁定：微信贴图标题 20 字；旧值 32 是错的）
 const BODY_WARN = 1100; // 贴图配文建议上限（超过仅告警，不阻断）
 // newspic content 实测硬上限（经二分实测确定：1265 字通过 / 1266 字失败 → errcode 45166
@@ -107,6 +125,9 @@ const fail = (msg) => {
         job: slotState.job,
         status: 'error',
         ok: false,
+        transport: 'api',
+        isApi: true,
+        browser: 'none',
         sideEffect: slotState.sideEffect,
         failure: msg,
       });
@@ -561,26 +582,16 @@ async function main() {
       if (settingsResultFile && fs.existsSync(settingsResultFile)) {
         try { fs.rmSync(settingsResultFile, { force: true }); } catch {}
       }
-      const egoRes = await runEgoScript({
-        scriptPath: DRAFT_SETTINGS_SCRIPT,
-        args: {
-          title: verifyMeta.title || title,
-          contentKey: args.contentKey || args['content-key'] || args.delivery || title,
-          delivery: args.delivery || '',
-          openComment,
-          collection,
-          claimSource,
-          aiGenerated: wantAi,
-          ...(hasReward ? { rewardEnabled } : {}),
-          handoff: true,
-          configPath: args.configPath ?? (process.env.OP_CONFIG_PATH || ''),
-          stateless: args.stateless ?? (process.env.OP_STATELESS === '1'),
-          configFallback: args.configFallback ?? (process.env.OP_CONFIG_FALLBACK ?? ''),
-          screenshot_dir: args.screenshot_dir ?? cfg.screenshotDir({ stateless: Boolean(args.stateless ?? (process.env.OP_STATELESS === '1')) }),
-          publish_kit_home: args.publish_kit_home ?? (process.env.PUBLISH_KIT_HOME || ''),
-          ...(settingsResultFile ? { resultFile: settingsResultFile } : {}),
-        },
-        timeoutMs: 90000,
+      const egoRes = await runDraftSettings(args, {
+        title: verifyMeta.title || title,
+        contentKey: args.contentKey || args['content-key'] || args.delivery || title,
+        delivery: args.delivery || '',
+        openComment,
+        collection,
+        claimSource,
+        aiGenerated: wantAi,
+        ...(hasReward ? { rewardEnabled } : {}),
+        ...(settingsResultFile ? { resultFile: settingsResultFile } : {}),
       }).catch((e) => ({ code: 1, out: String(e?.message || e) }));
       // 优先读落盘结果文件（避免 ego 在切换 -r2 空间时截断 stdout 导致误判）
       if (settingsResultFile && fs.existsSync(settingsResultFile)) {
@@ -679,6 +690,9 @@ async function main() {
         status: 'ready',
         ok: true,
         endpoint: 'draft',
+        transport: 'api',
+        isApi: true,
+        browser: 'none',
         sideEffect: slotState.sideEffect,
         fieldsReport: fieldsReport.finalize(['title', 'body_file', 'images', 'open_comment', 'only_fans_comment', 'reward_enabled', 'collection', 'ai_generated', 'claim_source']),
         spaceId: browserSettings?.spaceId || '',
@@ -707,4 +721,4 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((e) => fail(e.stack || e.message));
+if (!globalThis.__OP_NO_AUTORUN) main().catch((e) => fail(e.stack || e.message));

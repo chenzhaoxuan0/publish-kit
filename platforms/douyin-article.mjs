@@ -497,7 +497,11 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
       if (fieldsReport) fieldsReport.unverified('ai_generated', job?.field_sources?.ai_generated || 'args', true, d.why || 'not_found');
     }
   } else if (fieldsReport) {
-    fieldsReport.skippedUnset('ai_generated', 'unset');
+    if (args.aiGenerated === false || job?.fields?.ai_generated === false) {
+      fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'args', false, false);
+    } else {
+      fieldsReport.skippedUnset('ai_generated', 'unset');
+    }
   }
 }
 

@@ -6,13 +6,13 @@
 //
 // 运行（必须经 ego-run.ps1）：
 //   pwsh -File .agents/skills/ego-publish/tools/ego-run.ps1 -Script .agents/skills/ego-publish/platforms/zhihu-video.mjs `
-//         -ScriptArgs @{ video='C:/abs/video/x.mp4'; cover='C:/abs/covers/cover-3x4.png';
+//         -ScriptArgs @{ video='C:/abs/video/x.mp4'; cover='C:/abs/covers/cover-16x9.png';
 //                        bodyFile='C:/abs/manuscript/dy-body-zhihu.txt'; title='标题';
 //                        source='content'; contentKey='2026-10-21_AI热点速递卡片#video' }
 //
 // 参数：
 //   video       mp4 绝对路径（必填）
-//   cover       竖版 3:4 封面 PNG 绝对路径（必填）
+//   cover       横版 16:9 封面 PNG/JPEG 绝对路径（必填，旧字段 cover_3x4 同样要求横版）
 //   bodyFile    正文纯文本文件绝对路径（视频线用 manuscript/dy-body-zhihu.txt）
 //   title       标题（填「标题」字段，正文首行不重复）
 //   coverAlt    第二张封面（知乎当前只走一张自定义封面 → 忽略并告警）
@@ -1261,7 +1261,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
       const bf = job.fields.body_file;
       args.bodyFile = path.isAbsolute(bf) ? bf : path.join(path.dirname(path.dirname(job.job_file)), bf);
     }
-    if (!args.cover && (job.assets?.cover_3x4 || job.assets?.cover)) args.cover = job.assets.cover_3x4 || job.assets.cover;
+    if (!args.cover && (job.assets?.cover || job.assets?.cover_3x4)) args.cover = job.assets.cover || job.assets.cover_3x4;
     if (args.title === undefined && job.fields?.title !== undefined) args.title = job.fields.title ?? '';
     if (args.field === undefined && job.fields?.field !== undefined) args.field = job.fields.field || '';
     if (args.aiGenerated === undefined && job.fields?.ai_generated !== undefined) args.aiGenerated = job.fields.ai_generated;
@@ -1309,7 +1309,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
 
   // ── 1. 物料准备 ───────────────────────────────────────────────────────
   const videoFile = abs(requireArg(args, 'video', 'mp4 绝对路径'));
-  const coverFile = abs(requireArg(args, 'cover', '竖版 3:4 封面 PNG 绝对路径'));
+  const coverFile = abs(requireArg(args, 'cover', '横版 16:9 封面 PNG/JPEG 绝对路径'));
   const bodyFile = abs(requireArg(args, 'bodyFile', '正文纯文本文件'));
   const title = args.title ? String(args.title).trim() : '';
   const coverAlt = args.coverAlt ? abs(String(args.coverAlt)) : '';
@@ -1789,7 +1789,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     }
   }
 
-  // ── 11. 自定义封面（竖版 3:4，坑位⑩）────────────────────────────────
+  // ── 11. 自定义封面（横版 16:9，坑位⑩）────────────────────────────────
   const modalVis = () =>
     videoPage.evaluate(() =>
       [...document.querySelectorAll('[class*="Modal"], [class*="modal"]')].some(

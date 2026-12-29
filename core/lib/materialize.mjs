@@ -91,32 +91,23 @@ export function convertLongformMarkdownBody({ srcAbs, targetId, title = '', acce
  * 若目标已存在但与源文件的 (ino, size, mtimeMs) 不一致，先删除旧目标再重建硬链接，
  * 防止上游 temp+rename 替换文件后投递单里残留过期 inode。
  */
-export function linkFileSafe(src, dst) {
+export function linkFileSafe(src, dst, { replace = true } = {}) {
   if (!fs.existsSync(src)) throw new Error(`源文件不存在：${src}`);
   const srcStat = fs.statSync(src, { bigint: true });
   fs.mkdirSync(path.dirname(dst), { recursive: true });
 
-  let dstLstat = null;
-  try {
-    dstLstat = fs.lstatSync(dst, { bigint: true });
-  } catch {
-    dstLstat = null;
-  }
+  const dstLstat = fs.lstatSync(dst, { bigint: true, throwIfNoEntry: false });
 
   let relinked = false;
   if (dstLstat) {
-    let dstStat = null;
-    try {
-      dstStat = fs.statSync(dst, { bigint: true });
-    } catch {
-      dstStat = null;
-    }
+    if (!replace) throw new Error(`素材路径重复：${dst}`);
     if (
-      dstStat &&
+      !dstLstat.isSymbolicLink() &&
+      srcStat.dev === dstLstat.dev &&
       srcStat.ino !== 0n &&
-      srcStat.ino === dstStat.ino &&
-      srcStat.size === dstStat.size &&
-      srcStat.mtimeMs === dstStat.mtimeMs
+      srcStat.ino === dstLstat.ino &&
+      srcStat.size === dstLstat.size &&
+      srcStat.mtimeMs === dstLstat.mtimeMs
     ) {
       return 'exists';
     }
@@ -128,9 +119,62 @@ export function linkFileSafe(src, dst) {
     fs.linkSync(src, dst);
     return relinked ? 'relinked' : 'linked';
   } catch {
-    fs.copyFileSync(src, dst);
+    fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
     return relinked ? 'recopied' : 'copied';
   }
+}
+
+// Only for fresh snapshots. Never replace a previously staged slot, even if two
+// paths alias on a case-insensitive filesystem. A cross-volume source only has
+// to be copied once when the staging filesystem supports hard links.
+export function createAssetStager(stageDir) {
+  const firstBySource = new Map();
+  return (src, rel) => {
+    const dst = path.resolve(stageDir, rel);
+    const local = path.relative(stageDir, dst);
+    if (!local || path.isAbsolute(local) || local === '..' || local.startsWith('..' + path.sep)) {
+      throw new Error(`素材路径越界：${rel}`);
+    }
+    linkFileSafe(firstBySource.get(src) || src, dst, { replace: false });
+    if (!firstBySource.has(src)) firstBySource.set(src, dst);
+    return rel;
+  };
+}
+
+export function stagedImageName(dir, item, index) {
+  const ext = path.extname(item.path).toLowerCase() || '.png';
+  return `${dir}/img-${String(index + 1).padStart(2, '0')}${ext}`;
+}
+
+// Render once before routing. The length check must see the same local image
+// references and rendered Markdown as the eventual API driver.
+export function prepareBundleBody({ root, target, slot, line, fields, assets }) {
+  const src = fields.body_file ? path.join(root, fields.body_file) : '';
+  if (!src && !fields.body) return null;
+  const longform = line === 'longform';
+  const converted = longform && src && /\.(md|markdown)$/i.test(src)
+    ? convertLongformMarkdownBody({ srcAbs: src, targetId: target, title: fields.title })
+    : null;
+  let text = converted?.converted ? converted.html : src ? fs.readFileSync(src, 'utf8') : fields.body;
+  const ext = converted?.converted ? '.html' : src ? path.extname(src) || '.md'
+    : longform && /^<[a-z!]/i.test(text.trimStart()) ? '.html' : '.txt';
+  if (longform && /^\.html?$/i.test(ext) && assets.inline_images?.length) {
+    text = bindLocalInlineImages(text, assets.inline_images.map((item, i) => stagedImageName('media-longform/' + slot, item, i)));
+  }
+  return { text, ext };
+}
+
+// Keep network/data URLs intact, but count their positions in the article.
+export function bindLocalInlineImages(html, rels) {
+  if (!rels?.length) return html;
+  let index = 0;
+  return html.replace(/(<img\b[^>]*?\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+    (match, prefix, double, single, bare) => {
+      const rel = rels[index++];
+      const src = (double ?? single ?? bare).trim();
+      if (!rel || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(src)) return match;
+      return `${prefix}src="${rel}"`;
+    });
 }
 
 /** 纯 Node 读 PNG / JPEG 图像宽度（避免为了看像素宽度冷起 pwsh） */

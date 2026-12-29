@@ -74,6 +74,9 @@ const fail = (msg) => {
         job: slotState.job,
         status: 'error',
         ok: false,
+        transport: 'api',
+        isApi: true,
+        browser: 'none',
         sideEffect: slotState.sideEffect,
         failure: msg,
       });
@@ -136,7 +139,8 @@ async function rehostImages(token, html, { mediaDir, dryRun }) {
   const localFiles = [];
   if (mediaDir) {
     for (let i = 1; i <= srcs.length; i++) {
-      const cands = ['img-' + String(i).padStart(2, '0') + '.jpg', 'img-' + String(i).padStart(2, '0') + '.png'];
+      const stem = 'img-' + String(i).padStart(2, '0');
+      const cands = ['jpg', 'png', 'jpeg', 'gif', 'webp', 'bmp'].map((ext) => stem + '.' + ext);
       for (const c of cands) {
         const f = path.join(mediaDir, c);
         if (fs.existsSync(f)) {
@@ -482,6 +486,9 @@ async function main() {
       status: 'ready',
       ok: true,
       endpoint: 'draft',
+      transport: 'api',
+      isApi: true,
+      browser: 'none',
       sideEffect: slotState.sideEffect,
       fieldsReport: fieldsReport.finalize(['title', 'body_file', 'cover', 'digest', 'source_url', 'open_comment', 'only_fans_comment']),
       extra: {

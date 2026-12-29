@@ -104,12 +104,12 @@ async function transferImages({ args, html, STEP }) {
 
   const bodyDir = path.dirname(args.bodyFile);
   const deliveryRoot = path.dirname(bodyDir);
-  const localMlDir = path.join(deliveryRoot, 'media-longform');
+  const localMlDir = args.mediaDir || path.join(deliveryRoot, 'media-longform');
   const localPool = fs.existsSync(localMlDir)
     ? fs
         .readdirSync(localMlDir)
-        .filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f))
-        .sort()
+        .filter((f) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(f))
+        .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
         .map((f) => path.join(localMlDir, f))
     : [];
 

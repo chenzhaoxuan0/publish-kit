@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTargetSpecs, DEFAULT_SCHEMAS_DIR } from './schema-loader.mjs';
+import { primaryCoverRoles } from './registry.mjs';
 
 export function buildMinimalV2PublishJson(targetIds, { schemasDir = DEFAULT_SCHEMAS_DIR } = {}) {
   const specs = loadTargetSpecs({ schemasDir });
@@ -36,7 +37,12 @@ export function buildMinimalV2PublishJson(targetIds, { schemasDir = DEFAULT_SCHE
       const maxLen = fSpec.title?.max_len || 30;
       fields.title = 'Sample Title'.slice(0, maxLen);
     }
-    if (fSpec.body || fSpec.body_file?.status === 'required') {
+    if (tid === 'shipinhao.video') fields.short_title = 'Sample Title';
+    if (tid === 'bilibili.video') {
+      fields.title = 'Sample Title';
+      fields.tags = ['Sample'];
+    }
+    if (fSpec.body || fSpec.body_file) {
       fields.body =
         spec.line === 'longform'
           ? 'Sample draft content for stateless preview. '.repeat(20).trim()
@@ -48,6 +54,8 @@ export function buildMinimalV2PublishJson(targetIds, { schemasDir = DEFAULT_SCHE
     if (aSpec.video?.status === 'required') {
       assets.video = 'media/clip.mp4';
     }
+    const [cover] = primaryCoverRoles(spec.legacy_slot, tid === 'wechat.article' ? 'api' : spec.default_transport);
+    if (cover) assets[cover] = tid === 'zhihu.video' ? 'media/cover-16x9.png' : 'media/' + cover + '.png';
     if (tid === 'youtube.video') {
       fields.privacy_status = 'private';
     }
@@ -73,7 +81,13 @@ export function writeMinimalV2PublishJson({ targets, outPath = 'publish.json', s
   const absOut = path.resolve(String(outPath || 'publish.json'));
   fs.mkdirSync(path.dirname(absOut), { recursive: true });
   fs.writeFileSync(absOut, JSON.stringify(doc, null, 2) + '\n', 'utf8');
-  return { ok: true, outPath: absOut, targets: Object.keys(doc.targets), doc };
+  const required_files = Object.entries(doc.targets).flatMap(([target, entry]) =>
+    Object.entries(entry.assets || {}).flatMap(([key, files]) => [files].flat().map((file) => ({
+      target, field_path: 'targets.' + target + '.assets.' + key, file,
+      present: fs.existsSync(path.resolve(path.dirname(absOut), file)),
+    })))
+  );
+  return { ok: true, outPath: absOut, targets: Object.keys(doc.targets), required_files, doc };
 }
 
 function parseCliArgs(argv) {

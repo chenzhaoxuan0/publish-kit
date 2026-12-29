@@ -40,6 +40,11 @@ const TOP_LEVEL_KEYS = new Set([
 
 const TARGET_ENTRY_KEYS = new Set(['enabled', 'exclude_reason', 'assets', 'fields']);
 const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+// Delivery IDs become directory names (including during replacement of an old snapshot).
+export function isSafeDeliveryName(name) {
+  return typeof name === 'string' && name.length > 0 &&
+    !/[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(name) && !WINDOWS_RESERVED_RE.test(name);
+}
 const IMAGE_FORMATS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'avif', 'heic', 'heif']);
 
 function charLen(s) {
@@ -339,6 +344,13 @@ function validateProseContent({
     tIssues.push(...judgeNativeUploadImages({ targetId, body: bodyText, local: resolvedAssets.inline_images }));
   }
   const imgRefs = embeddedImageSources(bodyText);
+  if (targetId === 'weibo.article' && (imgRefs.length || resolvedAssets.inline_images?.length)) {
+    tIssues.push({
+      target: targetId, field_path: fieldPath, rule: 'weibo_mixed_layout_review', severity: 'warning',
+      actual: imgRefs.length, expected: 'review inline images and layout',
+      fix_hint: '微博头条文章粘贴图文混排时可能丢图或改变顺序和排版，请在交接页逐张核对，必要时手动补图。',
+    });
+  }
   const remote = imgRefs.filter((url) => /^https?:\/\//i.test(url));
   const local = resolvedAssets.inline_images?.length || 0;
   if (spec.assets?.inline_images && remote.length && !nativeUpload) {
@@ -734,6 +746,15 @@ export function validateBundle(
     }
   }
 
+  if (resolvedContentId && !isSafeDeliveryName(resolvedContentId)) {
+    issues.push({
+      target: '_bundle', field_path: 'content_id', rule: 'invalid_path',
+      actual: resolvedContentId, expected: 'single safe directory name',
+      fix_hint: 'content_id 必须是单个有效目录名，不能包含路径分隔符、保留名或末尾的点。',
+      severity: 'error',
+    });
+  }
+
   let resolvedRevision = bundle.revision;
   if (bundle.revision === undefined || bundle.revision === null) {
     if (relaxedMode) {
@@ -956,6 +977,13 @@ export function validateBundle(
 
   const targetResults = {};
 
+  for (const id of filterSet || []) {
+    if (!Object.hasOwn(rawTargets, id) && !issues.some((i) => i.target === id && i.rule === 'missing_target')) {
+      issues.push({ target: id, field_path: 'targets.' + id, rule: 'missing_target', severity: 'error',
+        fix_hint: '指定的目标不在 publish.json 中，请核对 --targets 和 targets。' });
+    }
+  }
+
   for (const [targetId, tEntry] of Object.entries(rawTargets)) {
     if (filterSet && !filterSet.has(targetId)) continue;
     const spec = targetSpecs.get(targetId);
@@ -1037,8 +1065,33 @@ export function validateBundle(
     // Verify assets declared by target are in assets.json and safe
     const declaredAssets = tEntry.assets && typeof tEntry.assets === 'object' ? tEntry.assets : {};
     const resolvedAssets = {};
+    if (targetId === 'x.post' && declaredAssets.video !== undefined) {
+      if (typeof declaredAssets.video !== 'string') {
+        tIssues.push({
+          target: targetId, field_path: 'targets.x.post.assets.video', rule: 'invalid_type',
+          actual: declaredAssets.video, expected: 'string',
+          fix_hint: 'x.post 仅支持一个视频，请将 assets.video 设为单个相对路径。',
+          severity: 'error',
+        });
+      } else if (Array.isArray(declaredAssets.images) && declaredAssets.images.length) {
+        tIssues.push({
+          target: targetId, field_path: 'targets.x.post.assets.video', rule: 'x_media_conflict',
+          actual: { images: declaredAssets.images.length, video: true }, expected: 'images or video',
+          fix_hint: 'X_MEDIA_CONFLICT: x.post 不能同时附加 images 和 video，请只保留图片或单个视频。',
+          severity: 'error',
+        });
+      }
+    }
     for (const [ak, specAsset] of Object.entries(spec.assets || {})) {
       const val = declaredAssets[ak];
+      // Empty optional albums are omitted for text-only and video-only posts.
+      if (specAsset.status === 'optional' && specAsset.type === 'string[]' && Array.isArray(val) && !val.length) continue;
+      if (specAsset.type === 'string' && Array.isArray(val)) {
+        tIssues.push({ target: targetId, field_path: 'targets.' + targetId + '.assets.' + ak,
+          rule: 'invalid_type', actual: 'array', expected: 'string', severity: 'error',
+          fix_hint: '此素材槽位只接收一个相对文件路径。' });
+        continue;
+      }
       if (val === undefined) {
         if (specAsset.status === 'required') {
           tIssues.push({
@@ -1780,12 +1833,8 @@ export function validateBundle(
     }
   }
 
-  const hasBundleLevelErrors = issues.some((x) => x.severity === 'error' && (x.target === '_bundle' || x.target === '_common'));
   const enabledTargets = Object.values(targetResults).filter((t) => t.enabled !== false);
-  const allTargetsOk = enabledTargets.length > 0 && enabledTargets.every((t) => t.ok);
-  const missingTargetErrs = issues.some((x) => x.rule === 'missing_target' && x.severity === 'error');
-
-  const ok = !hasBundleLevelErrors && !missingTargetErrs && allTargetsOk;
+  const ok = enabledTargets.length > 0 && !issues.some((x) => x.severity === 'error');
   return {
     ok,
     code: ok ? 'VALIDATE_OK' : 'VALIDATE_FAILED',

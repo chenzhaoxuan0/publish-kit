@@ -64,7 +64,7 @@ import { assertAutoAllowed } from '../lib/platforms.mjs';
 import { assertNotRepeated, allowRepeatFlag, handoffPending } from '../lib/ledger.mjs';
 import { commitPublish, commitEnabled, waitForCommitSlot } from '../lib/publish-commit.mjs';
 import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/driver-contract.mjs';
-import { selectTopics } from '../lib/douyin-topics.mjs';
+import { selectTopics, recordTopicReadback } from '../lib/douyin-topics.mjs';
 import { selectMusic, readApplied, closeMusicPanel } from '../lib/douyin-music.mjs';
 import { selectAlbum, assertAlbum } from '../lib/douyin-album.mjs';
 import { resolveScheduleAt } from '../lib/douyin-schedule.mjs';
@@ -152,11 +152,12 @@ runDriver(async () => {
     rawScheduleSpec === true || /^(readonly_verify|verified_readonly)$/i.test(String(rawScheduleSpec || '').trim());
   const scheduleSpec = isScheduleReadonlyVerify ? '' : String(rawScheduleSpec || '').trim();
   const scheduleAt = scheduleSpec ? resolveScheduleAt(scheduleSpec) : null;
+  const statelessMode = Boolean(args.stateless) || cfg.isStateless();
   // 合集：**显式值才动**（R11 选择性执行收敛）：publish.json/命令行没给 = 不再回退 config
   // 自动选合集（旧兜底让「上游删字段=关字段」失效，R10 code-audit F-2）。
   // OP_CONFIG_FALLBACK=1 可临时恢复旧兜底；要保留默认值请显式写进 sources.yaml/publish.json。
   let album = 'album' in args ? args.album : '';
-  if (!album) {
+  if (!album && !statelessMode) {
     const cfgAlbum = cfg.hint('douyin', 'album');
     if (cfgAlbum) {
       if (cfg.legacyFallbackEnabled()) album = cfgAlbum;
@@ -651,7 +652,7 @@ runDriver(async () => {
   // = 不再回退 config 选曲（省每槽 20-40s 选曲流程，也消除「未启用字段被静默填上」）。
   // OP_CONFIG_FALLBACK=1 可临时恢复旧兜底。
   let musicName = 'music' in args ? String(args.music || '') : '';
-  if (!musicName) {
+  if (!musicName && !statelessMode) {
     const cfgMusic = cfg.hint('douyin', 'music');
     if (cfgMusic) {
       if (cfg.legacyFallbackEnabled()) musicName = cfgMusic;
@@ -660,7 +661,9 @@ runDriver(async () => {
   }
   let musicRes = null; // 收尾读数要用（实际曲名可能与配置名不同 → 按实际曲名判）
   if (!musicName) {
-    cfg.warnSkipped('douyin', 'music', '抖音配乐（config 有值但未显式启用时已在上方提示）');
+    if (!statelessMode) {
+      cfg.warnSkipped('douyin', 'music', '抖音配乐（config 有值但未显式启用时已在上方提示）');
+    }
   } else {
     musicRes = await selectMusic(page, musicName, { step: STEP });
     if (!musicRes.ok) {
@@ -729,13 +732,15 @@ runDriver(async () => {
     warn(STEP, `合集没选上（先把自主声明做完，最后再报错）：${(e && e.message) || e}`);
   }
 
-  // 自主声明「内容由AI生成」——显式 ai_generated / aiGenerated 优先，兼容 config.yaml
+  // 自主声明「内容由AI生成」——显式 ai_generated / aiGenerated 优先，无状态模式禁用本机 config 兜底
   const wantAiDeclare =
     args.aiGenerated !== undefined
       ? Boolean(args.aiGenerated)
       : job?.fields?.ai_generated !== undefined
         ? Boolean(job.fields.ai_generated)
-        : cfg.bool('douyin', 'self_declare');
+        : statelessMode
+          ? false
+          : cfg.bool('douyin', 'self_declare');
   if (wantAiDeclare) {
     const declared = await page.evaluate(() => {
       const labels = ['内容由AI生成', '含AI生成内容', '自主声明'];
@@ -819,9 +824,36 @@ runDriver(async () => {
   const readSyncState = () =>
     page
       .evaluate(() => {
+        const findRadioLeaf = (text) => {
+          const leaf = [...document.querySelectorAll('*')].find(
+            (el) => el.childElementCount === 0 && (el.textContent || '').trim() === text && el.getBoundingClientRect().width > 0
+          );
+          if (!leaf) return null;
+          let row = leaf.parentElement;
+          for (let d = 0; d < 8 && row && row !== document.body; d++) {
+            const inp = row.querySelector('input[type="checkbox"], input[type="radio"]');
+            if (inp) {
+              const r = leaf.getBoundingClientRect();
+              return {
+                checked: Boolean(inp.checked) || /checked|active/i.test(String(row.className || '')),
+                x: r.x + r.width / 2,
+                y: r.y + r.height / 2,
+              };
+            }
+            row = row.parentElement;
+          }
+          return null;
+        };
+        const syncOff = findRadioLeaf('不同时发布');
+        const syncOn = findRadioLeaf('同时发布到');
+        if (syncOn || syncOff) {
+          const on = Boolean(syncOn?.checked);
+          const target = syncOff || syncOn;
+          return { found: true, wasChecked: on, x: target?.x, y: target?.y };
+        }
         const boxes = [...document.querySelectorAll('label, [role="checkbox"], div')].filter((el) => {
           const t = (el.textContent || '').trim();
-          return /^同时发布/.test(t) && el.getBoundingClientRect().width > 0;
+          return /^同时发布/.test(t) && !t.includes('不同时发布') && el.getBoundingClientRect().width > 0;
         });
         for (const box of boxes) {
           const inp = box.querySelector('input[type="checkbox"]') || (box.matches('input[type="checkbox"]') ? box : null);
@@ -866,6 +898,10 @@ runDriver(async () => {
   // 控件没找到时会算出 actual:true，看起来像没关）。
   if (args.samePublish === true || args.samePublish === 'true') {
     fieldsReport.unverified('same_publish', job?.field_sources?.same_publish || 'args', true, 'same_publish_true_not_implemented（驱动只保证默认「不同时发布」）');
+  } else if (syncRes.bounced === true || Boolean(syncRes.wasChecked)) {
+    fieldsReport.failed('same_publish', job?.field_sources?.same_publish || 'default', false, Boolean(syncRes.wasChecked), 'same_publish_bounced');
+  } else if (args.samePublish === false && !syncRes.found) {
+    fieldsReport.unverified('same_publish', job?.field_sources?.same_publish || 'args', false, 'same_publish_control_not_found');
   } else {
     const evidence = syncRes.found ? `复核读数=${syncRes.wasChecked ? '开' : '关'}` : '控件未读到（8.4 兜底已跑）';
     fieldsReport.applied('same_publish', job?.field_sources?.same_publish || 'default', false, Boolean(syncRes.wasChecked), `不同时发布（默认态，8.4 已防误开；${evidence}）`);
@@ -1116,13 +1152,8 @@ runDriver(async () => {
       fieldsReport.applied('body_file', job?.field_sources?.body_file || 'args', descBody.length, descBody.length);
       if (imagesIncomplete) fieldsReport.failed('images', 'job', count, finalAdded, 'images_incomplete');
       else fieldsReport.applied('images', 'job', count, finalAdded);
-      if (hasExplicitTags) {
-        if (topicTags.length === 0 || (topicRes.chips >= topicTags.length && topicRes.notLanded.length === 0)) {
-          fieldsReport.applied('tags', job?.field_sources?.tags || 'job', topicTags, topicTags);
-        } else {
-          fieldsReport.failed('tags', job?.field_sources?.tags || 'job', topicTags, topicRes.chips, 'topics_not_fully_applied');
-        }
-      } else fieldsReport.skippedUnset('tags', 'unset');
+      const tagsSource = hasExplicitTags ? job?.field_sources?.tags || 'job' : 'unset';
+      recordTopicReadback(fieldsReport, tagsSource, topicTags, topicRes);
       if (musicName) {
         if (musicOk) fieldsReport.applied('music', job?.field_sources?.music || (job?.fields?.music !== undefined ? 'job' : 'config'), musicName, musicAppliedName);
         else fieldsReport.failed('music', job?.field_sources?.music || (job?.fields?.music !== undefined ? 'job' : 'config'), musicName, musicState.text, 'music_not_verified');
@@ -1137,7 +1168,7 @@ runDriver(async () => {
         const aiOk = declTxt === '内容由AI生成' || declTxt === '含AI生成内容';
         if (aiOk) fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', true, true, declTxt);
         else fieldsReport.unverified('ai_generated', job?.field_sources?.ai_generated || 'job', true, 'declaration_not_confirmed');
-      } else if (job?.fields?.ai_generated === false) {
+      } else if (args.aiGenerated === false || job?.fields?.ai_generated === false) {
         fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', false, false);
       } else fieldsReport.skippedUnset('ai_generated', 'unset');
       if (isScheduleReadonlyVerify) {

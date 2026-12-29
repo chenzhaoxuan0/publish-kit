@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
-import { validateBundle, resolvePublishJsonPath } from './bundle-validator.mjs';
+import { validateBundle, resolvePublishJsonPath, isSafeDeliveryName } from './bundle-validator.mjs';
 import { resolveTrustedSource, compileExecutionPlan } from './bundle-compiler.mjs';
 import {
   ALREADY_TOUCHED,
@@ -21,13 +21,43 @@ import { createRunTimer } from './timing.mjs';
 import { readCatalog, DEFAULT_CATALOG_PATH } from './catalog.mjs';
 import { DEFAULT_SCHEMAS_DIR, DEFAULT_SOURCES_PATH, getTargetSpec } from './schema-loader.mjs';
 import { publishAll } from '../publish-all.mjs';
-import { linkFileSafe, convertLongformMarkdownBody } from './materialize.mjs';
+import { createAssetStager, stagedImageName, prepareBundleBody } from './materialize.mjs';
 import { runDoctor } from '../ops-doctor.mjs';
 import { probeMediaFile } from './media-probe.mjs';
 
 const LIB_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const WORKSPACE = path.resolve(LIB_DIR, '..', '..');
 export const DEFAULT_DELIVERIES_DIR = path.join(WORKSPACE, 'deliveries');
+
+// Keep the projection free of staged paths, source text and driver arguments.
+function describePlan(plan, validation) {
+  const targets = Object.create(null);
+  const issues = plan.issues;
+  for (const s of [...plan.plan_slots, ...plan.manual_slots, ...plan.excluded_targets, ...plan.blocked_slots]) {
+    const errors = issues.filter((i) => i.target === s.target && i.severity === 'error');
+    const warnings = issues.filter((i) => i.target === s.target && i.severity === 'warning');
+    const blocked = plan.blocked_slots.includes(s);
+    const excluded = plan.excluded_targets.includes(s);
+    targets[s.target] = {
+      ok: !blocked, enabled: !excluded, slot: s.slot,
+      ...(s.code ? { code: s.code } : {}),
+      status: blocked ? 'blocked' : excluded ? 'excluded' : s.transport === 'none' ? 'manual' : 'planned',
+      transport: s.transport, endpoint: s.endpoint, side_effect: s.side_effect_note,
+      reason: s.reason || s.downgrade_reason || '', errors, warnings,
+    };
+  }
+  return {
+    schema_version: plan.schema_version, content_id: plan.content_id, revision: plan.revision,
+    has_manifest: Boolean(validation.has_manifest), content_id_auto_generated: validation.content_id_auto_generated,
+    source: plan.source_id, managed: plan.managed, delivery: plan.delivery_id, bundle_digest: plan.bundle_digest,
+    requested_mode: plan.requested_mode, effective_endpoints: plan.effective_endpoints,
+    plan_slots: plan.plan_slots.map((s) => ({
+      target: s.target, slot: s.slot, transport: s.transport, endpoint: s.endpoint, side_effect: s.side_effect_note,
+    })),
+    manual_slots: plan.manual_slots.map((s) => s.slot), blocked_slots: plan.blocked_slots,
+    excluded_targets: plan.excluded_targets, issues, targets,
+  };
+}
 
 function emptySlotsBuckets() {
   return {
@@ -60,16 +90,31 @@ function materializeCompiledDelivery({
   reservationBySlot,
   runId,
 }) {
+  if (!isSafeDeliveryName(plan.delivery_id)) throw new Error('投递单目录名无效');
   fs.mkdirSync(deliveriesDir, { recursive: true });
-  const deliveryDir = path.join(deliveriesDir, plan.delivery_id);
+  const deliveryDir = path.resolve(deliveriesDir, plan.delivery_id);
   const stageDir = fs.mkdtempSync(path.join(deliveriesDir, `.stage-${plan.delivery_id}-`));
   const receiptPaths = {};
 
   try {
     const compatPlatforms = [];
-    const sharedMediaRel = [];
+    const stageAsset = createAssetStager(stageDir);
+    const autoMedia = [];
+    const seenSlots = new Set();
 
     for (const s of [...plan.plan_slots, ...plan.manual_slots]) {
+      const stage = (src, rel) => {
+        const staged = stageAsset(src, rel);
+        if (s.automation !== 'manual' && /^(media|video|covers|media-longform|cards)\//.test(staged)) {
+          autoMedia.push(staged);
+        }
+        return staged;
+      };
+      const stageImages = (dir, images) => images.map((item, index) => stage(item.abs, stagedImageName(dir, item, index)));
+      if (!isSafeDeliveryName(s.slot) || seenSlots.has(s.slot.toLowerCase())) {
+        throw new Error(`投递槽位名无效或重复：${s.slot}`);
+      }
+      seenSlots.add(s.slot.toLowerCase());
       const assets = s.assets || {};
       const fields = s.fields || {};
       const entry = {
@@ -132,8 +177,7 @@ function materializeCompiledDelivery({
           : String(fields.subtitles || '').trim();
         const subAbs = subRaw ? (path.isAbsolute(subRaw) ? subRaw : path.join(validation.bundle_root, subRaw)) : '';
         if (subRaw && fs.existsSync(subAbs)) {
-          const sRel = `subtitles/${path.basename(subRaw)}`;
-          linkFileSafe(subAbs, path.join(stageDir, sRel));
+          const sRel = stage(subAbs, `subtitles/${s.slot}/${path.basename(subRaw)}`);
           entry.subtitles = typeof fields.subtitles === 'object' && fields.subtitles !== null
             ? { ...fields.subtitles, path: sRel }
             : sRel;
@@ -177,112 +221,87 @@ function materializeCompiledDelivery({
         if (fields[k] !== undefined) entry[k] = fields[k];
       }
 
-      // Body file (convert Markdown -> platform HTML for longform auto slots;
-      // materialize inline fields.body string into staging dir so all 16 drivers consume body_file unchanged)
       const jobFields = { ...s.fields };
-      if (fields.body_file) {
-        const srcBody = path.join(validation.bundle_root, fields.body_file);
-        const isLongformMd =
-          s.line === 'longform' &&
-          s.automation !== 'manual' &&
-          /\.(md|markdown)$/i.test(srcBody);
-        if (isLongformMd) {
-          const conv = convertLongformMarkdownBody({
-            srcAbs: srcBody,
-            targetId: s.target,
-            title: entry.title,
-          });
-          if (conv.converted) {
-            const bodyRel = `body/${s.slot}.html`;
-            const dstBody = path.join(stageDir, bodyRel);
-            fs.mkdirSync(path.dirname(dstBody), { recursive: true });
-            fs.writeFileSync(dstBody, conv.html, 'utf8');
-            entry.body = bodyRel;
-            jobFields.body_file = bodyRel;
-          } else {
-            const ext = path.extname(fields.body_file) || '.md';
-            const bodyRel = `body/${s.slot}${ext}`;
-            linkFileSafe(srcBody, path.join(stageDir, bodyRel));
-            entry.body = bodyRel;
-            jobFields.body_file = bodyRel;
-          }
+      const jobAssets = {};
+      let inlineRels;
+      if (s.line === 'longform' && Array.isArray(assets.inline_images) && assets.inline_images.length) {
+        entry.media = `media-longform/${s.slot}`;
+        inlineRels = stageImages(entry.media, assets.inline_images);
+        jobAssets.media_dir = path.join(deliveryDir, entry.media);
+        jobAssets.inline_images = inlineRels.map((rel) => path.join(deliveryDir, rel));
+      }
+      // Persist exactly the validated text. Manual handoffs keep their supplied file.
+      const body = s.automation === 'manual' && !fields.body_file
+        ? prepareBundleBody({ root: validation.bundle_root, target: s.target, slot: s.slot, line: s.line, fields, assets })
+        : s.preparedBody;
+      if (body || fields.body_file) {
+        const ext = body?.ext || path.extname(fields.body_file) || '.md';
+        const bodyRel = 'body/' + s.slot + ext;
+        if (body) {
+          fs.mkdirSync(path.join(stageDir, 'body'), { recursive: true });
+          fs.writeFileSync(path.join(stageDir, bodyRel), body.text, 'utf8');
         } else {
-          const ext = path.extname(fields.body_file) || '.md';
-          const bodyRel = `body/${s.slot}${ext}`;
-          linkFileSafe(srcBody, path.join(stageDir, bodyRel));
-          entry.body = bodyRel;
-          jobFields.body_file = bodyRel;
+          stage(path.join(validation.bundle_root, fields.body_file), bodyRel);
         }
-        delete jobFields.body;
-      } else if (typeof fields.body === 'string' && fields.body.length > 0) {
-        const trimmed = fields.body.trimStart();
-        const looksHtml = s.line === 'longform' && /^<[a-z!]/i.test(trimmed);
-        const ext = looksHtml ? '.html' : '.txt';
-        const bodyRel = `body/${s.slot}${ext}`;
-        const dstBody = path.join(stageDir, bodyRel);
-        fs.mkdirSync(path.dirname(dstBody), { recursive: true });
-        fs.writeFileSync(dstBody, fields.body, 'utf8');
         entry.body = bodyRel;
         jobFields.body_file = bodyRel;
         delete jobFields.body;
       }
 
       // Line-specific assets
-      const jobAssets = {};
-      if (s.line === 'image' && Array.isArray(assets.images)) {
-        const mediaSub = 'media';
-        for (let i = 0; i < assets.images.length; i++) {
-          const item = assets.images[i];
-          const ext = path.extname(item.path) || '.png';
-          const rel = `${mediaSub}/img-${String(i + 1).padStart(2, '0')}${ext}`;
-          linkFileSafe(item.abs, path.join(stageDir, rel));
-          if (!sharedMediaRel.includes(rel)) sharedMediaRel.push(rel);
+      if (s.line === 'image') {
+        if (Array.isArray(assets.images) && assets.images.length) {
+          entry.media = `media/${s.slot}`;
+          entry.images = stageImages(entry.media, assets.images);
+          entry.count = entry.images.length;
+          jobAssets.media_dir = path.join(deliveryDir, entry.media);
+          jobAssets.images = entry.images.map((rel) => path.join(deliveryDir, rel));
         }
-        entry.media = mediaSub;
-        entry.count = assets.images.length;
-        jobAssets.media_dir = path.join(deliveryDir, mediaSub);
-        jobAssets.images = sharedMediaRel.map((r) => path.join(deliveryDir, r));
         if (assets.document_file) {
           const dRel = `docs/${s.slot}${path.extname(assets.document_file.path) || '.txt'}`;
-          linkFileSafe(assets.document_file.abs, path.join(stageDir, dRel));
+          stage(assets.document_file.abs, dRel);
           entry.document_file = dRel;
           jobAssets.document_file = path.join(deliveryDir, dRel);
         }
         if (assets.video) {
-          const vRel = `video/${path.basename(assets.video.path)}`;
-          linkFileSafe(assets.video.abs, path.join(stageDir, vRel));
+          const vRel = stage(assets.video.abs, `video/${s.slot}/${path.basename(assets.video.path)}`);
           entry.video = vRel;
           jobAssets.video = path.join(deliveryDir, vRel);
         }
       } else if (s.line === 'video') {
         if (assets.video) {
-          const vRel = `video/${path.basename(assets.video.path)}`;
-          linkFileSafe(assets.video.abs, path.join(stageDir, vRel));
+          const vRel = stage(assets.video.abs, `video/${s.slot}/${path.basename(assets.video.path)}`);
           const vProbe = probeMediaFile(assets.video.abs);
           entry.video = vRel;
           jobAssets.video = {
             path: path.join(deliveryDir, vRel),
             bytes: vProbe.size,
-            mtimeMs: vProbe.mtimeMs,
+            // Cross-volume copies can have a different timestamp than the source.
+            mtimeMs: fs.statSync(path.join(stageDir, vRel)).mtimeMs,
             probe: { format: vProbe.format, container: vProbe.container },
           };
         }
         const coverEntries = [];
-        for (const role of ['cover_3x4', 'cover_4x3', 'cover_16x9', 'cover']) {
+        const coverOrder = s.key === 'bilibili'
+          ? ['cover_4x3', 'cover', 'cover_16x9']
+          : s.key === 'zhihu-video' ? ['cover', 'cover_3x4']
+          : ['cover_3x4', 'cover_4x3', 'cover_16x9', 'cover'];
+        for (const role of coverOrder) {
           if (assets[role]) {
             const cRel = `covers/${s.slot}-${role}${path.extname(assets[role].path) || '.png'}`;
-            linkFileSafe(assets[role].abs, path.join(stageDir, cRel));
-            coverEntries.push(cRel);
+            stage(assets[role].abs, cRel);
+            // Bilibili expects exactly [primary, optional 16:9] in driver arguments.
+            if (!(s.key === 'bilibili' && role === 'cover' && assets.cover_4x3)) coverEntries.push(cRel);
             jobAssets[role] = path.join(deliveryDir, cRel);
           }
         }
         if (coverEntries.length) entry.covers = coverEntries;
         if (assets.subtitles && !entry.subtitles) {
-          const sRel = `subtitles/${path.basename(assets.subtitles.path)}`;
-          linkFileSafe(assets.subtitles.abs, path.join(stageDir, sRel));
+          const sRel = stage(assets.subtitles.abs, `subtitles/${s.slot}/${path.basename(assets.subtitles.path)}`);
           entry.subtitles = sRel;
           jobAssets.subtitles = path.join(deliveryDir, sRel);
         } else if (entry.subtitles) {
+          jobFields.subtitles = entry.subtitles;
           const subEntryPath = typeof entry.subtitles === 'object' && entry.subtitles !== null
             ? String(entry.subtitles.path || entry.subtitles.file || '').trim()
             : String(entry.subtitles || '').trim();
@@ -304,7 +323,7 @@ function materializeCompiledDelivery({
       } else if (s.line === 'longform') {
         if (assets.cover) {
           const cRel = `covers/${s.slot}${path.extname(assets.cover.path) || '.png'}`;
-          linkFileSafe(assets.cover.abs, path.join(stageDir, cRel));
+          stage(assets.cover.abs, cRel);
           entry.cover = cRel;
           jobAssets.cover = path.join(deliveryDir, cRel);
         }
@@ -313,7 +332,7 @@ function materializeCompiledDelivery({
           for (let ci = 0; ci < assets.covers.length; ci++) {
             const cov = assets.covers[ci];
             const cRel = `covers/${s.slot}-${String(ci + 1).padStart(2, '0')}${path.extname(cov.path) || '.png'}`;
-            linkFileSafe(cov.abs, path.join(stageDir, cRel));
+            stage(cov.abs, cRel);
             covRels.push(cRel);
           }
           entry.covers = covRels;
@@ -321,29 +340,18 @@ function materializeCompiledDelivery({
         }
         if (assets.header_image) {
           const hRel = `covers/${s.slot}-header${path.extname(assets.header_image.path) || '.png'}`;
-          linkFileSafe(assets.header_image.abs, path.join(stageDir, hRel));
+          stage(assets.header_image.abs, hRel);
           entry.header_image = hRel;
           jobAssets.header_image = path.join(deliveryDir, hRel);
         }
-        if (Array.isArray(assets.inline_images) && assets.inline_images.length) {
-          for (const im of assets.inline_images) {
-            const rel = `media-longform/${path.basename(im.path)}`;
-            linkFileSafe(im.abs, path.join(stageDir, rel));
-          }
-          entry.media = 'media-longform';
-          jobAssets.media_dir = path.join(deliveryDir, 'media-longform');
-          // 登记顺序 = 正文出现顺序（契约）→ 原样交给驱动。知乎专栏文章靠它决定「第 k 张正文图传哪个文件」；
-          // 只给目录的话，驱动只能按文件名排序去猜顺序。
-          jobAssets.inline_images = assets.inline_images.map((im) => path.join(deliveryDir, 'media-longform', path.basename(im.path)));
-        }
         if (Array.isArray(assets.cards) && assets.cards.length) {
           for (const c of assets.cards) {
-            linkFileSafe(c.abs, path.join(stageDir, `cards/${path.basename(c.path)}`));
+            stage(c.abs, `cards/${path.basename(c.path)}`);
           }
           entry.cards = 'cards';
         }
         if (assets.cards_manifest) {
-          linkFileSafe(assets.cards_manifest.abs, path.join(stageDir, 'cards-xhs.json'));
+          stage(assets.cards_manifest.abs, 'cards-xhs.json');
           entry.cardsManifest = 'cards-xhs.json';
         }
       }
@@ -412,7 +420,8 @@ function materializeCompiledDelivery({
       reviewed_by_human: true,
       bundle_revision: plan.revision,
       bundle_digest: plan.bundle_digest,
-      images: sharedMediaRel,
+      // No inherited album: text-only and video-only posts may share this delivery.
+      images: [],
       platforms: compatPlatforms,
     };
     fs.writeFileSync(path.join(stageDir, 'delivery.yaml'), YAML.stringify(compatYaml, { lineWidth: 120 }), 'utf8');
@@ -460,7 +469,7 @@ function materializeCompiledDelivery({
       { ledgersDir }
     );
 
-    return { deliveryDir, receiptPaths };
+    return { deliveryDir, receiptPaths, autoMedia };
   } catch (e) {
     try {
       if (fs.existsSync(stageDir)) fs.rmSync(stageDir, { recursive: true, force: true });
@@ -471,16 +480,25 @@ function materializeCompiledDelivery({
   }
 }
 
+// A named, offline-only entry point also prevents newer CLIs from accidentally
+// running an older submit engine which ignores the validateOnly option.
+export function validateBundlePlan(options) {
+  return submitBundle({ ...options, dryRun: true, validateOnly: true });
+}
+
 /**
- * Submit a v1 publish.json bundle through the unified validation, planning,
+ * Submit a publish.json bundle through the unified validation, planning,
  * reservation, materialization, execution, and ledger settlement pipeline.
  */
 export async function submitBundle({
   bundlePath,
   targets = null,
   sourceId = '',
-  mode = 'review',
+  mode,
   dryRun = false,
+  validateOnly = false,
+  browser = process.env.PUBLISH_KIT_BROWSER ?? 'ego-lite',
+  chromeProfile,
   checkOnly = false,
   stateless = false,
   deliveriesDir = DEFAULT_DELIVERIES_DIR,
@@ -492,6 +510,8 @@ export async function submitBundle({
   allowRepeat = false,
   force = false,
   _runSlot,
+  _browserRunners,
+  _checkChromeInstallation,
   _probeRunner,
   _larkSender,
   _loginCheck,
@@ -504,6 +524,10 @@ export async function submitBundle({
   const prevStatelessEnv = process.env.OP_STATELESS;
   let statelessRoot = '';
 
+  if (validateOnly) dryRun = true;
+  if (!['ego-lite', 'chrome'].includes(browser)) {
+    return { ok: false, code: 'INVALID_ARGS', exit_code: 2, error: '未知 --browser 参数', next_action: 'FIX_COMMAND_AND_RETRY' };
+  }
   if (allowRepeat || force) {
     return {
       ok: false,
@@ -565,29 +589,18 @@ export async function submitBundle({
     });
     timer.markStage('validate', Date.now() - valT0);
 
-    // In stateless mode, isolate ALL staging deliveries & ledgers under PUBLISH_KIT_HOME/.stateless-runs/<runId>
-    // (falling back to OS temp dir only when PUBLISH_KIT_HOME is unset) so shared %TEMP% is not polluted.
     let effDeliveriesDir = deliveriesDir;
     let effLedgersDir = ledgersDir;
-    if (isStateless && !dryRun && !checkOnly) {
-      const pkHome = typeof process.env.PUBLISH_KIT_HOME === 'string' ? process.env.PUBLISH_KIT_HOME.trim() : '';
-      if (pkHome) {
-        statelessRoot = path.join(path.resolve(pkHome), '.stateless-runs', timer.runId);
-        fs.mkdirSync(statelessRoot, { recursive: true });
-      } else {
-        statelessRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'op-stateless-'));
-      }
-      effDeliveriesDir = path.join(statelessRoot, 'deliveries');
-      effLedgersDir = path.join(statelessRoot, 'ledgers');
-      fs.mkdirSync(effDeliveriesDir, { recursive: true });
-      fs.mkdirSync(effLedgersDir, { recursive: true });
-    }
 
     const plan = compileExecutionPlan({
       validation,
       sourceAuth,
       requestedTargets: targets,
       requestedMode: mode,
+      browser,
+      chromeProfile,
+      checkChromeInstallation: _runSlot || _browserRunners ? _checkChromeInstallation : undefined,
+      stateless: isStateless,
       ledgersDir: effLedgersDir,
       schemasDir,
       catalog,
@@ -608,6 +621,7 @@ export async function submitBundle({
       };
     }
 
+    const overview = describePlan(plan, validation);
     // Whole-bundle structural failure (unknown version, duplicate key, publish_mode, broken manifest)
     const bundleFatal = (validation.issues || []).filter(
       (x) => x.severity === 'error' && (x.target === '_bundle' || x.target === '_common')
@@ -631,38 +645,38 @@ export async function submitBundle({
       };
     }
 
-    // Dry-run: zero writes, zero reservations, zero network calls
-    if (dryRun) {
+    // No staging, login probes, quota reservations or driver calls on this path.
+    const empty = !plan.plan_slots.length && !plan.manual_slots.length;
+    if (dryRun || empty) {
+      const ok = !empty && !plan.blocked_slots.length;
       return {
-        ok: true,
-        code: 'DRY_RUN_OK',
-        exit_code: 0,
-        run_id: timer.runId,
-        schema_version: plan.schema_version,
-        stateless: isStateless,
-        has_manifest: Boolean(validation.has_manifest),
-        source: plan.source_id,
-        managed: plan.managed,
-        delivery: plan.delivery_id,
-        revision: plan.revision,
-        bundle_digest: plan.bundle_digest,
-        requested_mode: plan.requested_mode,
-        effective_endpoints: plan.effective_endpoints,
-        plan_slots: plan.plan_slots.map((s) => ({
-          target: s.target,
-          slot: s.slot,
-          transport: s.transport,
-          endpoint: s.endpoint,
-          side_effect: s.side_effect_note,
-        })),
-        manual_slots: plan.manual_slots.map((s) => s.slot),
-        blocked_slots: plan.blocked_slots,
-        excluded_targets: plan.excluded_targets,
-        issues: validation.issues,
-        next_action: 'NONE',
-        next_command: '',
-        timing: timer.snapshot(),
+        ...overview, ok,
+        code: validateOnly ? (ok ? 'VALIDATE_OK' : 'VALIDATE_FAILED') :
+          empty ? 'PLAN_BLOCKED' : ok ? 'DRY_RUN_OK' : 'PARTIAL_PLAN_BLOCKED',
+        exit_code: ok ? 0 : 11, run_id: timer.runId, stateless: isStateless,
+        slots: emptySlotsBuckets(),
+        ...(!dryRun && empty ? {
+          receipt_paths: {}, dropped_slots: plan.blocked_slots,
+          drop_reason: plan.blocked_slots.map((s) => s.reason).join('；'),
+        } : {}),
+        next_action: ok ? 'NONE' : dryRun ? 'FIX_BUNDLE_AND_RETRY' : 'REPORT_AND_STOP',
+        diagnosis: empty && !plan.blocked_slots.length ? '没有启用的目标，请检查 targets 和 --targets。' : '',
+        next_command: '', timing: timer.snapshot(),
       };
+    }
+
+    if (isStateless && !dryRun && !checkOnly) {
+      const pkHome = typeof process.env.PUBLISH_KIT_HOME === 'string' ? process.env.PUBLISH_KIT_HOME.trim() : '';
+      if (pkHome) {
+        statelessRoot = path.join(path.resolve(pkHome), '.stateless-runs', timer.runId);
+        fs.mkdirSync(statelessRoot, { recursive: true });
+      } else {
+        statelessRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'op-stateless-'));
+      }
+      effDeliveriesDir = path.join(statelessRoot, 'deliveries');
+      effLedgersDir = path.join(statelessRoot, 'ledgers');
+      fs.mkdirSync(effDeliveriesDir, { recursive: true });
+      fs.mkdirSync(effLedgersDir, { recursive: true });
     }
 
     // Read-only duplicate check (also used for --check-only; skipped against real ledger when stateless)
@@ -692,9 +706,10 @@ export async function submitBundle({
 
     if (checkOnly) {
       const allAutoBlocked = plan.plan_slots.length > 0 && runnable.length === 0 && dupSkipped.length === 0;
-      const ok = !allAutoBlocked && (runnable.length > 0 || plan.manual_slots.length > 0 || dupSkipped.length > 0);
+      const ok = !allAutoBlocked && !plan.blocked_slots.length && (runnable.length > 0 || plan.manual_slots.length > 0);
       return {
         ok,
+        ...overview,
         code: ok ? 'CHECK_ONLY_OK' : 'PREFLIGHT_FAILED',
         exit_code: ok ? 0 : 11,
         run_id: timer.runId,
@@ -709,7 +724,7 @@ export async function submitBundle({
         dup_skipped: dupSkipped,
         blocked_slots: plan.blocked_slots,
         manual_slots: plan.manual_slots.map((s) => s.slot),
-        issues: validation.issues,
+        issues: plan.issues,
         next_action: ok ? 'NONE' : 'FIX_BUNDLE_AND_RETRY',
         next_command: '',
         timing: timer.snapshot(),
@@ -740,7 +755,7 @@ export async function submitBundle({
     }
 
     // Optional speedup: login gate BEFORE heavy materialization
-    const needBrowser = runnable.some((s) => s.transport !== 'api' && !s.isApi);
+    const needBrowser = runnable.some((s) => s.transport === 'ego-lite');
     const loginChecker = _checkLogin || _loginCheck;
     if (
       needBrowser &&
@@ -750,7 +765,7 @@ export async function submitBundle({
         typeof loginChecker === 'function')
     ) {
       const docRes = typeof loginChecker === 'function'
-        ? await loginChecker(runnable.filter((s) => s.transport !== 'api' && !s.isApi).map((s) => s.platform))
+        ? await loginChecker(runnable.filter((s) => s.transport === 'ego-lite').map((s) => s.platform))
         : await runDoctor({ login: true, offline: false });
       if (docRes && docRes.ok === false && docRes.login_expired) {
         return {
@@ -808,9 +823,10 @@ export async function submitBundle({
     if (!activeSlots.length && !plan.manual_slots.length) {
       const isDup = dupSkipped.length > 0 && plan.blocked_slots.length === 0;
       return {
-        ok: !isDup && plan.blocked_slots.length === 0,
-        code: isDup ? 'DUPLICATE_BLOCKED' : plan.blocked_slots.length ? 'PLAN_BLOCKED' : 'NO_SLOTS',
-        exit_code: isDup ? 12 : plan.blocked_slots.length ? 11 : 0,
+        ...overview,
+        ok: false,
+        code: isDup ? 'DUPLICATE_BLOCKED' : 'PLAN_BLOCKED',
+        exit_code: isDup ? 12 : 11,
         run_id: timer.runId,
         schema_version: plan.schema_version,
         stateless: isStateless,
@@ -833,6 +849,7 @@ export async function submitBundle({
     const existingDeliveryDir = path.join(effDeliveriesDir, plan.delivery_id);
     let deliveryDir = existingDeliveryDir;
     let receiptPaths = {};
+    let autoMedia = [];
     if (!(!activeSlots.length && dupSkipped.length > 0 && fs.existsSync(existingDeliveryDir))) {
       const matPlan = { ...plan, plan_slots: activeSlots };
       const mat = materializeCompiledDelivery({
@@ -845,6 +862,7 @@ export async function submitBundle({
       });
       deliveryDir = mat.deliveryDir;
       receiptPaths = mat.receiptPaths;
+      autoMedia = mat.autoMedia;
     }
     timer.markStage('materialize', Date.now() - matT0);
 
@@ -853,6 +871,7 @@ export async function submitBundle({
 
     if (!activeSlots.length) {
       return {
+        ...overview,
         ok: plan.blocked_slots.length === 0,
         code: plan.blocked_slots.length ? 'PARTIAL_MANUAL_WITH_BLOCKED' : 'MANUAL_HANDOFF_ONLY',
         exit_code: plan.blocked_slots.length ? 11 : 0,
@@ -880,6 +899,9 @@ export async function submitBundle({
       deliveryId: plan.delivery_id,
       sourceId: plan.source_id,
       platforms: activeSlots.map((s) => s.slot),
+      browser, chromeProfile, mode: plan.requested_mode,
+      _checkChromeInstallation,
+      _compiledSlots: new Map(activeSlots.map((s) => [s.slot, s])),
       deliveriesDir: effDeliveriesDir,
       ledgersDir: effLedgersDir,
       accountsPath,
@@ -889,6 +911,7 @@ export async function submitBundle({
       skipProbe: Boolean(_runSlot && !_probeRunner),
       _preReserved: reservationBySlot,
       _runSlot,
+      _browserRunners,
       _probeRunner,
     });
 
@@ -961,10 +984,12 @@ export async function submitBundle({
     // Wave 6D (F5): clean up copied heavy media/video staging blobs after slot execution finishes
     // (unless OP_KEEP_STAGE=1), keeping lightweight receipts referenced by receipt_paths.
     if (isStateless && statelessRoot && process.env.OP_KEEP_STAGE !== '1') {
-      for (const sub of ['media', 'video', 'covers', 'media-longform', 'cards']) {
+      // In a mixed batch delete only the automatic slots' own staged files.
+      const cleanup = plan.manual_slots.length ? autoMedia : ['media', 'video', 'covers', 'media-longform', 'cards'];
+      for (const sub of cleanup) {
         const p = path.join(deliveryDir, sub);
         try {
-          if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
+          if (fs.existsSync(p)) fs.rmSync(p, { recursive: !plan.manual_slots.length, force: true });
         } catch {
           /* best-effort cleanup */
         }
@@ -987,7 +1012,7 @@ export async function submitBundle({
     let exitCode = pubRes.exitCode || 0;
     let code = pubRes.code || 'COMPLETED';
     if (exitCode === 0) {
-      if (zeroExecuted && hasBlocked && !anyActiveOutcome) {
+      if (zeroExecuted && !anyActiveOutcome) {
         code = 'PLAN_BLOCKED';
         exitCode = 11;
       } else if (hasBlocked && anyActiveOutcome) {
@@ -1000,11 +1025,10 @@ export async function submitBundle({
         code = 'HANDOFF_READY';
       } else if (buckets.manual.length) {
         code = 'MANUAL_HANDOFF_ONLY';
-      } else if (zeroExecuted && !anyActiveOutcome) {
-        code = 'NO_SLOTS';
       }
     }
 
+    if (hasBlocked && exitCode === 0) exitCode = 20;
     const nextAction =
       exitCode === 10
         ? code === 'CREDENTIALS_REQUIRED'
@@ -1033,12 +1057,25 @@ export async function submitBundle({
     // Wave 2E-1: never emit receipt_paths for dropped/unexecuted slots (or missing failed receipts).
     const failedSet = new Set(buckets.failed);
     const droppedSet = new Set(droppedSlots.map((d) => d.slot));
+    const resultsBySlot = new Map((pubRes.results || []).map((r) => [r.slot, r]));
     const effectiveReceiptPaths = Object.fromEntries(
-      Object.entries(receiptPaths).filter(([slot, p]) => {
-        if (droppedSet.has(slot)) return false;
-        if (failedSet.has(slot) && !(p && fs.existsSync(p))) return false;
-        return Boolean(p);
-      })
+      Object.entries(receiptPaths)
+        .map(([slot, p]) => [slot, resultsBySlot.get(slot)?.receipt_file || p])
+        .filter(([slot, p]) => {
+          if (droppedSet.has(slot)) return false;
+          if (failedSet.has(slot) && !(p && fs.existsSync(p))) return false;
+          return Boolean(p);
+        })
+    );
+    const attemptReceiptPaths = Object.fromEntries(
+      Object.entries(receiptPaths)
+        .filter(([slot]) => !droppedSet.has(slot))
+        .map(([slot, p]) => {
+          const fromRes = resultsBySlot.get(slot)?.attempt_receipts;
+          const list = Array.isArray(fromRes) && fromRes.length ? fromRes : (p ? [p] : []);
+          return [slot, list.filter((fp) => Boolean(fp) && (!failedSet.has(slot) || fs.existsSync(fp)))];
+        })
+        .filter(([, list]) => list.length > 0)
     );
 
     const nextCommand =
@@ -1046,10 +1083,26 @@ export async function submitBundle({
         ? ''
         : `publish-kit status --source ${plan.source_id} --json`;
 
+    // Retain the offline plan, and attach the actual outcome to its target.
+    for (const s of activeSlots) {
+      const target = overview.targets[s.target];
+      const result = pubRes.results?.find((r) => r.slot === s.slot);
+      const dropped = droppedSlots.find((d) => d.slot === s.slot);
+      if (result) {
+        target.ok = Boolean(result.ok);
+        target.status = result.outcome || (result.ok ? 'completed' : 'failed');
+      } else if (dropped) {
+        target.ok = false;
+        target.status = 'blocked';
+        target.reason = dropped.reason;
+      }
+    }
+
     return {
-      ok: exitCode === 0 && !hasBlocked,
+      ...overview,
+      ok: exitCode === 0,
       code,
-      exit_code: exitCode !== 0 ? exitCode : hasBlocked ? 20 : 0,
+      exit_code: exitCode,
       run_id: timer.runId,
       schema_version: plan.schema_version,
       stateless: isStateless,
@@ -1072,6 +1125,7 @@ export async function submitBundle({
       dup_skipped: mergedDupSkipped,
       ...(droppedSlots.length ? { dropped_slots: droppedSlots, drop_reason: dropReasonSummary } : {}),
       receipt_paths: effectiveReceiptPaths,
+      attempt_receipts: attemptReceiptPaths,
       logs: pubRes.logs || [],
       next_action: nextAction,
       next_command: nextCommand,

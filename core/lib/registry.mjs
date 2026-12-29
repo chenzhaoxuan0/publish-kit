@@ -675,6 +675,15 @@ export function isApiTransport(key, line, bodyLen) {
   return false;
 }
 
+// The first role is the primary driver input. A secondary cover cannot replace it.
+export function primaryCoverRoles(slot, transport) {
+  if (slot === 'wechat-article' && transport === 'api') return ['cover'];
+  // Zhihu's historical cover_3x4 key actually requires landscape 16:9.
+  if (slot === 'zhihu-video') return ['cover', 'cover_3x4'];
+  if (!REGISTRY[slot]?.requiresCover) return [];
+  return [slot === 'bilibili' ? 'cover_4x3' : 'cover_3x4', 'cover'];
+}
+
 /** Return true if key belongs to a longform / card-pack channel. */
 export function isLongformKey(key) {
   const k = String(key || '').trim();
