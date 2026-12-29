@@ -7,7 +7,7 @@
 [![CI](https://github.com/chenzhaoxuan0/publish-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/chenzhaoxuan0/publish-kit/actions/workflows/ci.yml)
 
 **Local-First、Stateless、Agent-Native** 的纯 ESM 多平台图文 / 视频 / 长文自动填单工具集。  
-用**单份 `publish.json` v2** 把标题、内联正文（或文件）、图集、视频与封面分发至 **22 个活跃目标（19 自动 + 3 人工）**：YouTube / 公众号官方 API 通道零浏览器直连，浏览器通道（含**零 API 成本 `x.post` 默认通道**）统一停在「发布」按钮前交由你本人点击；绝不自动发布、不托管 Cookie，无 `config.yaml` 即可直跑，凭据与截图严格隔离在仓外 `PUBLISH_KIT_HOME`。
+用**单份 `publish.json` v2** 把标题、内联正文（或文件）、图集、视频与封面分发至 **22 个活跃目标（19 自动 + 3 人工）**：默认官方 API 的 3 个目标为 `youtube.video`、`wechat.newspic` 及按稿件分流的 `wechat.article`；浏览器通道（默认 EgoLite，含**零 API 成本 `x.post` 默认通道**）统一停在「发布」按钮前交由你本人点击；绝不自动发布、不托管 Cookie，无 `config.yaml` 即可直跑，凭据与截图严格隔离在仓外 `PUBLISH_KIT_HOME`。
 
 ---
 
@@ -49,9 +49,10 @@ node bin/publish-kit.mjs submit browser-demo.json --dry-run @review
 
 - 也可在当前进程设置 `PUBLISH_KIT_BROWSER=chrome` 和 `PUBLISH_KIT_CHROME_PROFILE`。显式参数优先。**Chrome 浏览器目标始终需要显式传入 `--mode review`**，包括通过环境变量选择 Chrome 时。纯 API 目标与默认 EgoLite 沿用各自的模式规则。
 - Windows 只用当前用户本地应用数据下的 `publish-kit\chrome-名称-profile` 专属绝对路径，名称可用英文字母和数字。其他系统使用 `~/.config/publish-kit` 下相同形式的绝对路径。禁止日常目录、链接、调试端口、复制登录数据或接管窗口。
-- 命令行传入相对路径会在解析参数时退出 2。绝对路径若目录名不合规（例如含下划线）、位于规定范围外或指向链接，则由逐目标预检拦截。校验、预演及带文件的 doctor 返回 11，单独检查浏览器的 doctor 返回 10。多项缺失时查看 `issues[].field_path` 和 `fix_hint`，逐项补齐。
+- 命令行传入相对路径会在解析参数时退出 2。绝对路径若目录名不合规（例如含下划线）、位于规定范围外或指向链接，则由逐目标预检拦截。校验、预演及带文件的 doctor 返回 11，单独检查浏览器的 doctor 返回 10。缺少可选依赖 `playwright-core` 会报 `CHROME_DEPENDENCY_MISSING`（按提示执行 `npm ci --include=optional --ignore-scripts`）。多项缺失时查看 `issues[].field_path` 和 `fix_hint`，逐项补齐。
 - 自检只查看本地文件和可见的锁标记。启动仍可能报告 `CHROME_PROFILE_BUSY_OR_LAUNCH_FAILED`。待保护验收后，首次使用由本人在专属窗口登录、验证和授权。先人工检查、保存所有交接页，再正常关闭该目录的全部窗口，下次指定原目录即可复用登录状态。不要强关、删锁或自动重试。
-- Chrome 仅处理 `review` 浏览器目标。同批串行，共用专属窗口，逐目标留页交人。可能上传素材或生成草稿，禁止付费、排期与发布。失败不切换浏览器。API 和人工目标独立决策，混合批次仍会处理有效目标，请先核对 `targets`。要检查 X 的浏览器路线请显式指定 `fields.transport="browser"`。
+- Chrome 仅处理 `review` 浏览器目标。对网页目标显式传 `--mode draft` 会返回 `UNSUPPORTED_MODE` / `CHROME_REVIEW_ONLY` 并提示改用 `--targets` + `--mode review`，而 API 草稿目标仍独立保留 `--mode draft`。同批串行，共用专属窗口，逐目标留页交人。可能上传素材或生成草稿，禁止付费、排期与发布。**禁止隐式降级**：失败不切换至 EgoLite 或 API。API 和人工目标独立决策，混合批次仍会处理有效目标，请先核对 `targets`。要检查 X 的浏览器路线请显式指定 `fields.transport="browser"`。
+- **三阶段边界**：① 离线预演（`doctor` / `validate` / `submit --dry-run`，不启动浏览器、不验证登录或页面回读；16 个浏览器目标通过离线预演不代表实站支持或通过）→ ② 真实回读（实站执行填单并读回表单状态，Chrome 保护仍待复测）→ ③ 最终人工确认（本人核对、保存并点击发布）。
 
 ### 带素材的示例
 
@@ -155,7 +156,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 ## API-First Zero-Browser Quickstart
 
-以下为 **2 个默认零浏览器官方 API 通道（YouTube / 公众号）** 与 **1 个可选付费 X API v2 通道（默认零 API 成本 EgoLite 浏览器）**：
+以下为 **3 个默认官方 API 路由目标（`youtube.video`、`wechat.newspic`，以及按稿件分流的 `wechat.article`）** 与 **1 个可选付费 X API v2 通道（默认零 API 成本 EgoLite 浏览器）**：
 
 | Target | API / 通道 | `--mode review` 安全语义 | 所需环境变量 / 配置键 |
 |---|---|---|---|
@@ -212,13 +213,11 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit x-preview.json --mode review --d
 
 ---
 
-## 里程碑与工程校验
+## 校验范围与生成文档说明
 
-- **v2.3.4**：**22 活跃 + 0 待建（19 自动 + 3 人工）**，**190/236（80.5%）** 自动化覆盖率，`❓=0 / 298` 控件；API 切片 `youtube.video`（14/14）与 `x.post`（7/7）达成 100%。
-- **全量 58/58 回归清单（零硬失败）**：`r17–r21` **22/22 PASS** + 历史浏览器回归 **35/35**（34 PASS / 1 SOFT / 0 FAIL，0 `LOGIN_REQUIRED`，`[space-cleanup]` **48/48** `op-*` 自动关闭）+ 负例 `16-negative-cases` 1/1（恰 10 errors）；B 站 `r12-01b` 从 **383.7s → 56.0s**（**6.8× 提速**）。
-- **X 零成本浏览器默认真机闭环**：**3/3 `HANDOFF_READY`**（exit `0`、`$0` API 成本）、**6/6 控件全通**（`body` CJK×2 280 / `images` / `alt_texts` `alt_readback_ok` `modalExited=true` / `reply_settings` `pill_autoclosed` / cancel-only `schedule_at` / `poll`），`tweetButton` 3/3 存在未点击且 enabled；`shotDir()` 经 `__OP_ARGS__` 写入 `<PUBLISH_KIT_HOME>/screenshots/`，仓内零泄漏。
-- **YouTube Data API v3 真机私密冒烟（脱敏）**：`doctor --probe-api youtube` 返回 `AUTH_OK`（`refresh_token`，1 quota unit）；`submit --mode review` **`HANDOFF_READY` 8.4s**，`privacyStatus="private"`（`forcedPrivate=true`），`applied=[video, title, cover, subtitles]`（0 unverified / 0 failed）。
-- **冷启动 CLI & Skill 可用性**：**4/4 PASS（UX 10/10）**，4 份 `skills/publish-kit/*.md` 版本头自动同步至 `v2.3.4`，裸 `PUBLISH_KIT_HOME` 调用 `screenshotDir()` 安全不抛错。
+- 上方能力总览块与 [`docs/capability-matrix.md`](docs/capability-matrix.md) 均由 `core/gen-capability-matrix.mjs` 从 `schemas/targets/*.json` 自动生成，请勿手工编辑派生块。改动维护源或 schema 后，在仓库根目录运行 `node core/gen-capability-matrix.mjs` 和 `node core/gen-capability-matrix.mjs --update-readme README.md` 重新生成。
+- 历史验收轮次（如 `v2.3.4` 基线、EgoLite 回归与 YouTube / X 冒烟）仅代表当时环境与账号的观察记录，详见 [CHANGELOG.md](CHANGELOG.md)，不构成当前账号或 Chrome 实验通道的实站通过保证。
+- 离线预演（16 个浏览器目标 / 22 条路由的 `doctor`、`validate`、`submit --dry-run`）仅验证契约、参数与本地前置条件，不代表真实页面回读通过；最终发布一律由本人核对并手动点击。
 
 ```bash
 npm run check:matrix    # 校验 docs/capability-matrix.md 与 SSOT 零漂移

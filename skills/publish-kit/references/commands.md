@@ -5,13 +5,13 @@
 | 命令 | 说明 |
 |---|---|
 | `init --targets <csv> [--out <file>] [--json]` | 只生成 JSON 模板。按 `required_files` 提供真实素材后再校验 |
-| `validate <publish.json\|dir> [--targets a,b] [--json]` | 校验单文件 `publish.json` v2（默认 `--stateless`） |
-| `submit <publish.json\|dir> [--targets a,b] [--mode review\|draft\|auto] [--dry-run] [--check-only] [--no-stateless] [--json]` | 执行填单或官方 API 分发（默认 `--stateless`，零 `config.yaml`、停在发布按钮前） |
+| `validate <publish.json\|dir> [--targets a,b] [--mode review\|draft\|auto] [--browser ego-lite\|chrome] [--chrome-profile <abs>] [--no-stateless] [--json]` | 校验单文件 `publish.json` v2（默认 `--stateless`） |
+| `submit <publish.json\|dir> [--targets a,b] [--mode review\|draft\|auto] [--browser ego-lite\|chrome] [--chrome-profile <abs>] [--dry-run] [--check-only] [--no-stateless] [--json]` | 执行填单或官方 API 分发（默认 `--stateless`，零 `config.yaml`、停在发布按钮前） |
 | `schema list [--json]` | 列出 22 个 SSOT 目标（19 自动 + 3 人工） |
 | `schema show <target_id> [--json]` | 输出单个目标完整 schema 与 `page_controls` |
 | `matrix [--check] [--json]` | 生成或校验 `docs/capability-matrix.md` 漂移与脱敏 |
 | `scaffold-target <platform>.<format> [--dry-run] [--json]` | 生成目标脚手架（schema + driver + test） |
-| `doctor [--probe-api [youtube\|x]] [--json]` | 检查 Node 版本、schema、用户目录与 `envFilePath`/`envFilePresent`；普通 `doctor` 100% 离线，加 `--probe-api` 执行只读凭据探测（YouTube 1 quota unit / X `GET /2/users/me`） |
+| `doctor [publish.json\|dir] [--targets a,b] [--mode review\|draft\|auto] [--browser ego-lite\|chrome] [--chrome-profile <abs>] [--probe-api [youtube\|x]] [--json]` | 检查 Node 版本、schema、用户目录与 `envFilePath`/`envFilePresent`；带文件或 `--targets` 时按路由检查本地前置条件（含缺失可选依赖 `CHROME_DEPENDENCY_MISSING`）；普通 `doctor` 100% 离线，加 `--probe-api` 执行只读凭据探测（YouTube 1 quota unit / X `GET /2/users/me`） |
 | `install-skill [--agent agents\|claude\|codex\|cursor\|all] [--dir <path>] [--dry-run] [--json]` | 安装 Agent Skill 到本地目录（兼容 `--target` 别名） |
 | `--version` / `-v` `[--json]` | 输出版本信息 |
 | `--help` / `-h` | 显示帮助 |
@@ -30,7 +30,11 @@ node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
 
 `doctor [publish.json] [--targets csv]` 按目标检查本地前置条件。默认 EgoLite。Chrome 实验通道仅离线验收，给 doctor、validate 和 submit --dry-run 传入相同的 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。
 
-PowerShell 中先执行 `$dir = Join-Path $env:LOCALAPPDATA 'publish-kit/chrome-test-profile'`，再用 `--chrome-profile "$dir"`。即便由环境变量选择 Chrome，也必须显式指定 `--mode review`。相对路径属于参数错误（2）。绝对路径通过参数检查后，目录名或位置不合规属于目标预检错误（带文件的 doctor、validate 和预演返回 11，仅检查浏览器的 doctor 返回 10）。
+PowerShell 中先执行 `$dir = Join-Path $env:LOCALAPPDATA 'publish-kit/chrome-test-profile'`，再用 `--chrome-profile "$dir"`。即便由环境变量选择 Chrome，也必须显式指定 `--mode review`。显式传 `--mode draft` 会阻断网页目标并提示改用 `--targets` + `--mode review`，API 草稿目标保持 `--mode draft`。相对路径属于参数错误（2）。绝对路径通过参数检查后，目录名或位置不合规属于目标预检错误（带文件的 doctor、validate 和预演返回 11，仅检查浏览器的 doctor 返回 10）。失败禁止隐式降级至 EgoLite 或 API。
+
+三阶段边界：离线预演（`doctor` / `validate` / `submit --dry-run`）仅校验契约与本地前置条件，不打开网页或验证回读；16 个浏览器目标通过离线预演不代表实站支持或通过；最终发布须由本人核对并点击。
+
+衍生文档（`docs/capability-matrix.md` 与 `README.md` 的 `CAPABILITY-OVERVIEW` 块）勿手工编辑：修改维护源（`schemas/targets/*.json` 或 `core/gen-capability-matrix.mjs`；上游维护源在 `06_tools/gen-capability-matrix.mjs`）后，运行 `node core/gen-capability-matrix.mjs`、`node core/gen-capability-matrix.mjs --update-readme README.md` 与 `npm run check:matrix && npm run check:readme` 再生成并校验。
 
 校验和预演只要有目标阻断就返回 11。预演中 `PARTIAL_PLAN_BLOCKED` 表示部分阻断，`PLAN_BLOCKED` 表示全部阻断。实际执行时全阻断返回 11，部分驱动成功并有目标被阻断则返回 20（`PARTIAL_BLOCKED_AND_COMPLETED`）。仅人工备料并有阻断时为 11。查看 `targets`、`blocked_slots` 和 `receipt_paths`，勿重跑已触达的目标。
 

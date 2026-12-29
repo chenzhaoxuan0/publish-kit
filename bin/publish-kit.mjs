@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// bin/publish-kit.mjs — Standalone publish-kit v2.2.0 ESM CLI
+// bin/publish-kit.mjs — Standalone publish-kit ESM CLI
 //
 // Commands:
 //   init     --targets <csv> [--out <file>] [--json]
-//   validate <publish.json|dir> [--targets a,b] [--stateless] [--json]
-//   submit   <publish.json|dir> [--targets a,b] [--mode review|draft|auto] [--dry-run] [--check-only] [--no-stateless] [--json]
+//   validate <publish.json|dir> [--targets a,b] [--mode review|draft|auto] [--browser ego-lite|chrome] [--chrome-profile <abs>] [--no-stateless] [--json]
+//   submit   <publish.json|dir> [--targets a,b] [--mode review|draft|auto] [--browser ego-lite|chrome] [--chrome-profile <abs>] [--dry-run] [--check-only] [--no-stateless] [--json]
 //   schema   list [--json]
 //   schema   show <target_id> [--json]
 //   matrix   [--check] [--json]
 //   scaffold-target <platform>.<format> [--slot <s>] [--url <u>] [--out-dir <d>] [--dry-run] [--force] [--json]
-//   doctor   [--json]
+//   doctor   [publish.json|dir] [--targets a,b] [--mode review|draft|auto] [--browser ego-lite|chrome] [--chrome-profile <abs>] [--probe-api [youtube|x]] [--json]
 //   install-skill [--agent claude|codex|cursor|agents|all] [--target <name>] [--dir <path>] [--dry-run] [--json]
 //   --version | -v [--json]
 //   --help    | -h
@@ -42,8 +42,8 @@ Usage:
 
 Commands:
   init --targets <csv> Generate a v2 starter and list required files (--out <file>)
-  validate <path>      Check target requirements and routes offline (--targets csv, --mode review|draft|auto)
-  submit <path>        Use --dry-run for an offline preview. Real review may upload or save drafts.
+  validate <path>      Check target requirements and routes offline (--targets csv, --mode review|draft|auto, --no-stateless)
+  submit <path>        Use --dry-run for an offline preview or --check-only for preflight. Real review may upload or save drafts.
   schema list          List all 22 SSOT target schemas (19 auto + 3 manual)
   schema show <id>     Print full JSON schema for a target id
   matrix [--check]     Generate or drift-check docs/capability-matrix.md
@@ -55,7 +55,7 @@ Commands:
 Global options:
   --browser ego-lite|chrome  Browser routes only (default ego-lite). Chrome is experimental.
   --chrome-profile <path>    Dedicated absolute path under the user's local publish-kit directory.
-  --mode review              Explicitly required for Chrome. Manual handoff only. No publishing or scheduling.
+  --mode review              Explicitly required for Chrome browser targets (draft is blocked; API drafts stay separate). No publishing or scheduling.
   --json               Print structured JSON output
   -v, --version        Show version
   -h, --help           Show this help
@@ -63,7 +63,8 @@ Global options:
 Chrome offline example (PowerShell):
   $dir = Join-Path $env:LOCALAPPDATA 'publish-kit/chrome-test-profile'
   publish-kit validate browser-demo.json --browser chrome --chrome-profile "$dir" --mode review --json
-  Relative path: argument error (2). Invalid absolute profile in a bundle: preflight error (11).`;
+  Relative path: argument error (2). Invalid absolute profile in a bundle: preflight error (11); standalone doctor: (10).
+  Missing optional playwright-core reports CHROME_DEPENDENCY_MISSING; run npm ci --include=optional --ignore-scripts.`;
 
 const INIT_HELP = `publish-kit init — Write a v2 JSON starter only. Media files are never created.
 

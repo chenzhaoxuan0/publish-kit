@@ -15,13 +15,17 @@
 | Google / YouTube API 连接超时或失败 | 受限网络环境未开启 Node 环境变量代理 | 设置 `NODE_USE_ENV_PROXY=1` 与 `HTTPS_PROXY=http://127.0.0.1:<port>` 后重试 `doctor --probe-api youtube --json` |
 | `LOGIN_REQUIRED` (exit 10) | 浏览器登录态失效 | 请用户在浏览器窗口手动扫码，禁止自动重试或代点登录 |
 | `SLOT_FAILED` / `PARTIAL_FAILURE` (exit 20) | 单槽或部分槽位失败 | 查看各槽位 `code`、`error` 与 `receipt_paths` 对应回执 JSON |
-| `INVALID_ARGS` (exit 2) | CLI 参数错误或 schema 参数不合法 | 按提示修正参数后重跑 |
-
-> 实际执行发生登录或凭据问题时可能返回 10。仅人工备料并有阻断时返回 11。逐项检查结果，不能仅凭退出码判断是否已有平台操作。
+| `INVALID_ARGS` (exit 2) | CLI 参数错误、相对 `--chrome-profile` 路径或 schema 参数不合法 | 按提示修正参数后重跑；Chrome `--chrome-profile` 须传专属绝对路径 |
+| `CHROME_DEPENDENCY_MISSING` (exit 11/10) | 可选依赖 `playwright-core` 未安装 | 在工具根目录执行 `npm ci --include=optional --ignore-scripts`（勿下载 Chromium）；仅用 EgoLite 时可忽略 |
+| `CHROME_REVIEW_ONLY` / `UNSUPPORTED_MODE` (exit 11/10) | Chrome 网页目标未显式传 `--mode review` 或请求了 `--mode draft` | 用 `--targets` 单选网页目标改用 `--mode review` 人工交接；API 草稿目标单独保留 `--mode draft`。禁止隐式降级到 EgoLite/API |
+| `CHROME_PROFILE_REQUIRED` / `CHROME_PROFILE_INVALID` (exit 11/10) | 缺失专用绝对目录，或目录名/位置不合规、指向日常目录或链接 | 使用用户本地 `publish-kit/chrome-名称-profile` 绝对路径（带文件预检 exit 11，独立 `doctor` exit 10） |
+| `CHROME_PROFILE_BUSY` (exit 11/10) | 专属测试目录被占用或遗留锁标记 | 先保存待核内容并正常关闭该专属窗口后重试；禁止强关、删锁或自动重试 |
 | `HANDOFF_TO_HUMAN` 附带警告文案 | 浏览器交割时的信息性提醒 | 非失败，停在发布按钮前交人工确认即可 |
 | `NO_SLOTS` | 无可执行槽位 | 检查 `dropped_slots` / `drop_reason` / `blocked_slots` |
 | `找不到 config.yaml` | 非 `--stateless` 模式下缺少外部配置 | 使用默认 `--stateless`，或将 `config.yaml` 放入 `defaultUserDataDir()` |
 | `npm run check:secrets` 报错 | 源码/文档包含敏感字面量、公网 IP 或内部路径 | 移除或改为占位符，严禁跳过或放宽门禁 |
+
+> 实际执行发生登录或凭据问题时可能返回 10；仅人工备料并有阻断时返回 11。逐项检查结果，不能仅凭退出码判断是否已有平台操作。离线预演（`doctor` / `validate` / `submit --dry-run`）不代表真实页面回读通过，最终发布须由本人人工确认。
 
 ## 调试原则
 
