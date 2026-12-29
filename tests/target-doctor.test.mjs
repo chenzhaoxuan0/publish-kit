@@ -194,6 +194,39 @@ test('draft JSON separates Chrome handoff from API drafts and manual preparation
   assert.deepEqual(dry.slots.wait_human, []);
   const api = cli(0, 'submit', file, '--dry-run', '--targets', 'wechat.article,wechat.newspic', ...opts);
   assert.deepEqual(api.plan_slots, dry.plan_slots);
+  const standalone = cli(10, 'doctor', '--targets', 'toutiao.post', ...opts);
+  assert.equal(standalone.checks[0].code, 'CHROME_REVIEW_ONLY');
+  assert.match(standalone.checks[0].hint, /不支持 --mode draft.*只支持 --mode review 人工交接.*--targets/);
+  const reviewRes = spawnSync(process.execPath, [
+    path.join(root, 'bin/publish-kit.mjs'), 'submit', file, '--dry-run', '--targets', 'toutiao.post',
+    '--browser', 'chrome', '--mode', 'review', '--chrome-profile', opts.at(-1), '--json',
+  ], { env, cwd, timeout: 15000, windowsHide: true, encoding: 'utf8' });
+  const review = JSON.parse(reviewRes.stdout);
+  assert.equal(reviewRes.status, review.ok ? 0 : 11, reviewRes.stderr + reviewRes.stdout);
+  assert.equal(review.exitCode, reviewRes.status);
+  assert.equal(review.targets['toutiao.post'].transport, 'chrome');
+  assert.equal(review.targets['toutiao.post'].endpoint, 'handoff');
+  assert.ok(review.targets['toutiao.post'].errors.every(i =>
+    !['CHROME_REVIEW_ONLY', 'CHROME_PROFILE_REQUIRED', 'CHROME_PROFILE_INVALID'].includes(i.rule)));
+  const adaptive = 'adaptive-mixed.json';
+  fs.writeFileSync(path.join(cwd, adaptive), JSON.stringify({
+    schema_version: '2.0',
+    targets: {
+      'wechat.article': { enabled: true, fields: { title: 'Test', body: 'Body', recommend_enabled: false } },
+      'wechat.newspic': { enabled: true, fields: { title: 'Test', body: 'Body' }, assets: { images: ['media/img-01.png'] } },
+      'xiaohongshu.note': { enabled: true, fields: { title: 'Test', body: 'Body' }, assets: { images: ['media/img-01.png'] } },
+    },
+  }));
+  const adaptiveDry = cli(11, 'submit', adaptive, '--dry-run', ...opts);
+  assert.equal(adaptiveDry.code, 'PARTIAL_PLAN_BLOCKED');
+  assert.equal(adaptiveDry.targets['wechat.article'].transport, 'chrome');
+  assert.equal(adaptiveDry.targets['wechat.article'].code, 'UNSUPPORTED_MODE');
+  assert.match(adaptiveDry.targets['wechat.article'].errors[0].fix_hint, /不支持 --mode draft.*只支持 --mode review 人工交接.*--targets/);
+  assert.deepEqual(adaptiveDry.plan_slots.map(s => [s.target, s.transport, s.endpoint]), [['wechat.newspic', 'api', 'draft']]);
+  assert.deepEqual(adaptiveDry.manual_slots, ['xiaohongshu']);
+  assert.equal(adaptiveDry.targets['xiaohongshu.note'].transport, 'none');
+  assert.equal(adaptiveDry.receipt_paths, undefined);
+  assert.deepEqual(adaptiveDry.slots.wait_human, []);
   assert.equal(fs.existsSync(opts.at(-1)), false);
 }));
 
