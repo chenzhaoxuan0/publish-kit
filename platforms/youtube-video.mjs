@@ -19,6 +19,7 @@ import { loadDriverJob, writeSlotResult, createFieldsReport } from '../lib/drive
 
 const STEP = 'youtube-video';
 const CHANNELS_ME_URL = 'https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true';
+const VIDEOS_LIST_URL = 'https://www.googleapis.com/youtube/v3/videos';
 const UPLOAD_INIT_URL = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
 const THUMB_BASE_URL = 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set';
 const CAPTIONS_URL = 'https://www.googleapis.com/upload/youtube/v3/captions?uploadType=multipart&part=snippet';
@@ -359,10 +360,53 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
   if (!putRes.ok) {
     return { ok: false, code: 'YOUTUBE_UPLOAD_PUT_FAILED', status: putRes.status, error: `HTTP ${putRes.status}` };
   }
-  const videoData = await putRes.json();
-  const videoId = String(videoData?.id || '');
+  const videoData = await putRes.json().catch(() => ({}));
+  const videoId = String(videoData?.id || '').trim();
   const applied = ['video', 'title'];
   const skipped = [];
+
+  const extractVideoReadback = (data) => ({
+    videoId: typeof data?.id === 'string' && data.id.trim() ? data.id.trim() : null,
+    uploadStatus: typeof data?.status?.uploadStatus === 'string' && data.status.uploadStatus.trim() ? data.status.uploadStatus.trim() : null,
+    title: typeof data?.snippet?.title === 'string' ? data.snippet.title : null,
+    description: typeof data?.snippet?.description === 'string' ? data.snippet.description : null,
+    tags: Array.isArray(data?.snippet?.tags) ? data.snippet.tags : null,
+    categoryId: typeof data?.snippet?.categoryId === 'string' && data.snippet.categoryId.trim() ? data.snippet.categoryId.trim() : null,
+    defaultLanguage: typeof data?.snippet?.defaultLanguage === 'string' && data.snippet.defaultLanguage.trim() ? data.snippet.defaultLanguage.trim() : null,
+    defaultAudioLanguage: typeof data?.snippet?.defaultAudioLanguage === 'string' && data.snippet.defaultAudioLanguage.trim() ? data.snippet.defaultAudioLanguage.trim() : null,
+    privacyStatus: typeof data?.status?.privacyStatus === 'string' && data.status.privacyStatus.trim() ? data.status.privacyStatus.trim() : null,
+    publishAt: typeof data?.status?.publishAt === 'string' && data.status.publishAt.trim() ? data.status.publishAt.trim() : null,
+    madeForKids: typeof data?.status?.selfDeclaredMadeForKids === 'boolean' ? data.status.selfDeclaredMadeForKids : null,
+    aiGenerated: typeof data?.status?.containsSyntheticMedia === 'boolean' ? data.status.containsSyntheticMedia : null,
+    license: typeof data?.status?.license === 'string' && data.status.license.trim() ? data.status.license.trim() : null,
+    embeddable: typeof data?.status?.embeddable === 'boolean' ? data.status.embeddable : null,
+    publicStatsViewable: typeof data?.status?.publicStatsViewable === 'boolean' ? data.status.publicStatsViewable : null,
+  });
+
+  const readback = {
+    ...extractVideoReadback(videoData),
+    thumbnail: null,
+    subtitles: null,
+    playlistItem: null,
+  };
+
+  // Optional videos.list readback when explicitly requested and PUT response omitted snippet/status.
+  if (opts.verifyReadback === true && videoId && (readback.title === null || readback.privacyStatus === null)) {
+    const listRes = await fetchImpl(`${VIDEOS_LIST_URL}?part=snippet,status&id=${encodeURIComponent(videoId)}`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${token}` },
+    }).catch(() => null);
+    if (listRes?.ok) {
+      const listData = await listRes.json().catch(() => null);
+      const item = Array.isArray(listData?.items) ? listData.items[0] : null;
+      if (item) {
+        const extraRb = extractVideoReadback(item);
+        for (const [k, v] of Object.entries(extraRb)) {
+          if (readback[k] === null && v !== null) readback[k] = v;
+        }
+      }
+    }
+  }
 
   // 3) Optional thumbnail (thumbnails.set)
   if (opts.cover && fs.existsSync(opts.cover)) {
@@ -375,8 +419,19 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
       },
       body: thumbBytes,
     });
-    if (tRes.ok) applied.push('cover');
-    else skipped.push(`cover:http_${tRes.status}`);
+    if (tRes.ok) {
+      applied.push('cover');
+      const thumbData = typeof tRes.json === 'function' ? await tRes.json().catch(() => null) : null;
+      if (Array.isArray(thumbData?.items) && thumbData.items.length > 0) {
+        const first = thumbData.items[0] || {};
+        const thumbUrl =
+          first?.default?.url || first?.high?.url || first?.medium?.url || first?.standard?.url || null;
+        readback.thumbnail = { count: thumbData.items.length, url: thumbUrl };
+      }
+    } else {
+      skipped.push(`cover:http_${tRes.status}`);
+      readback.thumbnail = { error: `http_${tRes.status}` };
+    }
   } else {
     skipped.push('cover:unset');
   }
@@ -405,8 +460,20 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
       },
       body: mp.body,
     });
-    if (cRes.ok) applied.push('subtitles');
-    else skipped.push(`subtitles:http_${cRes.status}`);
+    if (cRes.ok) {
+      applied.push('subtitles');
+      const capData = typeof cRes.json === 'function' ? await cRes.json().catch(() => null) : null;
+      if (capData && ((typeof capData.id === 'string' && capData.id.trim()) || capData?.snippet?.videoId)) {
+        readback.subtitles = {
+          id: typeof capData.id === 'string' && capData.id.trim() ? capData.id.trim() : null,
+          language: typeof capData?.snippet?.language === 'string' ? capData.snippet.language : null,
+          name: typeof capData?.snippet?.name === 'string' ? capData.snippet.name : null,
+        };
+      }
+    } else {
+      skipped.push(`subtitles:http_${cRes.status}`);
+      readback.subtitles = { error: `http_${cRes.status}` };
+    }
   } else {
     skipped.push('subtitles:unset');
   }
@@ -426,24 +493,256 @@ export async function uploadYoutubeVideo(opts = {}, { fetchImpl = globalThis.fet
         },
       }),
     });
-    if (pRes.ok) applied.push('playlist_id');
-    else skipped.push(`playlist_id:http_${pRes.status}`);
+    if (pRes.ok) {
+      applied.push('playlist_id');
+      const plData = typeof pRes.json === 'function' ? await pRes.json().catch(() => null) : null;
+      if (plData && ((typeof plData.id === 'string' && plData.id.trim()) || plData?.snippet?.playlistId)) {
+        readback.playlistItem = {
+          id: typeof plData.id === 'string' && plData.id.trim() ? plData.id.trim() : null,
+          playlistId: typeof plData?.snippet?.playlistId === 'string' ? plData.snippet.playlistId : null,
+        };
+      }
+    } else {
+      skipped.push(`playlist_id:http_${pRes.status}`);
+      readback.playlistItem = { error: `http_${pRes.status}` };
+    }
   } else {
     skipped.push('playlist_id:unset');
   }
 
+  const effectivePrivacy = readback.privacyStatus || req.body.status.privacyStatus;
   return {
     ok: true,
-    code: req.body.status.privacyStatus === 'private' ? 'HANDOFF_READY' : 'PUBLISHED',
+    code: effectivePrivacy === 'private' ? 'HANDOFF_READY' : 'PUBLISHED',
     videoId,
     url: videoId ? `https://youtu.be/${videoId}` : '',
-    privacyStatus: req.body.status.privacyStatus,
+    privacyStatus: effectivePrivacy,
     forcedPrivate: req.forcedPrivate,
     privacyOverridden: req.privacyOverridden,
     requestedPrivacyStatus: req.requestedPrivacyStatus,
     applied,
     skipped,
+    readback,
   };
+}
+
+export const YOUTUBE_EXPECTED_FIELDS = Object.freeze([
+  'video',
+  'title',
+  'body',
+  'tags',
+  'category_id',
+  'privacy_status',
+  'publish_at',
+  'made_for_kids',
+  'ai_generated',
+  'default_language',
+  'default_audio_language',
+  'license',
+  'embeddable',
+  'public_stats_viewable',
+  'notify_subscribers',
+  'cover',
+  'subtitles',
+  'subtitles_language',
+  'subtitles_name',
+  'playlist_id',
+]);
+
+/**
+ * Populate fields_report strictly from real YouTube Data API v3 server response evidence (`res.readback`).
+ * Never copies expected request values as actual readback; omitted response fields remain `unverified` (`missing_readback`).
+ */
+export function recordYoutubeFieldsReport(fieldsReport, { opts = {}, res = null, job = null } = {}) {
+  if (!fieldsReport) return null;
+  if (!res?.ok || res?.dryRun) return fieldsReport.finalize([]);
+
+  const rb = res.readback && typeof res.readback === 'object' ? res.readback : {};
+  const srcOf = (field, fallback = 'args') => job?.field_sources?.[field] ?? fallback;
+
+  // 1) video (verified by server-assigned videoId from videos.insert)
+  const expectedVideo = opts.video ? path.basename(String(opts.video)) : undefined;
+  if (rb.videoId) {
+    const evidence = rb.uploadStatus ? { videoId: rb.videoId, uploadStatus: rb.uploadStatus } : { videoId: rb.videoId };
+    fieldsReport.applied('video', srcOf('video', 'job'), expectedVideo, rb.videoId, evidence);
+  } else {
+    fieldsReport.unverified('video', srcOf('video', 'job'), expectedVideo, 'missing_readback');
+  }
+
+  // 2) title (verified by snippet.title)
+  const expectedTitle = String(opts.title || '').trim();
+  if (rb.title !== null && rb.title !== undefined) {
+    if (rb.title === expectedTitle) fieldsReport.applied('title', srcOf('title'), expectedTitle, rb.title);
+    else fieldsReport.failed('title', srcOf('title'), expectedTitle, rb.title, 'title_readback_mismatch');
+  } else {
+    fieldsReport.unverified('title', srcOf('title'), expectedTitle, 'missing_readback');
+  }
+
+  // 3) body / body_file (verified by snippet.description)
+  const bodyKey =
+    job?.field_sources?.body_file !== undefined && job?.field_sources?.body === undefined ? 'body_file' : 'body';
+  const expectedBody =
+    opts.body !== undefined
+      ? String(opts.body)
+      : opts.bodyFile && fs.existsSync(opts.bodyFile)
+        ? fs.readFileSync(opts.bodyFile, 'utf8')
+        : '';
+  if (expectedBody !== '') {
+    if (rb.description !== null && rb.description !== undefined) {
+      if (rb.description.trim() === expectedBody.trim()) {
+        fieldsReport.applied(bodyKey, srcOf(bodyKey), expectedBody.length, rb.description.length);
+      } else {
+        fieldsReport.failed(bodyKey, srcOf(bodyKey), expectedBody.length, rb.description.length, 'body_readback_mismatch');
+      }
+    } else {
+      fieldsReport.unverified(bodyKey, srcOf(bodyKey), expectedBody.length, 'missing_readback');
+    }
+  } else {
+    fieldsReport.skippedUnset(bodyKey, 'unset');
+  }
+
+  // 4) privacy_status (verified by status.privacyStatus against effective privacy policy)
+  const effectivePrivacy = res.forcedPrivate || opts.publishAt
+    ? 'private'
+    : String(opts.privacyStatus || 'private').trim();
+  const hasExplicitPrivacy = opts.privacyStatus !== undefined && opts.privacyStatus !== null && String(opts.privacyStatus).trim() !== '';
+  if (rb.privacyStatus !== null && rb.privacyStatus !== undefined) {
+    const privSrc = hasExplicitPrivacy ? srcOf('privacy_status') : srcOf('privacy_status', 'default');
+    if (rb.privacyStatus === effectivePrivacy) {
+      fieldsReport.applied('privacy_status', privSrc, effectivePrivacy, rb.privacyStatus, {
+        forcedPrivate: Boolean(res.forcedPrivate),
+      });
+    } else {
+      fieldsReport.failed('privacy_status', privSrc, effectivePrivacy, rb.privacyStatus, 'privacy_status_mismatch');
+    }
+  } else if (hasExplicitPrivacy) {
+    fieldsReport.unverified('privacy_status', srcOf('privacy_status'), effectivePrivacy, 'missing_readback');
+  } else {
+    fieldsReport.skippedUnset('privacy_status', 'unset');
+  }
+
+  // 5) Optional snippet / status metadata fields
+  const checkExactString = (field, rawVal, actualVal) => {
+    const want = rawVal !== undefined && rawVal !== null ? String(rawVal).trim() : '';
+    if (!want) {
+      fieldsReport.skippedUnset(field, 'unset');
+      return;
+    }
+    if (actualVal === null || actualVal === undefined) {
+      fieldsReport.unverified(field, srcOf(field), want, 'missing_readback');
+    } else if (String(actualVal) === want) {
+      fieldsReport.applied(field, srcOf(field), want, String(actualVal));
+    } else {
+      fieldsReport.failed(field, srcOf(field), want, String(actualVal), `${field}_readback_mismatch`);
+    }
+  };
+  const checkBool = (field, rawVal, actualVal) => {
+    if (typeof rawVal !== 'boolean') {
+      fieldsReport.skippedUnset(field, 'unset');
+      return;
+    }
+    if (typeof actualVal !== 'boolean') {
+      fieldsReport.unverified(field, srcOf(field), rawVal, 'missing_readback');
+    } else {
+      fieldsReport.applied(field, srcOf(field), rawVal, actualVal);
+    }
+  };
+
+  if (Array.isArray(opts.tags) && opts.tags.length > 0) {
+    const wantTags = opts.tags.map((t) => String(t).trim()).filter(Boolean);
+    if (!Array.isArray(rb.tags)) {
+      fieldsReport.unverified('tags', srcOf('tags'), wantTags, 'missing_readback');
+    } else {
+      const okTags = wantTags.every((t) => rb.tags.includes(t));
+      if (okTags) fieldsReport.applied('tags', srcOf('tags'), wantTags, rb.tags);
+      else fieldsReport.failed('tags', srcOf('tags'), wantTags, rb.tags, 'tags_readback_mismatch');
+    }
+  } else {
+    fieldsReport.skippedUnset('tags', 'unset');
+  }
+
+  checkExactString('category_id', opts.categoryId, rb.categoryId);
+  checkExactString('publish_at', opts.publishAt, rb.publishAt);
+  checkBool('made_for_kids', opts.madeForKids, rb.madeForKids);
+  checkBool('ai_generated', opts.aiGenerated, rb.aiGenerated);
+  checkExactString('default_language', opts.defaultLanguage, rb.defaultLanguage);
+  checkExactString('default_audio_language', opts.defaultAudioLanguage, rb.defaultAudioLanguage);
+  checkExactString('license', opts.license, rb.license);
+  checkBool('embeddable', opts.embeddable, rb.embeddable);
+  checkBool('public_stats_viewable', opts.publicStatsViewable, rb.publicStatsViewable);
+
+  if (typeof opts.notifySubscribers === 'boolean') {
+    // YouTube Data API v3 accepts notifySubscribers as a query param and does not echo it in the video resource.
+    fieldsReport.unverified('notify_subscribers', srcOf('notify_subscribers'), opts.notifySubscribers, 'api_no_readback_field');
+  } else {
+    fieldsReport.skippedUnset('notify_subscribers', 'unset');
+  }
+
+  // 6) cover (verified by thumbnails.set response items[])
+  if (opts.cover) {
+    const expectedCover = path.basename(String(opts.cover));
+    if (rb.thumbnail && !rb.thumbnail.error && rb.thumbnail.count > 0) {
+      fieldsReport.applied('cover', srcOf('cover', 'job'), expectedCover, rb.thumbnail.url || `items:${rb.thumbnail.count}`, rb.thumbnail);
+    } else if (rb.thumbnail?.error) {
+      fieldsReport.failed('cover', srcOf('cover', 'job'), expectedCover, rb.thumbnail.error, 'thumbnail_upload_failed');
+    } else {
+      fieldsReport.unverified('cover', srcOf('cover', 'job'), expectedCover, 'missing_readback');
+    }
+  } else {
+    fieldsReport.skippedUnset('cover', 'unset');
+  }
+
+  // 7) subtitles (verified by captions.insert response id/snippet)
+  if (opts.subtitles) {
+    const expectedSub = path.basename(String(opts.subtitles));
+    if (rb.subtitles && !rb.subtitles.error) {
+      fieldsReport.applied('subtitles', srcOf('subtitles', 'job'), expectedSub, rb.subtitles.id || 'uploaded', rb.subtitles);
+      checkExactString('subtitles_language', opts.subtitlesLanguage, rb.subtitles.language);
+      checkExactString('subtitles_name', opts.subtitlesName, rb.subtitles.name);
+    } else if (rb.subtitles?.error) {
+      fieldsReport.failed('subtitles', srcOf('subtitles', 'job'), expectedSub, rb.subtitles.error, 'subtitles_upload_failed');
+      if (opts.subtitlesLanguage) fieldsReport.unverified('subtitles_language', srcOf('subtitles_language'), String(opts.subtitlesLanguage), 'subtitles_upload_failed');
+      else fieldsReport.skippedUnset('subtitles_language', 'unset');
+      if (opts.subtitlesName) fieldsReport.unverified('subtitles_name', srcOf('subtitles_name'), String(opts.subtitlesName), 'subtitles_upload_failed');
+      else fieldsReport.skippedUnset('subtitles_name', 'unset');
+    } else {
+      fieldsReport.unverified('subtitles', srcOf('subtitles', 'job'), expectedSub, 'missing_readback');
+      if (opts.subtitlesLanguage) fieldsReport.unverified('subtitles_language', srcOf('subtitles_language'), String(opts.subtitlesLanguage), 'missing_readback');
+      else fieldsReport.skippedUnset('subtitles_language', 'unset');
+      if (opts.subtitlesName) fieldsReport.unverified('subtitles_name', srcOf('subtitles_name'), String(opts.subtitlesName), 'missing_readback');
+      else fieldsReport.skippedUnset('subtitles_name', 'unset');
+    }
+  } else {
+    fieldsReport.skippedUnset('subtitles', 'unset');
+    fieldsReport.skippedUnset('subtitles_language', 'unset');
+    fieldsReport.skippedUnset('subtitles_name', 'unset');
+  }
+
+  // 8) playlist_id (verified by playlistItems.insert response id/snippet.playlistId)
+  if (opts.playlistId) {
+    const wantPl = String(opts.playlistId).trim();
+    if (rb.playlistItem && !rb.playlistItem.error) {
+      if (rb.playlistItem.playlistId) {
+        if (rb.playlistItem.playlistId === wantPl) {
+          fieldsReport.applied('playlist_id', srcOf('playlist_id'), wantPl, rb.playlistItem.playlistId, rb.playlistItem);
+        } else {
+          fieldsReport.failed('playlist_id', srcOf('playlist_id'), wantPl, rb.playlistItem.playlistId, 'playlist_readback_mismatch');
+        }
+      } else if (rb.playlistItem.id) {
+        fieldsReport.applied('playlist_id', srcOf('playlist_id'), wantPl, rb.playlistItem.id, rb.playlistItem);
+      } else {
+        fieldsReport.unverified('playlist_id', srcOf('playlist_id'), wantPl, 'missing_readback');
+      }
+    } else if (rb.playlistItem?.error) {
+      fieldsReport.failed('playlist_id', srcOf('playlist_id'), wantPl, rb.playlistItem.error, 'playlist_insert_failed');
+    } else {
+      fieldsReport.unverified('playlist_id', srcOf('playlist_id'), wantPl, 'missing_readback');
+    }
+  } else {
+    fieldsReport.skippedUnset('playlist_id', 'unset');
+  }
+
+  return fieldsReport.finalize(YOUTUBE_EXPECTED_FIELDS);
 }
 
 function parseCliArgs(argv) {
@@ -474,7 +773,7 @@ if (isMain && !globalThis.__OP_NO_AUTORUN) {
     bodyFile = path.join(path.dirname(path.dirname(job.job_file)), bodyFile);
   }
   const fieldsReport = createFieldsReport(job?.field_sources, job?.required_fields, job?.provided_fields);
-  const res = await uploadYoutubeVideo({
+  const uploadOpts = {
     mode: args.mode || 'review',
     dryRun: Boolean(args['dry-run']),
     video: args.video || a.video?.path || a.video || '',
@@ -498,7 +797,9 @@ if (isMain && !globalThis.__OP_NO_AUTORUN) {
     subtitles: a.subtitles?.path || a.subtitles || '',
     subtitlesLanguage: f.subtitles_language,
     subtitlesName: f.subtitles_name,
-  });
+  };
+  const res = await uploadYoutubeVideo(uploadOpts);
+  const finalizedFields = recordYoutubeFieldsReport(fieldsReport, { opts: uploadOpts, res, job });
   const sideEffect =
     res.code === 'API_DRY_RUN_READY' || res.code === 'CREDENTIALS_REQUIRED' || res.code === 'VIDEO_MISSING'
       ? 'none'
@@ -520,7 +821,7 @@ if (isMain && !globalThis.__OP_NO_AUTORUN) {
       ok: Boolean(res.ok),
       sideEffect,
       failure: res.ok ? null : (res.error || res.code || 'youtube_video_failed'),
-      fieldsReport: fieldsReport.finalize([]),
+      fieldsReport: finalizedFields,
       extra: { step: STEP, ...res },
     });
   }

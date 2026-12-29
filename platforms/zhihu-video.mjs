@@ -890,7 +890,7 @@ export async function setZhihuVideoCommentPolicy(page, policy, { step = STEP, ti
  */
 export async function confirmZhihuVideoCoverModal(
   page,
-  { step = STEP, maxAttempts = 12, pollMs = 1500, closeWaitMs = 6500, onlyCloseFailFastMs = 8000 } = {}
+  { step = STEP, maxAttempts = 12, pollMs = 1500, closeWaitMs = 6500, onlyCloseFailFastMs = 8000, beforeSrcs = null } = {}
 ) {
   const isCoverModalOpen = () =>
     page
@@ -904,14 +904,29 @@ export async function confirmZhihuVideoCoverModal(
       })
       .catch(() => false);
 
-  const hasZhimgFormThumb = () =>
+  const readFormThumbSrc = () =>
     page
       .evaluate(() => {
         const im = document.querySelector('img.VideoUploadForm-image');
-        const src = im ? String(im.currentSrc || im.src || '') : '';
-        return /^https:\/\/pic[a-z0-9-]*\.zhimg\.com/i.test(src);
+        return im ? String(im.currentSrc || im.src || '').trim() : '';
       })
-      .catch(() => false);
+      .catch(() => '');
+
+  const beforeSet = new Set(
+    (Array.isArray(beforeSrcs) ? beforeSrcs : []).map((s) => String(s || '').trim()).filter(Boolean)
+  );
+  if (beforeSrcs === null) {
+    const initSrc = await readFormThumbSrc();
+    if (initSrc) beforeSet.add(initSrc);
+  }
+
+  // 仅当主表单缩略图更新为「非上传前旧图」的真实 zhimg/blob URL 才算 thumb_updated，
+  // 避免视频默认首帧已占着 img.VideoUploadForm-image 时在点击后 0ms 误判 thumb_updated 并跳过等待/重试。
+  const hasZhimgFormThumb = async () => {
+    const src = await readFormThumbSrc();
+    if (!src || beforeSet.has(src)) return false;
+    return /^https:\/\/[a-z0-9-]+\.zhimg\.com\//i.test(src) || /^blob:/i.test(src);
+  };
 
   const clickCloseDom = () =>
     page
@@ -1093,6 +1108,129 @@ export async function confirmZhihuVideoCoverModal(
   }
   log(step, `封面确认弹窗等待超时诊断：${JSON.stringify(lastDiag)}`);
   return { ok: false, why: 'cover_confirm_timeout', diag: lastDiag };
+}
+
+/**
+ * 读取知乎视频投稿页主表单（弹窗外）的封面缩略图真实 DOM 证据。
+ * - 不依赖易在 position:fixed 下为 null 的裸 offsetParent，改为 getBoundingClientRect + getComputedStyle 判可见；
+ * - 同时覆盖 <img>（含 img.VideoUploadForm-image）与封面容器 CSS background-image: url(...)；
+ * - 显式标记 broken（complete && naturalWidth === 0），绝不把坏图或 data: 占位图伪造为生效。
+ */
+export function readZhihuVideoCoverProbe(page) {
+  return page
+    .evaluate(() => {
+      const inModal = (el) => Boolean(el && typeof el.closest === 'function' && el.closest('[class*="Modal"], [class*="modal"], [role="dialog"]'));
+      const isVisibleBox = (el, minW = 60, minH = 40) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width < minW || r.height < minH) return false;
+        if (typeof getComputedStyle === 'function') {
+          const cs = getComputedStyle(el);
+          if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
+        }
+        return true;
+      };
+      const imgs = [...document.querySelectorAll('img')]
+        .filter((im) => {
+          if (inModal(im)) return false;
+          const cls = String(im.className || '');
+          const isFormCover = /VideoUploadForm-image/i.test(cls);
+          return isFormCover ? isVisibleBox(im, 40, 24) : isVisibleBox(im, 60, 40);
+        })
+        .map((im) => {
+          const r = im.getBoundingClientRect();
+          const cls = String(im.className || '').slice(0, 60);
+          return {
+            src: String(im.currentSrc || im.src || '').trim(),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+            cls,
+            kind: 'img',
+            isFormCover: /VideoUploadForm-image/i.test(cls),
+            broken: Boolean(im.complete === true && Number(im.naturalWidth || 0) === 0),
+          };
+        });
+      const bgs = [];
+      const bgSeen = new Set();
+      const bgSels = '[class*="VideoUploadForm-image"], [class*="VideoUploadForm-cover"], [class*="VideoUploadForm"] [style*="background-image"], [class*="Cover"]';
+      for (const el of document.querySelectorAll(bgSels)) {
+        if (inModal(el) || !isVisibleBox(el, 60, 40)) continue;
+        const rawBg =
+          (el.style && el.style.backgroundImage) ||
+          (typeof getComputedStyle === 'function' ? getComputedStyle(el)?.backgroundImage : '') ||
+          '';
+        if (!rawBg || rawBg === 'none') continue;
+        const m = /url\(\s*["']?([^"')]+)["']?\s*\)/i.exec(rawBg);
+        const src = m ? String(m[1] || '').trim() : '';
+        if (!src || bgSeen.has(src)) continue;
+        bgSeen.add(src);
+        const r = el.getBoundingClientRect();
+        const cls = String(el.className || '').slice(0, 60);
+        bgs.push({
+          src,
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          cls,
+          kind: 'bg',
+          isFormCover: /VideoUploadForm/i.test(cls),
+          broken: false,
+        });
+      }
+      const editBtn = [...document.querySelectorAll('button, div, span, a')]
+        .filter((e) => !inModal(e) && isVisibleBox(e, 10, 10) && /^(更改封面|更换封面|选封面|上传封面|重新上传|修改封面)$/.test((e.textContent || '').trim()))
+        .map((e) => (e.textContent || '').trim());
+      return { imgs, bgs, btn: editBtn.join('/') };
+    })
+    .catch(() => ({ imgs: [], bgs: [], btn: '' }));
+}
+
+/**
+ * 知乎视频封面严格回读校验：坚持真实页面缩略图证据（zhimg CDN / blob / 新增远端图，排除 data: 与坏图），
+ * 若未出现真实预览证据仍诚实返回 { ok: false }。
+ */
+export async function verifyZhihuVideoCoverReadback(
+  page,
+  { beforeSrcs = [], attempts = 6, intervalMs = 2000, step = STEP } = {}
+) {
+  const beforeSet = new Set(
+    (Array.isArray(beforeSrcs) ? beforeSrcs : []).map((s) => String(s || '').trim()).filter(Boolean)
+  );
+  const ZHIMG_RE = /^https:\/\/[a-z0-9-]+\.zhimg\.com\//i;
+  const REMOTE_RE = /^https?:\/\/[^/\s]+/i;
+  const isUsable = (item) => Boolean(item && item.src && !item.broken && !/^data:/i.test(item.src));
+
+  let lastProbe = { imgs: [], bgs: [], btn: '' };
+  for (let i = 0; i < attempts; i++) {
+    const probe = await readZhihuVideoCoverProbe(page);
+    lastProbe = probe;
+    const allPreviews = [...(probe.imgs || []), ...(probe.bgs || [])].filter(isUsable);
+    const ordered = [
+      ...allPreviews.filter((x) => x.isFormCover),
+      ...allPreviews.filter((x) => !x.isFormCover),
+    ];
+    const zhimgHit = ordered.find((x) => ZHIMG_RE.test(x.src) && !beforeSet.has(x.src));
+    if (zhimgHit) {
+      return { ok: true, why: `封面 ${zhimgHit.kind}=新 zhimg CDN（${zhimgHit.src.slice(0, 48)}…）`, src: zhimgHit.src, kind: zhimgHit.kind };
+    }
+    const blobHit = ordered.find((x) => /^blob:/i.test(x.src) && !beforeSet.has(x.src));
+    if (blobHit) {
+      return { ok: true, why: `封面 ${blobHit.kind}=新 blob 预览`, src: blobHit.src, kind: blobHit.kind };
+    }
+    const changedRemote = ordered.find((x) => REMOTE_RE.test(x.src) && !beforeSet.has(x.src));
+    if (changedRemote) {
+      return { ok: true, why: `封面 ${changedRemote.kind} 已更新（${changedRemote.src.slice(0, 48)}…）`, src: changedRemote.src, kind: changedRemote.kind };
+    }
+    const anyZhimg = ordered.find((x) => ZHIMG_RE.test(x.src));
+    if (/更改|更换/.test(probe.btn) && anyZhimg) {
+      return { ok: true, why: `按钮「${probe.btn}」+ zhimg=${anyZhimg.src.slice(0, 40)}`, src: anyZhimg.src, kind: anyZhimg.kind };
+    }
+    if (i + 1 < attempts && intervalMs > 0) await sleep(intervalMs);
+  }
+  log(
+    step,
+    `封面回读未检出有效缩略图诊断：before=${beforeSet.size} imgs=${(lastProbe.imgs || []).length} bgs=${(lastProbe.bgs || []).length} btn=${JSON.stringify(lastProbe.btn || '')}`
+  );
+  return { ok: false, why: 'no_cover_preview', lastProbe };
 }
 
 /**
@@ -1869,29 +2007,11 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     throw new Error('本地上传区未找到（「点击上传/拖入此区域」缺失）——弹窗结构改版，需人工');
   }
   // 记录上传前封面图快照，避免把默认视频帧误判或漏判
-  const readCoverProbe = () =>
-    videoPage
-      .evaluate(() => {
-        const imgs = [...document.querySelectorAll('img')]
-          .filter((im) => {
-            if (!im.offsetParent || im.closest('[class*="Modal"], [class*="modal"], [role="dialog"]')) return false;
-            const r = im.getBoundingClientRect();
-            return r.width >= 60 && r.height >= 40;
-          })
-          .map((im) => ({
-            src: im.currentSrc || im.src || '',
-            w: Math.round(im.getBoundingClientRect().width),
-            h: Math.round(im.getBoundingClientRect().height),
-            cls: (im.className || '').toString().slice(0, 40),
-          }));
-        const editBtn = [...document.querySelectorAll('button, div, span, a')]
-          .filter((e) => e.offsetParent && /^(更改封面|更换封面|选封面|上传封面|重新上传)$/.test((e.textContent || '').trim()))
-          .map((e) => (e.textContent || '').trim());
-        return { imgs, btn: editBtn.join('/') };
-      })
-      .catch(() => ({ imgs: [], btn: '' }));
-  const beforeCoverProbe = await readCoverProbe();
-  const beforeSrcSet = new Set(beforeCoverProbe.imgs.map((x) => x.src));
+  const beforeCoverProbe = await readZhihuVideoCoverProbe(videoPage);
+  const beforeSrcs = [
+    ...(beforeCoverProbe.imgs || []).map((x) => x.src),
+    ...(beforeCoverProbe.bgs || []).map((x) => x.src),
+  ].filter(Boolean);
 
   const coverChooserPromise = videoPage.waitForFileChooser({ timeout: 15000 });
   coverChooserPromise.catch(() => {});
@@ -1901,7 +2021,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
   log(STEP, `封面已提交（filechooser 路径）: ${path.basename(coverFile)}`);
 
   // 等弹窗里本地图预览加载完毕且「确认选择」按钮可点 → 滚动入视口后点击并核验弹窗关闭/缩略图更新
-  const confRes = await confirmZhihuVideoCoverModal(videoPage, { step: STEP });
+  const confRes = await confirmZhihuVideoCoverModal(videoPage, { step: STEP, beforeSrcs });
   if (!confRes.ok) {
     if (confRes.why === 'cover_ratio_unsupported_by_modal') {
       throw new Error(`${confRes.why}：${confRes.hint}`);
@@ -1911,40 +2031,11 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
   await sleep(2500);
 
   // 封面生效终判：zhimg CDN（含 picx/pica/pic1..N.zhimg.com）或新出现的 blob/CDN 预览
-  let coverOk = false;
-  let why = '';
-  for (let i = 0; i < 6 && !coverOk; i++) {
-    const probe = await readCoverProbe();
-    const zhimgHit = probe.imgs.find((im) => /^https:\/\/pic[a-z0-9-]*\.zhimg\.com/i.test(im.src) && !beforeSrcSet.has(im.src));
-    const anyZhimg = probe.imgs.find((im) => /^https:\/\/pic[a-z0-9-]*\.zhimg\.com/i.test(im.src));
-    const blobHit = probe.imgs.find((im) => /^blob:/.test(im.src) && !beforeSrcSet.has(im.src));
-    const changedImg = probe.imgs.find((im) => im.src && !/^data:/.test(im.src) && !beforeSrcSet.has(im.src));
-    if (zhimgHit) {
-      coverOk = true;
-      why = `封面 img=新 zhimg CDN（${zhimgHit.src.slice(0, 48)}…）`;
-      break;
-    }
-    if (blobHit) {
-      coverOk = true;
-      why = '封面 img=新 blob 预览';
-      break;
-    }
-    if (changedImg) {
-      coverOk = true;
-      why = `封面 img 已更新（${changedImg.src.slice(0, 48)}…）`;
-      break;
-    }
-    if (/更改|更换/.test(probe.btn) && anyZhimg) {
-      coverOk = true;
-      why = `按钮「${probe.btn}」+ zhimg=${anyZhimg.src.slice(0, 40)}`;
-      break;
-    }
-    await sleep(2000);
-  }
-  if (!coverOk) {
+  const coverReadback = await verifyZhihuVideoCoverReadback(videoPage, { beforeSrcs, attempts: 6, intervalMs: 2000, step: STEP });
+  if (!coverReadback.ok) {
     throw new Error('封面未生效（无 zhimg CDN/blob 预览）——请人工在页面里换封面');
   }
-  log(STEP, `封面已生效 ✓（${why}）`);
+  log(STEP, `封面已生效 ✓（${coverReadback.why}）`);
   await shot(videoPage, `zhihu-video-${Date.now()}-cover`);
 
   // ── 12. 契约：停在「发布」前 ──────────────────────────────────────────

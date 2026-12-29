@@ -2058,7 +2058,7 @@ export async function publishAll(opts = {}) {
       await runBatch(exclusiveLanes, 1, { stagger: false });
     }
   } finally {
-    chrome?.close();
+    await chrome?.close();
   }
   const wallSecs = ((Date.now() - wallStart) / 1000).toFixed(1);
   timer.markStage('execute', Date.now() - wallStart);

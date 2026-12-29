@@ -52,7 +52,8 @@ test('stateless: publish-kit CLI smoke (version, schema list, validate, submit -
   const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
   const ver = spawnSync(process.execPath, [cli, '--version', '--json'], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   assert.equal(ver.status, 0, ver.stderr);
-  assert.equal(JSON.parse(ver.stdout).version, '2.3.4');
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(JSON.parse(ver.stdout).version, pkg.version);
 
   const sch = spawnSync(process.execPath, [cli, 'schema', 'list', '--json'], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   assert.equal(sch.status, 0, sch.stderr);

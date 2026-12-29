@@ -326,6 +326,11 @@ const markDeep = (page, spec, mark) =>
       };
       walk(document);
       for (const el of all) {
+        if (el.getAttribute && el.getAttribute('data-mavis-bigid') === s.mark) {
+          el.removeAttribute && el.removeAttribute('data-mavis-bigid');
+        }
+      }
+      for (const el of all) {
         if (s.tags && s.tags.length && !s.tags.includes(el.tagName)) continue;
         if (s.attr) {
           let ok = true;
@@ -1254,6 +1259,7 @@ async function setCover(page, file) {
     if (!inp) return null;
     let el = inp.parentElement;
     while (el && el !== scope) {
+      try { el.scrollIntoView && el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (_) {}
       const r = el.getBoundingClientRect();
       if (r.width > 10 && r.height > 10) {
         return {

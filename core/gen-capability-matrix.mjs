@@ -260,7 +260,7 @@ export function generateMatrix({
   lines.push('> 重新生成：`node core/gen-capability-matrix.mjs`｜漂移与脱敏门禁：`node core/gen-capability-matrix.mjs --check`。');
   lines.push('> 本表统计目标契约中的控件。验收轮次与备注记录历史观察，不能推断当前账号或 Chrome 实站成功率。');
   lines.push('> 三阶段边界：离线预演（`doctor` / `validate` / `submit --dry-run`）≠ 真实回读（实站填单并读回表单状态）≠ 最终人工确认（本人核对并点击发布）；16 个浏览器目标通过离线预演不代表实站支持或通过。');
-  lines.push('> 通道按默认配置列出，实际分流请查看 `validate` 的 `targets`。Chrome 是实验性网页通道，仅做离线预演，需显式指定 `--mode review`。');
+  lines.push('> 实际分流请查看 `validate` 的 `targets`。默认浏览器为 `ego-lite`。Chrome 是可选的人工交接通道，须显式指定 `--mode review`，不支持 `--mode draft`，不会自动发布。');
   lines.push('');
   lines.push('**状态图例**：');
   lines.push('- `✅` `supported`：已支持（契约与驱动已实现，具体见备注验收轮次）');
@@ -439,7 +439,7 @@ export function renderReadmeOverviewMarkdown(res) {
     `${browserAuto.length} 个浏览器目标和 ${apiAuto.length} 个官方 API 目标，另有 **${stats.manualTargetCount} 个人工备料目标**。`
   );
   lines.push('');
-  lines.push('覆盖率只统计契约中已支持的控件（✅ / 总可操作控件）。离线预演（`doctor` / `validate` / `submit --dry-run`）不会打开网页或验证回读，不能据此推断实站成功率；16 个浏览器目标通过离线预演不代表实站支持或通过，最终发布仍须用户人工确认。');
+  lines.push('覆盖率只统计契约中已支持的控件（✅ / 总可操作控件）。离线预演（`doctor` / `validate` / `submit --dry-run`）不会打开网页，不能据此推断实站成功率。真实回读需在实际填单后核对页面状态，最终发布仍须用户人工确认。');
   lines.push('');
   lines.push('| 目标分组 | 控件覆盖率 | 默认行为 |');
   lines.push('|---|---|---|');
@@ -449,7 +449,7 @@ export function renderReadmeOverviewMarkdown(res) {
   lines.push('');
   lines.push('- `wechat.article` 依据正文长度和网页专属字段分流。`wechat.newspic` 的可选网页补项可能需要 EgoLite。');
   lines.push('- `x.post` 默认使用浏览器。显式选择 X API v2 或配置相应凭据时，review 只生成请求预览。可用 `fields.transport="browser"` 锁定网页通道。');
-  lines.push('- Chrome 是实验性网页选项，仅做离线预演。`--mode draft` 无法用它写入草稿。');
+  lines.push('- 默认浏览器为 `ego-lite`。Chrome 是可选的人工交接通道，须显式指定 `--mode review`，不支持 `--mode draft`，不会自动发布。');
   lines.push('');
   lines.push('| Target | 默认通道 | 历史耗时参考 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 控件覆盖率 |');
   lines.push('|---|---|---:|---:|---:|---:|---:|---|');

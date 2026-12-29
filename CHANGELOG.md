@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-29
+
+本版汇总自 2.3.4 以来的改动。默认浏览器仍为 `ego-lite`，Chrome 159 可选。两种浏览器都停在发布前，由本人核对并决定是否发布。
+
+### 新增与修复
+
+- **2.3.5 · 素材隔离和回执**。每个目标独立暂存素材，避免同名文件互相覆盖，保留 X 单视频稿件。无状态执行隔离外部配置，修复字段回读和取消定时后的状态记录。每次尝试使用独立任务文件和回执，记录实际通道与对应关系。
+- **2.4.0 · 统一预检与上手**。`init` 生成单文件示例并列出需自备的素材。`doctor` 可按稿件或目标检查本地条件，`validate`、`submit --dry-run` 和实际执行共用逐目标路由与阻断原因。混合批次请先核对可执行目标，避免重复处理已交接的稿件。
+- **2.4.0 · 回执评估（EVAL）**。按回执核对各目标与字段的结果。本轮 `--strict-denominator` 检查通过，统计分母零漂移。缺少自动采集数据的实机执行成本和人工补操作次数保留为 `unknown`。
+- **2.5.0 · Chrome 人工交接**。使用专属浏览器目录，显式指定 `--mode review`，不支持 `--mode draft`。防误发布守卫在导航前注册，在刷新、新页面和内嵌框架中校验。守卫失效时阻断危险操作，不自动重试或切换通道。交接后由本人接管页面。填单可能上传素材或保存草稿。
+- **2.5.0 · YouTube Data API v3**。`review` 真实上传并强制 `private`。`fields_report` 按实际 API 响应核对字段，缺少回读标记为 `unverified`，值不匹配标记为 `failed`。
+
+### 实机验收范围
+
+19/19 个自动化目标各有一次实机交接记录，公开发布 0 次，未触发红线违规。离线预演只检查契约与本地条件，真实回读只证明当次实际返回的字段状态。最终人工确认仍需逐项核对。
+
+| 通道 | 本轮结果 |
+| --- | --- |
+| 官方 API（3/3） | `wechat.article`（5.7 秒）和 `wechat.newspic`（6.7 秒）均从草稿箱回读通过。`youtube.video`（9.8 秒）为私密视频，5/5 个核对字段有真实 API 回读。 |
+| Chrome 159（16/16） | 5 个图文与短帖、6 个视频、5 个长文目标完成交接。视频号封面通过 Shadow DOM 操作，知乎视频从实际缩略图地址回读，头条长文仅放行匹配的 `save=0` 草稿请求。人工补项见下文。 |
+| EgoLite 对照（6/6） | 使用相同输入复核 `toutiao.post`、`weibo.post`、`zhihu.pin`、`douyin.image`、`bilibili.article`、`x.post`。 |
+
+实机主验收由 ZCode（GLM-5.3-Flash）执行。离线与本地防误发布检查覆盖 ZCode、MCode（DeepSeek-Flash-1214）和 CodeBuddy（hy4flash-free）。后两者当日达到使用限额，未在三种执行器上分别重跑全部 19 个实机目标。
+
+### 已知限制与人工确认
+
+- `douyin.video` 在部分页面无法完成横竖封面编辑模式切换。本轮回执记为 `failed: cover`，需人工补封面。交接完成不代表所有字段通过。
+- `weibo.video` 的原创或二创选择、自主声明由本人填写。`douyin.article` 和 `weibo.article` 的封面、专栏或推荐设置需按页面要求人工确认。
+- `xiaohongshu.note`、`xiaohongshu.video`、`xiaohongshu.card_pack` 仅备料交人（`manual_handoff`），不进行浏览器操作或 HTTP 请求，未计入上述 19 个目标。
+
 ## [2.3.4] - 2026-12-26
 
 ### Fixed

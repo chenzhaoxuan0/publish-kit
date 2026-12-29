@@ -1,13 +1,13 @@
 ---
 name: publish-kit
 description: |
-  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.3.4, pure ESM).
+  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.5.0, pure ESM).
   22 active targets (19 auto + 3 manual), 190/236 (80.5%) coverage, ?=0 / 298 controls.
-  Zero-browser official APIs (WeChat / YouTube / optional X v2) + EgoLite browser fill (incl. zero-cost X default) stopping before Publish.
+  Zero-browser official APIs (WeChat / YouTube / optional X v2) + browser fill (default EgoLite, optional Chrome review) stopping before Publish.
   Flash-first 1-2 turn JSON workflow: init -> validate -> submit --mode review -> report & stop.
 ---
 
-# publish-kit v2.3.4 (Flash-First Agent Skill)
+# publish-kit v2.5.0 (Flash-First Agent Skill)
 
 > **One `publish.json` v2: set fields are applied; unset fields are skipped untouched.**  
 > **单份 `publish.json` v2：有的就操作，没有的就跳过。** 默认 `--stateless`（无需 `config.yaml` 与 `assets.json`，支持内联 `fields.body`），**绝不点击发布**。
@@ -37,14 +37,14 @@ node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 
 ## Official API Zero-Browser Channels / 官方 API 通道
 
-- `youtube.video` (YouTube Data API v3, 14/14 = 100%, live-verified 8.4s private smoke): video description uses **`fields.body`** (not `description`); `--mode review` **forces `privacyStatus: "private"`**; `captions.insert` uses RFC 2387 `multipart/related`; pre-network `invalid_client_secret_format` guard (exit `10`, zero echo); on restricted networks pass `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY=http://127.0.0.1:<port>`.
+- `youtube.video` (YouTube Data API v3, 14/14 supported controls, 5/5 fields checked in the latest private upload): video description uses **`fields.body`** (not `description`); `--mode review` **forces `privacyStatus: "private"`**; `captions.insert` uses RFC 2387 `multipart/related`; pre-network `invalid_client_secret_format` guard (exit `10`, zero echo); on restricted networks pass `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY=http://127.0.0.1:<port>`.
 - `x.post`: **zero-cost EgoLite browser default** (`x-post-browser.mjs`, live-verified 3/3 `HANDOFF_READY` & 6/6 controls, stops before `tweetButton`, CJK×2 280 check; optional `fields.schedule_at` ISO-8601 performs **cancel-only** schedule-sheet verification in review mode and never confirms schedule or posts; requires user-supplied proxy for `x.com`). Optional paid **X API v2** (`x-post.mjs`) when X credentials are configured or `X_TRANSPORT=api` / `fields.transport: "api"` is set — `--mode review` still **hard-blocks live `POST /2/tweets`** (dry-run only). Supports OAuth 2.0 `X_ACCESS_TOKEN`, OAuth 2.0 refresh (`X_CLIENT_ID`+`X_REFRESH_TOKEN`+optional `X_CLIENT_SECRET`), and RFC 5849 OAuth 1.0a HMAC-SHA1 4-key signing (app-only `X_BEARER_TOKEN` is ignored).
 - Read-only auth probe (optional; plain `doctor` stays 100% offline): `node bin/publish-kit.mjs doctor --probe-api [youtube|x] --json`.
 - Inspect `required_files` after init. Validate the actual file and inspect `targets`, `issues`, and `blocked_slots`. A mixed submit still runs eligible targets. Never retry touched slots.
 - `wechat.newspic` and API-routed `wechat.article` write drafts only. API articles need `assets.cover`. Long or browser-only articles require browser handoff. Never broadcast.
 - Use `doctor --targets youtube.video,wechat.newspic --json` for offline API prerequisites. Use `doctor <file> --browser ego-lite --json` for the default browser.
-- Chrome is experimental. Navigation safeguards await verification. Use only `doctor`, `validate` and `submit --dry-run` with `--browser chrome --mode review --chrome-profile <absolute-path>`. Requires Node 20+, Google Chrome stable and optional `playwright-core` (`CHROME_DEPENDENCY_MISSING` -> `npm ci --include=optional --ignore-scripts`). Relative `--chrome-profile` exits `2`; invalid absolute path exits `11` in bundle preflight (`10` in standalone `doctor`). `--mode draft` blocks Chrome web targets with `UNSUPPORTED_MODE`/`CHROME_REVIEW_ONLY` and guides `--targets` + `--mode review`, leaving API draft targets untouched. Never use a daily profile, attach, grant permissions, pay, schedule, publish, retry after a guard failure, or fall back implicitly to EgoLite/API. Once verified, login is manual: save all handoff tabs and close the dedicated window normally before reuse (never force-close or delete locks).
-- Three stages remain distinct: offline preview (`doctor`/`validate`/`submit --dry-run`) != real readback != final manual confirmation. Offline preview across the 16 browser targets does not imply live-site support or pass.
+- Chrome is optional and only supports human review. Use `doctor`, `validate`, `submit --dry-run` and an authorized live `submit` with `--browser chrome --mode review --chrome-profile <absolute-path>`. Requires Node 20+, Google Chrome stable and optional `playwright-core` (`CHROME_DEPENDENCY_MISSING` -> `npm ci --include=optional --ignore-scripts`). Relative `--chrome-profile` exits `2`; invalid absolute path exits `11` in bundle preflight (`10` in standalone `doctor`). `--mode draft` blocks Chrome web targets with `UNSUPPORTED_MODE`/`CHROME_REVIEW_ONLY` and guides `--targets` + `--mode review`, leaving API draft targets untouched. Never use a daily profile, attach, grant permissions, pay, schedule, publish, retry after a guard failure, or fall back implicitly to EgoLite/API. Live submission may upload media or save a draft. Sign in manually, save all handoff tabs and close the dedicated window normally before reuse (never force-close or delete locks).
+- Three stages remain distinct: offline preview (`doctor`/`validate`/`submit --dry-run`) != real readback != final manual confirmation. Offline preview across the 16 browser targets does not imply live-site support or pass. Report failed or unverified fields at handoff, including any `douyin.video` cover that needs manual completion.
 - Out-of-repo isolation (`.env` & `screenshots/`): credentials live strictly via env or `<PUBLISH_KIT_HOME>/.env` / `config.yaml` (`%LOCALAPPDATA%\publish-kit\.env` on Windows, `~/.config/publish-kit/.env` on POSIX; check exact path via `doctor --json` `envFilePath`; strictly refuses `.env` from a git repo cwd). Screenshots resolve via `__OP_ARGS__.screenshot_dir` > `OP_SCREENSHOT_DIR` > explicit `config.yaml` > `<PUBLISH_KIT_HOME>/screenshots` (bare `PUBLISH_KIT_HOME` without `config.yaml` never throws; zero repo writes).
 - Hygiene: unset `X_*` / `YOUTUBE_*` / `WECHAT_*` in shared shells/CI when testing credential-less preflight (`x.post --mode review` still never posts live even if `X_*` is set).
 - `x.post` accepts **text-only** posts (`assets.images` and `assets.video` are optional).

@@ -1,6 +1,6 @@
 # publish-kit
 
-[![Version](https://img.shields.io/badge/version-2.3.4-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.5.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
 [![Targets](https://img.shields.io/badge/targets-19%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)
@@ -34,9 +34,9 @@ node bin/publish-kit.mjs doctor --targets youtube.video,wechat.newspic --json
 
 `doctor` 只检查本地前置条件，未验证登录或网络权限。默认浏览器为 EgoLite，可设置 `EGO_BROWSER_EXE`。纯 API 和人工备料目标无需浏览器。缺少所选通道的依赖时会返回非零。
 
-### Chrome 实验通道（当前仅做离线验收）
+### 可选 Chrome 通道（仅限 review 人工交接）
 
-**导航后的发布保护尚待修复和复测，请勿用于真实站点。** 下面的 PowerShell 示例沿用快速上手的 JSON，不打开浏览器。Chrome 通道要求 Node.js 20 以上、标准位置安装的 Google Chrome 稳定版和可选的 `playwright-core`。无需下载 Chromium。只用默认通道时可运行 `npm ci --omit=optional --ignore-scripts`。
+默认仍使用 EgoLite。选择 Chrome 时，工具在专属窗口内填单并停在发布前。下面的 PowerShell 示例沿用快速上手的 JSON，不打开浏览器。Chrome 通道要求 Node.js 20 以上、标准位置安装的 Google Chrome 稳定版和可选的 `playwright-core`。无需下载 Chromium。只用默认通道时可运行 `npm ci --omit=optional --ignore-scripts`。
 
 ```powershell
 npm ci --include=optional --ignore-scripts
@@ -50,9 +50,11 @@ node bin/publish-kit.mjs submit browser-demo.json --dry-run @review
 - 也可在当前进程设置 `PUBLISH_KIT_BROWSER=chrome` 和 `PUBLISH_KIT_CHROME_PROFILE`。显式参数优先。**Chrome 浏览器目标始终需要显式传入 `--mode review`**，包括通过环境变量选择 Chrome 时。纯 API 目标与默认 EgoLite 沿用各自的模式规则。
 - Windows 只用当前用户本地应用数据下的 `publish-kit\chrome-名称-profile` 专属绝对路径，名称可用英文字母和数字。其他系统使用 `~/.config/publish-kit` 下相同形式的绝对路径。禁止日常目录、链接、调试端口、复制登录数据或接管窗口。
 - 命令行传入相对路径会在解析参数时退出 2。绝对路径若目录名不合规（例如含下划线）、位于规定范围外或指向链接，则由逐目标预检拦截。校验、预演及带文件的 doctor 返回 11，单独检查浏览器的 doctor 返回 10。缺少可选依赖 `playwright-core` 会报 `CHROME_DEPENDENCY_MISSING`（按提示执行 `npm ci --include=optional --ignore-scripts`）。多项缺失时查看 `issues[].field_path` 和 `fix_hint`，逐项补齐。
-- 自检只查看本地文件和可见的锁标记。启动仍可能报告 `CHROME_PROFILE_BUSY_OR_LAUNCH_FAILED`。待保护验收后，首次使用由本人在专属窗口登录、验证和授权。先人工检查、保存所有交接页，再正常关闭该目录的全部窗口，下次指定原目录即可复用登录状态。不要强关、删锁或自动重试。
+- 自检只查看本地文件和可见的锁标记。启动仍可能报告 `CHROME_PROFILE_BUSY_OR_LAUNCH_FAILED`。首次使用由本人在专属窗口登录、验证和授权。先人工检查、保存所有交接页，再正常关闭该目录的全部窗口，下次指定原目录即可复用登录状态。不要强关、删锁或自动重试。
 - Chrome 仅处理 `review` 浏览器目标。对网页目标显式传 `--mode draft` 会返回 `UNSUPPORTED_MODE` / `CHROME_REVIEW_ONLY` 并提示改用 `--targets` + `--mode review`，而 API 草稿目标仍独立保留 `--mode draft`。同批串行，共用专属窗口，逐目标留页交人。可能上传素材或生成草稿，禁止付费、排期与发布。**禁止隐式降级**：失败不切换至 EgoLite 或 API。API 和人工目标独立决策，混合批次仍会处理有效目标，请先核对 `targets`。要检查 X 的浏览器路线请显式指定 `fields.transport="browser"`。
-- **三阶段边界**：① 离线预演（`doctor` / `validate` / `submit --dry-run`，不启动浏览器、不验证登录或页面回读；16 个浏览器目标通过离线预演不代表实站支持或通过）→ ② 真实回读（实站执行填单并读回表单状态，Chrome 保护仍待复测）→ ③ 最终人工确认（本人核对、保存并点击发布）。
+- **三阶段边界**：① 离线预演（`doctor` / `validate` / `submit --dry-run`，不启动浏览器、不验证登录或页面回读；16 个浏览器目标通过离线预演不代表实站支持或通过）→ ② 真实回读（实站执行填单并读回表单状态，未验证或失败的字段以回执为准）→ ③ 最终人工确认（本人核对、补齐并决定是否发布）。
+
+先对真实的 `publish.json` 使用相同参数完成预检和预演，核对目标并取得授权后，可在同一 PowerShell 会话执行 `node bin/publish-kit.mjs submit .\publish.json @review`。这会实际填单，可能上传素材或写入草稿。遇到守卫报错立即停止并核对回执，勿重跑已触达的目标。
 
 ### 带素材的示例
 
@@ -80,7 +82,7 @@ node bin/publish-kit.mjs submit image-demo.json --dry-run --json
 配合内置的 [`skills/publish-kit/SKILL.md`](skills/publish-kit/SKILL.md)（支持 **Claude Code / Codex / Cursor / ZCode / MCode / CodeBuddy / Antigravity**），直接说一句话即可完成校验与填单：
 
 - **多平台图文**：`"用 publish-kit 把 ./post 目录发到微博图文、知乎想法和头条微头条，先 --dry-run 再 --mode review，停在发布按钮前。"`
-- **视频一鱼多吃**：`"用 publish-kit init 生成 youtube.video,douyin.video,bilibili.video 的 publish.json，填好 ./demo.mp4 和标题，review 模式预演（YouTube 自动强制 private）。"`
+- **视频一鱼多吃**：`"用 publish-kit init 生成 youtube.video,douyin.video,bilibili.video 的 publish.json，填好 ./demo.mp4 和标题，用 --mode review --dry-run 预演（去掉 --dry-run 会实际上传 YouTube 私密视频）。"`
 - **长文分发**：`"用 publish-kit 把 ./article.md 推到公众号草稿箱、知乎专栏和头条文章，不要点群发。"`
 - **X / Twitter 零成本浏览器填单或 API 预览**：`"用 publish-kit 校验 x.post（默认零 API 成本 EgoLite 浏览器填单，停在 tweetButton 前）；如果只想看 API payload 计划，加 X_TRANSPORT=api 跑 review dry-run，不要发线上。"`
 - **低成本 Flash 批跑**：`"只跑 1 次 validate 和 1 次 submit --mode review --json，按回执里的 code 和 next_action 简洁汇报后停手。"`
@@ -103,7 +105,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 共 **22 个目标**。默认计划中，**19 个自动化目标**分为 16 个浏览器目标和 3 个官方 API 目标，另有 **3 个人工备料目标**。
 
-覆盖率只统计契约中已支持的控件（✅ / 总可操作控件）。离线预演（`doctor` / `validate` / `submit --dry-run`）不会打开网页或验证回读，不能据此推断实站成功率；16 个浏览器目标通过离线预演不代表实站支持或通过，最终发布仍须用户人工确认。
+覆盖率只统计契约中已支持的控件（✅ / 总可操作控件）。离线预演（`doctor` / `validate` / `submit --dry-run`）不会打开网页，不能据此推断实站成功率。真实回读需在实际填单后核对页面状态，最终发布仍须用户人工确认。
 
 | 目标分组 | 控件覆盖率 | 默认行为 |
 |---|---|---|
@@ -113,7 +115,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 - `wechat.article` 依据正文长度和网页专属字段分流。`wechat.newspic` 的可选网页补项可能需要 EgoLite。
 - `x.post` 默认使用浏览器。显式选择 X API v2 或配置相应凭据时，review 只生成请求预览。可用 `fields.transport="browser"` 锁定网页通道。
-- Chrome 是实验性网页选项，仅做离线预演。`--mode draft` 无法用它写入草稿。
+- 默认浏览器为 `ego-lite`。Chrome 是可选的人工交接通道，须显式指定 `--mode review`，不支持 `--mode draft`，不会自动发布。
 
 | Target | 默认通道 | 历史耗时参考 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 控件覆盖率 |
 |---|---|---:|---:|---:|---:|---:|---|
@@ -156,7 +158,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 | Target | API / 通道 | `--mode review` 安全语义 | 所需环境变量 / 配置键 |
 |---|---|---|---|
 | `wechat.newspic` / `wechat.article` | 微信公众号草稿箱 API（≤20k 字） | 只写入草稿箱，绝不群发 | `WECHAT_APP_ID` / `WECHAT_APP_SECRET` |
-| `youtube.video` | YouTube Data API v3 (Resumable，免费；描述字段用 **`fields.body`**，非 `description`) | **强制 `privacyStatus: "private"`**（resumable 上传 + `thumbnails.set` + RFC 2387 `multipart/related` `captions.insert` 已真机实证 **8.4s**） | `YOUTUBE_ACCESS_TOKEN` 或 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN`（受限网络加 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY`） |
+| `youtube.video` | YouTube Data API v3 (Resumable，免费；描述字段用 **`fields.body`**，非 `description`) | **强制 `privacyStatus: "private"`**，按实际 API 响应回读并记录 `fields_report`（本轮 5/5 个核对字段通过） | `YOUTUBE_ACCESS_TOKEN` 或 `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN`（受限网络加 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY`） |
 | `x.post` | **浏览器默认（零 API 成本，`x-post-browser.mjs`）** + 可选 X API v2（付费，`x-post.mjs`） | 浏览器停在 `tweetButton` 前交人点（6/6 控件已真机闭环，访问 `x.com` 需自备代理）；API 模式硬拦 dry-run 绝不发送线上 `POST /2/tweets` | 浏览器默认无需 API Key；如需 API v2：设 `X_TRANSPORT=api` 并配置 ① `X_ACCESS_TOKEN` ② `X_CLIENT_ID`+`X_REFRESH_TOKEN`（可选 `X_CLIENT_SECRET`）③ OAuth 1.0a 四键（忽略 app-only `X_BEARER_TOKEN`） |
 
 ```bash
@@ -200,7 +202,7 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit x-preview.json --mode review --d
 
 ## 核心安全红线
 
-1. **绝不点击「发布 / 提交 / 群发 / 定时确认」**：浏览器停在发布按钮前交人点；公众号只推草稿箱；YouTube `review` 强制 `private`；X `review` 硬拦仅 dry-run。
+1. **绝不点击「发布 / 提交 / 群发 / 定时确认」**：浏览器停在发布按钮前交人点；公众号只推草稿箱；YouTube `review` 强制 `private`；X API `review` 仅生成请求预览。
 2. **绝不自动登录 / 过验证码 / 2FA**：登录失效立即回报 `LOGIN_REQUIRED`。
 3. **未填字段严格跳过（skip-unset）**：无状态模式下禁用隐式 `ai_generated` / `hide_location` 默认勾选。
 4. **小红书永久零自动化且零 HTTP**：仅 `manual-handoff` 备料。
@@ -211,7 +213,8 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit x-preview.json --mode review --d
 ## 校验范围与生成文档说明
 
 - 上方能力总览块与 [`docs/capability-matrix.md`](docs/capability-matrix.md) 均由 `core/gen-capability-matrix.mjs` 从 `schemas/targets/*.json` 自动生成，请勿手工编辑派生块。改动维护源或 schema 后，在仓库根目录运行 `node core/gen-capability-matrix.mjs` 和 `node core/gen-capability-matrix.mjs --update-readme README.md` 重新生成。
-- 历史验收轮次（如 `v2.3.4` 基线、EgoLite 回归与 YouTube / X 冒烟）仅代表当时环境与账号的观察记录，详见 [CHANGELOG.md](CHANGELOG.md)，不构成当前账号或 Chrome 实验通道的实站通过保证。
+- v2.5.0 在 Chrome 159 上交接了 16 个浏览器目标，另有 3 个官方 API 目标完成草稿或私密上传回读，未公开发布。记录只反映当次环境和账号，详见 [CHANGELOG.md](CHANGELOG.md)。
+- 交接后请核对失败和未验证字段。本轮 `douyin.video` 需人工补封面（`failed: cover`）。`weibo.video` 的原创或二创选择、自主声明，以及 `douyin.article`、`weibo.article` 的封面、专栏或推荐设置由本人确认。
 - 离线预演（16 个浏览器目标 / 22 条路由的 `doctor`、`validate`、`submit --dry-run`）仅验证契约、参数与本地前置条件，不代表真实页面回读通过；最终发布一律由本人核对并手动点击。
 
 ```bash

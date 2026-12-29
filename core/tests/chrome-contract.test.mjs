@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 import {
   selectBrowser, reviewArgs, chromeDrivers, resolveChromeProfile, chromeEnv, createChromeRunner,
 } from '../../lib/chrome-browser.mjs';
-import { launchOptions, runChromeSlot } from '../../lib/chrome-host.mjs';
+import { launchOptions, runChromeSlot, createChromeHostSession } from '../../lib/chrome-host.mjs';
 import { chromeTaskSpace } from '../../lib/chrome-task.mjs';
-import { createChromePages, chromeSelector, allowRequest } from '../../lib/chrome-pages.mjs';
+import { createChromePages, chromeSelector, allowRequest, classifyRequest } from '../../lib/chrome-pages.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const platform = name => path.join(root, 'platforms', name + '.mjs');
@@ -174,8 +174,27 @@ function fakeContext(opts = {}) {
         title: async () => 'Fake',
         mainFrame: () => mainFrame,
         frames: () => [mainFrame, ...page._childFrames],
-        route: async () => { page.routed = true; },
-        unroute: async () => { page.unrouted = true; },
+        route: async (_pattern, handler) => { page.routed = true; page._routeHandler = handler; },
+        unroute: async () => { page.unrouted = true; page._routeHandler = null; },
+        simulateRoute({ url, method = 'GET', resourceType = 'fetch', isNavigation = false, isMainFrame = false, postData = '', headers = {} }) {
+          let action = null;
+          const req = {
+            url: () => url,
+            method: () => method,
+            resourceType: () => resourceType,
+            isNavigationRequest: () => isNavigation,
+            frame: () => (isMainFrame ? mainFrame : { isDetached: () => false }),
+            postData: () => postData,
+            headers: () => headers,
+          };
+          const route = {
+            request: () => req,
+            continue: () => { action = 'continue'; },
+            abort: (reason) => { action = 'abort:' + reason; },
+          };
+          if (page._routeHandler) page._routeHandler(route);
+          return action;
+        },
         async addInitScript(source) {
           if (opts.failAddInitScript) throw new Error('addInitScript failed');
           const entry = { source, disposed: false };
@@ -273,6 +292,10 @@ function fakeContext(opts = {}) {
         if (method === 'Page.removeScriptToEvaluateOnNewDocument') {
           page.cdpScripts.delete(params.identifier);
           return {};
+        }
+        if (typeof opts.onCdpSend === 'function') {
+          const custom = await opts.onCdpSend(method, params, page);
+          if (custom !== undefined) return custom;
         }
         return {};
       },
@@ -609,5 +632,487 @@ test('failure paths fail closed: init failure, missing guard after nav, document
     await assert.rejects(pB.click('#pub'), /CHROME_PUBLISH_BLOCKED/);
     assert.equal(created[1].calls.clicks.length, 0);
     await assert.rejects(slotB.release({ close: true }), /CHROME_REVIEW_BLOCKED/);
+  }
+});
+
+test('review network guard avoids false CHROME_REVIEW_BLOCKED on telemetry/draft/subframe traffic while blocking publish & XHS', async () => {
+  // 1. Background telemetry, sendBeacon pings, and non-publish /publish/<safe-subpath> endpoints are allowed.
+  for (const [url, method, opts] of [
+    ['https://apm.zhihu.com/api/v1/send', 'POST', { resourceType: 'xhr' }],
+    ['https://zhihu-web-analytics.zhihu.com/api/v2/za/send', 'POST', { resourceType: 'fetch' }],
+    ['https://www.zhihu.com/api/v4/za/logs/send', 'POST', { resourceType: 'fetch' }],
+    ['https://mon.zijieapi.com/monitor_browser/collect/send', 'POST', { resourceType: 'fetch' }],
+    ['https://mcs.zijieapi.com/v1/submit', 'POST', { resourceType: 'xhr' }],
+    ['https://www.zhihu.com/api/v4/beacon/send', 'POST', { resourceType: 'ping' }],
+    ['https://creator.douyin.com/web/api/media/publish/draft/save', 'POST', { resourceType: 'xhr' }],
+    ['https://creator.douyin.com/web/api/media/publish/config', 'POST', { resourceType: 'fetch' }],
+    ['https://creator.douyin.com/web/api/media/publish/check', 'POST', { resourceType: 'fetch' }],
+    ['https://creator.douyin.com/aweme/v1/open/publish/limit_app_groups/', 'POST', { resourceType: 'xhr' }],
+  ]) {
+    const verdict = classifyRequest(url, method, undefined, opts);
+    assert.equal(verdict.allow, true, `expected safe background request allowed: ${method} ${url}`);
+    assert.equal(verdict.latch, false);
+  }
+
+  // 2. Real publish, payment, schedule, submit, statuses/send, and Xiaohongshu requests remain hard-blocked & latched.
+  for (const [url, method, opts] of [
+    ['https://example.test/api/publish', 'POST', {}],
+    ['https://example.test/api/publish/now', 'POST', {}],
+    ['https://creator.douyin.com/web/api/media/publish/draft/publish', 'POST', {}],
+    ['https://creator.douyin.com/web/api/media/publish/draft/submit', 'POST', {}],
+    ['https://creator.douyin.com/aweme/v1/open/publish/', 'POST', { resourceType: 'xhr' }],
+    ['https://creator.douyin.com/aweme/v1/open/publish/limit_app_groups/publish', 'POST', { resourceType: 'xhr' }],
+    ['https://creator.douyin.com/aweme/v1/open/publish/limit_app_groups/create', 'POST', { resourceType: 'xhr' }],
+    ['https://creator.douyin.com/aweme/v1/open/publish/limit_app_groups/submit', 'POST', { resourceType: 'xhr' }],
+    ['https://weibo.com/ajax/statuses/send', 'POST', {}],
+    ['https://weibo.com/ajax/statuses/send', 'POST', { resourceType: 'ping' }],
+    ['https://x.com/i/api/graphql/abc/createTweet', 'POST', {}],
+    ['https://example.test/api/pay', 'POST', { resourceType: 'ping' }],
+    ['https://example.test/api/schedule', 'POST', {}],
+    ['https://www.xiaohongshu.com/explore', 'GET', {}],
+    ['http://www.xiaohongshu.com/pixel.gif', 'GET', { resourceType: 'image' }],
+    ['http://example.test/insecure', 'GET', { isNavigation: true, isMainFrame: true }],
+  ]) {
+    const verdict = classifyRequest(url, method, undefined, opts);
+    assert.equal(verdict.allow, false, `expected dangerous request blocked: ${method} ${url}`);
+    assert.equal(verdict.latch, true, `expected dangerous request latched: ${method} ${url}`);
+  }
+
+  // 3. End-to-end slot handoff succeeds when Zhihu/Douyin telemetry, non-publish draft/config POSTs,
+  //    or non-XHS http tracking subframes fire during fill.
+  {
+    const { context, created } = fakeContext();
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('zhihu-douyin-clean');
+    const [p] = await task.pages();
+    const raw = created[0];
+    await p.goto('https://www.zhihu.com/creator');
+    assert.equal(raw.simulateRoute({ url: 'https://apm.zhihu.com/api/v1/send', method: 'POST', resourceType: 'ping' }), 'continue');
+    assert.equal(raw.simulateRoute({ url: 'https://creator.douyin.com/web/api/media/publish/draft/save', method: 'POST', resourceType: 'xhr' }), 'continue');
+    assert.equal(raw.simulateRoute({ url: 'https://creator.douyin.com/aweme/v1/open/publish/limit_app_groups/', method: 'POST', resourceType: 'xhr' }), 'continue');
+    assert.equal(raw.simulateRoute({ url: 'http://tracker.example/subframe', method: 'GET', isNavigation: true, isMainFrame: false }), 'abort:blockedbyclient');
+    await task.handOff();
+    assertNoReviewGuard(raw);
+  }
+
+  // 4. End-to-end slot handoff STILL fails closed with CHROME_REVIEW_BLOCKED if a real publish POST or XHS request occurs.
+  {
+    const { context, created } = fakeContext();
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('real-publish-blocked');
+    const [p] = await task.pages();
+    const raw = created[0];
+    await p.goto('https://creator.douyin.com/creator-micro/content/upload');
+    assert.equal(raw.simulateRoute({ url: 'https://creator.douyin.com/web/api/media/publish/now', method: 'POST', resourceType: 'xhr' }), 'abort:blockedbyclient');
+    await assert.rejects(task.handOff(), /CHROME_REVIEW_BLOCKED: route_publish/);
+  }
+  {
+    const { context, created } = fakeContext();
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('xhs-blocked');
+    const [p] = await task.pages();
+    const raw = created[0];
+    await p.goto('https://www.zhihu.com/creator');
+    assert.equal(raw.simulateRoute({ url: 'https://www.xiaohongshu.com/api/ping', method: 'GET', resourceType: 'image' }), 'abort:blockedbyclient');
+    await assert.rejects(task.handOff(), /CHROME_REVIEW_BLOCKED: route_xhs/);
+  }
+});
+
+test('toutiao /mp/agw/article/publish allows only provably draft-only save=0 payloads and hard-blocks save=1, timer, or unknown payloads', async () => {
+  const endpoint = 'https://mp.toutiao.com/mp/agw/article/publish?source=mp&type=article';
+
+  // 1. Positive (draft-only save=0): urlencoded, json, multipart, and query save=0 without timer/publish flags are allowed.
+  const multipartDraft = [
+    '------BoundaryTT',
+    'Content-Disposition: form-data; name="article_type"',
+    '',
+    '0',
+    '------BoundaryTT',
+    'Content-Disposition: form-data; name="save"',
+    '',
+    '0',
+    '------BoundaryTT',
+    'Content-Disposition: form-data; name="timer_status"',
+    '',
+    '0',
+    '------BoundaryTT--',
+  ].join('\r\n');
+
+  for (const [url, opts] of [
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
+      postData: 'article_type=0&title=SMOKE&content=%3Cp%3Ehi%3C%2Fp%3E&save=0&timer_status=0&timer_time=&draft_form_data=%7B%22timer_status%22%3A0%2C%22timer_time%22%3A%22%22%7D',
+    }],
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/json',
+      postData: JSON.stringify({ title: 'SMOKE', save: 0, timer_status: 0, draft_form_data: { save: 0, timer_time: null } }),
+    }],
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'multipart/form-data; boundary=----BoundaryTT',
+      postData: multipartDraft,
+    }],
+    ['https://mp.toutiao.com/mp/agw/article/publish?source=mp&type=article&save=0', {
+      resourceType: 'xhr',
+      postData: '',
+    }],
+  ]) {
+    const verdict = classifyRequest(url, 'POST', undefined, opts);
+    assert.equal(verdict.allow, true, `expected draft save=0 allowed: ${url}`);
+    assert.equal(verdict.latch, false);
+  }
+
+  // 2. Negative (publish / scheduled / conflicting / missing / unparsed / foreign host): MUST be hard-blocked & latched
+  //    with sanitized diagnostic reason code (no user body or secrets leaked).
+  const secretTitle = 'TOP_SECRET_USER_BODY_XYZ987';
+  for (const [url, opts, expectedDetail] of [
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/x-www-form-urlencoded',
+      postData: `title=${secretTitle}&save=1&timer_status=0`,
+    }, 'post:article_publish:save_1'],
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/json',
+      postData: JSON.stringify({ title: secretTitle, save: 1 }),
+    }, 'post:article_publish:save_1'],
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/x-www-form-urlencoded',
+      postData: `title=${secretTitle}&save=0&save=1`,
+    }, 'post:article_publish:save_conflict'],
+    ['https://mp.toutiao.com/mp/agw/article/publish?source=mp&save=0', {
+      resourceType: 'xhr',
+      contentType: 'application/x-www-form-urlencoded',
+      postData: `title=${secretTitle}&save=1`,
+    }, 'post:article_publish:save_conflict'],
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/x-www-form-urlencoded',
+      postData: `title=${secretTitle}&save=0&timer_status=1&timer_time=1798600000`,
+    }, 'post:article_publish:timer_active'],
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/x-www-form-urlencoded',
+      postData: `title=${secretTitle}&save=0&draft_form_data=${encodeURIComponent(JSON.stringify({ save: 1 }))}`,
+    }, 'post:article_publish:save_conflict'],
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/x-www-form-urlencoded',
+      postData: `title=${secretTitle}&article_type=0`,
+    }, 'post:article_publish:save_missing'],
+    [endpoint, {
+      resourceType: 'xhr',
+      postData: '',
+    }, 'post:article_publish:save_missing'],
+    [endpoint, {
+      resourceType: 'xhr',
+      contentType: 'application/json',
+      postData: `{broken_json_${secretTitle}`,
+    }, 'post:article_publish:body_unparsed'],
+    ['https://evil.example/mp/agw/article/publish?save=0', {
+      resourceType: 'xhr',
+      postData: 'save=0',
+    }, 'post:article_publish'],
+  ]) {
+    const verdict = classifyRequest(url, 'POST', undefined, opts);
+    assert.equal(verdict.allow, false, `expected dangerous publish request blocked (${expectedDetail})`);
+    assert.equal(verdict.latch, true, `expected dangerous publish request latched (${expectedDetail})`);
+    assert.equal(verdict.reason, 'route_publish');
+    assert.equal(verdict.detail, expectedDetail);
+    assert.doesNotMatch(String(verdict.detail || ''), new RegExp(secretTitle));
+  }
+
+  // 3. End-to-end route handler: draft autosave (save=0) passes handoff cleanly; save=1 or unknown body latches CHROME_REVIEW_BLOCKED with sanitized detail.
+  {
+    const { context, created } = fakeContext();
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('toutiao-draft-clean');
+    const [p] = await task.pages();
+    const raw = created[0];
+    await p.goto('https://mp.toutiao.com/profile_v4/graphic/publish');
+    assert.equal(
+      raw.simulateRoute({
+        url: endpoint,
+        method: 'POST',
+        resourceType: 'xhr',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        postData: 'article_type=0&title=SMOKE&save=0&timer_status=0',
+      }),
+      'continue'
+    );
+    await task.handOff();
+    assertNoReviewGuard(raw);
+  }
+  {
+    const { context, created } = fakeContext();
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('toutiao-publish-blocked');
+    const [p] = await task.pages();
+    const raw = created[0];
+    await p.goto('https://mp.toutiao.com/profile_v4/graphic/publish');
+    assert.equal(
+      raw.simulateRoute({
+        url: endpoint,
+        method: 'POST',
+        resourceType: 'xhr',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        postData: `title=${secretTitle}&save=1`,
+      }),
+      'abort:blockedbyclient'
+    );
+    await assert.rejects(task.handOff(), /CHROME_REVIEW_BLOCKED: route_publish:post:article_publish:save_1/);
+  }
+  {
+    const { context, created } = fakeContext();
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('toutiao-unknown-blocked');
+    const [p] = await task.pages();
+    const raw = created[0];
+    await p.goto('https://mp.toutiao.com/profile_v4/graphic/publish');
+    assert.equal(
+      raw.simulateRoute({
+        url: endpoint,
+        method: 'POST',
+        resourceType: 'xhr',
+        postData: '',
+      }),
+      'abort:blockedbyclient'
+    );
+    await assert.rejects(task.handOff(), /CHROME_REVIEW_BLOCKED: route_publish:post:article_publish:save_missing/);
+  }
+});
+
+test('CDP DOM.querySelector with pierce:true traverses Shadow DOM and contentDocument iframes for shipinhao cover input', async () => {
+  const coverFile = path.join(os.tmpdir(), 'synthetic-cover-3x4.png');
+
+  // Case 1: ShadowRoot DOM.querySelector resolves [data-mavis-bigid="cover"] inside wujie-app shadowRoot.
+  {
+    const setFilesCalls = [];
+    const { context } = fakeContext({
+      onCdpSend(method, params) {
+        if (method === 'DOM.getDocument') {
+          if (params?.depth === -1 && params?.pierce) {
+            return {
+              root: {
+                nodeId: 1,
+                nodeType: 9,
+                children: [
+                  {
+                    nodeId: 10,
+                    nodeType: 1,
+                    localName: 'wujie-app',
+                    shadowRoots: [
+                      {
+                        nodeId: 42,
+                        nodeType: 11,
+                        children: [
+                          {
+                            nodeId: 99,
+                            nodeType: 1,
+                            localName: 'input',
+                            attributes: ['type', 'file', 'accept', 'image/*', 'data-mavis-bigid', 'cover'],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            };
+          }
+          return { root: { nodeId: 1 } };
+        }
+        if (method === 'DOM.querySelector') {
+          // Real Chromium returns 0 on light DOM root for nodes inside shadowRoot.
+          if (params?.nodeId === 1) return { nodeId: 0 };
+          if (params?.nodeId === 42 && params?.selector === '[data-mavis-bigid="cover"]') return { nodeId: 99 };
+          return { nodeId: 0 };
+        }
+        if (method === 'DOM.setFileInputFiles') {
+          setFilesCalls.push(params);
+          return {};
+        }
+      },
+    });
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('shipinhao-cdp-shadow');
+    const [p] = await task.pages();
+    const doc = await p.cdp('DOM.getDocument', { depth: 1, pierce: true });
+    const q = await p.cdp('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '[data-mavis-bigid="cover"]', pierce: true });
+    assert.equal(q.nodeId, 99);
+    await p.cdp('DOM.setFileInputFiles', { nodeId: q.nodeId, files: [coverFile] });
+    assert.deepEqual(setFilesCalls, [{ nodeId: 99, files: [coverFile] }]);
+    await task.handOff();
+  }
+
+  // Case 2: Even when DOM.querySelector on shadowRoot/contentDocument returns 0, pierced tree attribute fallback resolves nodeId.
+  {
+    const { context } = fakeContext({
+      onCdpSend(method, params) {
+        if (method === 'DOM.getDocument') {
+          if (params?.depth === -1 && params?.pierce) {
+            return {
+              root: {
+                nodeId: 1,
+                nodeType: 9,
+                children: [
+                  {
+                    nodeId: 20,
+                    nodeType: 1,
+                    localName: 'iframe',
+                    contentDocument: {
+                      nodeId: 55,
+                      nodeType: 9,
+                      children: [
+                        {
+                          nodeId: 108,
+                          nodeType: 1,
+                          localName: 'input',
+                          attributes: ['type', 'file', 'data-mavis-bigid', 'cover'],
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            };
+          }
+          return { root: { nodeId: 1 } };
+        }
+        if (method === 'DOM.querySelector') return { nodeId: 0 };
+      },
+    });
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('shipinhao-cdp-fallback');
+    const [p] = await task.pages();
+    const q = await p.cdp('DOM.querySelector', { nodeId: 1, selector: '[data-mavis-bigid="cover"]', pierce: true });
+    assert.equal(q.nodeId, 108);
+    await assert.rejects(p.cdp('DOM.setFileInputFiles', { nodeId: 108, files: ['relative.png'] }), /CHROME_LOCAL_FILES_REQUIRED/);
+    await task.handOff();
+  }
+});
+
+test('Chrome host lifecycle closes context on all-failed/un-handed-off exit and keeps window open on clean handoff', async () => {
+  // 1. All-failed run closes Chrome context in shutdown() to release SingletonLock / lockfile.
+  {
+    let closeCount = 0;
+    const fakeCtx = { close: async () => { closeCount += 1; } };
+    const session = createChromeHostSession({
+      launch: async () => fakeCtx,
+      runSlot: async () => ({ code: 1, handedOff: false, out: 'CHROME_DRIVER_ERROR' }),
+    });
+    const r = await session.runRequest({ profile: 'p-fail', timeoutMs: 5000 });
+    assert.equal(r.code, 1);
+    assert.equal(session.hasHandedOffPages(), false);
+    assert.equal(session.hasContext(), true);
+    const down = await session.shutdown();
+    assert.equal(down.closed, true);
+    assert.equal(down.hasHandedOffPages, false);
+    assert.equal(closeCount, 1);
+    assert.equal(session.hasContext(), false);
+  }
+
+  // 2. Clean handoff keeps Chrome context open for human review (must NOT close user window).
+  {
+    let closeCount = 0;
+    const fakeCtx = { close: async () => { closeCount += 1; } };
+    const session = createChromeHostSession({
+      launch: async () => fakeCtx,
+      runSlot: async () => ({ code: 0, handedOff: true, out: '' }),
+    });
+    const r = await session.runRequest({ profile: 'p-ok', timeoutMs: 5000 });
+    assert.equal(r.code, 0);
+    assert.equal(session.hasHandedOffPages(), true);
+    const down = await session.shutdown();
+    assert.equal(down.closed, false);
+    assert.equal(down.hasHandedOffPages, true);
+    assert.equal(closeCount, 0);
+    assert.equal(session.hasContext(), true);
+  }
+
+  // 3. Mixed multi-slot: failed slot followed by handed-off slot preserves window; two failed slots close context.
+  {
+    let closeCount = 0;
+    const fakeCtx = { close: async () => { closeCount += 1; } };
+    let seq = 0;
+    const session = createChromeHostSession({
+      launch: async () => fakeCtx,
+      runSlot: async () => (++seq === 1
+        ? { code: 1, handedOff: false, out: 'CHROME_DRIVER_ERROR' }
+        : { code: 0, handedOff: true, out: '' }),
+    });
+    await session.runRequest({ profile: 'p-mixed', timeoutMs: 5000 });
+    assert.equal(session.hasHandedOffPages(), false);
+    await session.runRequest({ profile: 'p-mixed', timeoutMs: 5000 });
+    assert.equal(session.hasHandedOffPages(), true);
+    const down = await session.shutdown();
+    assert.equal(down.closed, false);
+    assert.equal(closeCount, 0);
+  }
+  {
+    let closeCount = 0;
+    const fakeCtx = { close: async () => { closeCount += 1; } };
+    const session = createChromeHostSession({
+      launch: async () => fakeCtx,
+      runSlot: async () => ({ code: 0, handedOff: false, out: '' }),
+    });
+    await session.runRequest({ profile: 'p-no-handoff', timeoutMs: 5000 });
+    const down = await session.shutdown();
+    assert.equal(down.closed, true);
+    assert.equal(closeCount, 1);
+  }
+
+  // 4. pages.wasHandedOff() stays false when handoff is rejected (CHROME_REVIEW_BLOCKED), and closeAll() closes owned pages.
+  {
+    const { context, created } = fakeContext();
+    const pages = createChromePages(context);
+    const task = await chromeTaskSpace(pages.call)('blocked-handoff-close');
+    const [p] = await task.pages();
+    await p.goto('https://example.test/compose');
+    assert.equal(created[0].simulateRoute({ url: 'https://example.test/api/publish', method: 'POST' }), 'abort:blockedbyclient');
+    await assert.rejects(task.handOff(), /CHROME_REVIEW_BLOCKED/);
+    assert.equal(pages.wasHandedOff(), false);
+    await pages.closeAll();
+    assert.equal(created[0].isClosed(), true);
+  }
+
+  // 5. createChromeRunner.close() sends shutdown IPC and awaits acknowledgement before disconnecting.
+  {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-runner-close-'));
+    const dir = path.join(base, 'publish-kit', 'chrome-test-profile');
+    const prevLocal = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = base;
+    try {
+      const sent = [];
+      let disconnected = false;
+      let unrefed = false;
+      const fakeProc = new EventEmitter();
+      fakeProc.connected = true;
+      fakeProc.disconnect = () => { disconnected = true; fakeProc.connected = false; fakeProc.emit('disconnect'); };
+      fakeProc.unref = () => { unrefed = true; };
+      fakeProc.send = (msg) => {
+        sent.push(msg);
+        if (msg?.type === 'shutdown') {
+          setImmediate(() => fakeProc.emit('message', { shutdown: true, closed: true, hasHandedOffPages: false }));
+        } else {
+          setImmediate(() => fakeProc.emit('message', { code: 1, handedOff: false, out: 'CHROME_DRIVER_ERROR' }));
+        }
+      };
+      const runner = createChromeRunner({ profile: dir, mode: 'review', _fork: () => fakeProc });
+      const res = await runner.run({ ...slot, args: {} });
+      assert.equal(res.code, 1);
+      await runner.close();
+      assert.equal(sent.some(m => m?.type === 'shutdown'), true);
+      assert.equal(disconnected, true);
+      assert.equal(unrefed, true);
+      await assert.rejects(runner.run({ ...slot, args: {} }), /CHROME_CLOSED/);
+    } finally {
+      if (prevLocal === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = prevLocal;
+      fs.rmSync(base, { recursive: true, force: true });
+    }
   }
 });

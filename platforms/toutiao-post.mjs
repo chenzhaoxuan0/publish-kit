@@ -91,7 +91,7 @@ export async function dismissWeitoutiaoPopovers(page, { step = STEP } = {}) {
 }
 
 /**
- * 向微头条 ProseMirror 编辑器写入正文（insertText + 回读排除占位文本）。
+ * 向微头条 ProseMirror 编辑器写入正文（聚焦修正 + insertText + keyboard.type / ProseMirror DOM 回退 + 回读排除占位文本）。
  */
 export async function fillWeitoutiaoBody(page, text, { step = STEP, waitMs = 15000 } = {}) {
   const clean = String(text || '').trim();
@@ -104,12 +104,13 @@ export async function fillWeitoutiaoBody(page, text, { step = STEP, waitMs = 150
         .evaluate(() => {
           const ed = document.querySelector('.syl-editor .ProseMirror, .ProseMirror');
           if (!ed) return null;
+          if (typeof ed.getAttribute === 'function' && ed.getAttribute('contenteditable') === 'false') return null;
           ed.scrollIntoView && ed.scrollIntoView({ block: 'center' });
           const r = ed.getBoundingClientRect();
-          if (r.width <= 0 && r.height <= 0) return null;
+          if (r.width <= 0 || r.height <= 0) return null;
           return {
-            x: r.x + Math.min(80, Math.max(20, r.width / 2)),
-            y: r.y + Math.min(40, Math.max(16, r.height / 2)),
+            x: r.x,
+            y: r.y,
             w: Math.max(r.width, 100),
             h: Math.max(r.height, 40),
           };
@@ -125,30 +126,134 @@ export async function fillWeitoutiaoBody(page, text, { step = STEP, waitMs = 150
     return { ok: false, why: 'editor_not_found', diag };
   }
 
-  await clickVerified(page, {
-    locate: async () => edLoc,
-    want: {},
-    center: true,
-    settleMs: 120,
-    label: '聚焦微头条编辑器',
-    log: (_t, m) => log(step, m),
-  });
+  const domFocus = () =>
+    page
+      .evaluate(() => {
+        const ed = document.querySelector('.syl-editor .ProseMirror, .ProseMirror');
+        if (!ed) return false;
+        if (typeof ed.focus === 'function') ed.focus();
+        if (typeof window !== 'undefined' && typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+          const sel = window.getSelection();
+          const inside = sel && sel.rangeCount > 0 && typeof ed.contains === 'function' && ed.contains(sel.anchorNode);
+          if (sel && !inside) {
+            const range = document.createRange();
+            range.selectNodeContents(ed);
+            range.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }
+        return true;
+      })
+      .catch(() => false);
+
+  const focusEditor = async () => {
+    await clickVerified(page, {
+      locate: async () => edLoc,
+      want: {},
+      center: false,
+      settleMs: 120,
+      label: '聚焦微头条编辑器',
+      fallback: { dom: domFocus },
+      log: (_t, m) => log(step, m),
+    });
+    await domFocus();
+  };
+
+  const readBody = () =>
+    page
+      .evaluate((ph) => {
+        const ed = document.querySelector('.syl-editor .ProseMirror, .ProseMirror');
+        if (!ed) return '';
+        return String(ed.innerText || ed.textContent || '').replace(ph, '').replace(/[\u200b]/g, '').trim();
+      }, PLACEHOLDER_TEXT)
+      .catch(() => '');
+
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+  const needle = norm(clean).slice(0, Math.min(20, norm(clean).length));
+  const matchesBody = (actual) => Boolean(needle && norm(actual).includes(needle));
+
+  await focusEditor();
   await sleep(120);
-  await page.keyboard.insertText(clean);
+  if (typeof page.keyboard?.insertText === 'function') {
+    await page.keyboard.insertText(clean);
+  }
   await sleep(250);
 
-  const readBack = await page
-    .evaluate((ph) => {
-      const ed = document.querySelector('.syl-editor .ProseMirror, .ProseMirror');
-      if (!ed) return '';
-      return String(ed.innerText || ed.textContent || '').replace(ph, '').replace(/[\u200b]/g, '').trim();
-    }, PLACEHOLDER_TEXT)
-    .catch(() => '');
+  let readBack = await readBody();
+  let via = 'insertText';
 
-  const norm = (s) => s.replace(/\s+/g, '');
-  const ok = norm(readBack).includes(norm(clean).slice(0, Math.min(20, norm(clean).length)));
-  log(step, `微头条正文回读：${readBack.length} 字（${ok ? '一致 ✓' : '待核'}）`);
-  return ok ? { ok: true, length: readBack.length, text: readBack } : { ok: false, why: 'body_readback_mismatch', actual: readBack };
+  // Chrome 159 + 空 ProseMirror 场景下 CDP Input.insertText 可能被忽略 → 聚焦后退回 keyboard.type 分块输入
+  if (!matchesBody(readBack) && typeof page.keyboard?.type === 'function') {
+    warn(step, `微头条正文 insertText 回读 ${readBack.length} 字未匹配 → 退回 keyboard.type 分块输入`);
+    await focusEditor();
+    await sleep(120);
+    if (readBack.length > 0 && typeof page.keyboard?.press === 'function') {
+      await page.keyboard.press('Control+A').catch(() => {});
+      await page.keyboard.press('Delete').catch(() => {});
+      await sleep(80);
+    }
+    const lines = clean.split(/\r?\n/);
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      const chunks = line ? (line.match(/[\s\S]{1,40}/g) || [line]) : [];
+      for (const chunk of chunks) {
+        await page.keyboard.type(chunk);
+        await sleep(30);
+      }
+      if (li + 1 < lines.length && typeof page.keyboard?.press === 'function') {
+        await page.keyboard.press('Enter');
+        await sleep(30);
+      }
+    }
+    await sleep(250);
+    readBack = await readBody();
+    if (matchesBody(readBack)) via = 'keyboard.type';
+  }
+
+  // 兜底：若 insertText 与 keyboard.type 均未落进 ProseMirror，尝试 execCommand('insertText') / ClipboardEvent('paste')
+  if (!matchesBody(readBack)) {
+    await focusEditor();
+    await sleep(80);
+    await page
+      .evaluate((payload) => {
+        const ed = document.querySelector('.syl-editor .ProseMirror, .ProseMirror');
+        if (!ed) return false;
+        if (typeof ed.focus === 'function') ed.focus();
+        if (typeof window !== 'undefined' && typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+          const sel = window.getSelection();
+          if (sel) {
+            const range = document.createRange();
+            range.selectNodeContents(ed);
+            range.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        }
+        if (typeof document.execCommand === 'function') {
+          try {
+            if (document.execCommand('insertText', false, payload)) return true;
+          } catch {
+            // Fall through to synthetic paste.
+          }
+        }
+        if (typeof ClipboardEvent === 'function' && typeof DataTransfer === 'function' && typeof ed.dispatchEvent === 'function') {
+          const dt = new DataTransfer();
+          dt.setData('text/plain', payload);
+          ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+          return true;
+        }
+        return false;
+      }, clean)
+      .catch(() => false);
+    await sleep(250);
+    readBack = await readBody();
+    if (matchesBody(readBack)) via = 'dom_insert';
+  }
+
+  const ok = matchesBody(readBack);
+  log(step, `微头条正文回读：${readBack.length} 字（${ok ? `一致 ✓ via=${via}` : '待核'}）`);
+  return ok ? { ok: true, length: readBack.length, text: readBack, via } : { ok: false, why: 'body_readback_mismatch', actual: readBack };
 }
 
 /**

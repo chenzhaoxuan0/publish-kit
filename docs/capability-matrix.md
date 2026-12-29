@@ -5,7 +5,7 @@
 > 重新生成：`node core/gen-capability-matrix.mjs`｜漂移与脱敏门禁：`node core/gen-capability-matrix.mjs --check`。
 > 本表统计目标契约中的控件。验收轮次与备注记录历史观察，不能推断当前账号或 Chrome 实站成功率。
 > 三阶段边界：离线预演（`doctor` / `validate` / `submit --dry-run`）≠ 真实回读（实站填单并读回表单状态）≠ 最终人工确认（本人核对并点击发布）；16 个浏览器目标通过离线预演不代表实站支持或通过。
-> 通道按默认配置列出，实际分流请查看 `validate` 的 `targets`。Chrome 是实验性网页通道，仅做离线预演，需显式指定 `--mode review`。
+> 实际分流请查看 `validate` 的 `targets`。默认浏览器为 `ego-lite`。Chrome 是可选的人工交接通道，须显式指定 `--mode review`，不支持 `--mode draft`，不会自动发布。
 
 **状态图例**：
 - `✅` `supported`：已支持（契约与驱动已实现，具体见备注验收轮次）

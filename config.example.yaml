@@ -34,8 +34,8 @@ runtime:
   space_prefix: "pk"
 
   # 默认 EgoLite，可用 EGO_BROWSER_EXE 指定可执行文件。
-  # Chrome 实验通道只接受 CLI 参数或进程环境变量，不从此文件选择目录。
-  # 仅离线检查 --browser chrome --mode review --chrome-profile <专属绝对路径>。
+  # Chrome 人工交接通道只接受 CLI 参数或进程环境变量，不从此文件选择目录。
+  # 仅支持人工审核，使用 --browser chrome --mode review --chrome-profile <专属绝对路径>。
   # PUBLISH_KIT_BROWSER 与 PUBLISH_KIT_CHROME_PROFILE 的设置方法见 README。
   # 禁止日常用户目录、链接和调试端口。登录由本人完成。
 

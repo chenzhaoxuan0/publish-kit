@@ -371,7 +371,7 @@ test('v2.3.0: X browser-default dry-run, doctor envFilePath/envFilePresent, out-
   }
 });
 
-test('v2.3.4: bare PUBLISH_KIT_HOME screenshotDir never throws, __OP_ARGS__.screenshot_dir wins, install-skill docs synced to 2.3.4', () => {
+test('bare PUBLISH_KIT_HOME screenshotDir never throws, __OP_ARGS__.screenshot_dir wins, installed skill headers match package version', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-v234-'));
   const pkHome = path.join(tmp, 'empty-pk-home');
   const bridgedShot = path.join(tmp, 'ipc-shots');
@@ -399,7 +399,8 @@ test('v2.3.4: bare PUBLISH_KIT_HOME screenshotDir never throws, __OP_ARGS__.scre
     globalThis.__OP_ARGS__ = { screenshot_dir: bridgedShot };
     assert.equal(screenshotDir(), path.resolve(bridgedShot));
 
-    // 3) install-skill outputs all 4 files with v2.3.4 headers (zero stale v2.2.x / v2.3.3)
+    // 3) Check the installed headers, including both the description and title in SKILL.md.
+    const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
     delete globalThis.__OP_ARGS__;
     const skillOut = path.join(tmp, 'installed-skill');
     const cli = path.join(ROOT, 'bin', 'publish-kit.mjs');
@@ -418,9 +419,9 @@ test('v2.3.4: bare PUBLISH_KIT_HOME screenshotDir never throws, __OP_ARGS__.scre
     });
     for (let i = 0; i < rels.length; i++) {
       const head = contents[i].split(/\r?\n/).slice(0, 12).join('\n');
-      assert.equal(/v2\.2\.[0-9]/.test(head), false, `${rels[i]} has stale v2.2.x header`);
-      assert.equal(/2\.3\.3/.test(head), false, `${rels[i]} has stale v2.3.3 header`);
-      assert.equal(contents[i].includes('2.3.4'), true, `${rels[i]} should reflect v2.3.4`);
+      const versions = head.match(/v\d+\.\d+\.\d+/g);
+      const expected = Array(rels[i] === 'SKILL.md' ? 2 : 1).fill(`v${version}`);
+      assert.deepEqual(versions, expected, `${rels[i]} should reflect v${version}`);
     }
     assert.equal(contents.some((c) => c.includes('schedule_at')), true, 'installed skill docs must mention schedule_at');
     assert.equal(contents[3].includes('invalid_client_secret_format'), true, 'troubleshooting.md must include invalid_client_secret_format');

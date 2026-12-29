@@ -53,16 +53,17 @@ Commands:
   install-skill        Install bundled Agent Skill into local skills directory
 
 Global options:
-  --browser ego-lite|chrome  Browser routes only (default ego-lite). Chrome is experimental.
+  --browser ego-lite|chrome  Browser routes only (default ego-lite). Chrome fills forms for human review only.
   --chrome-profile <path>    Dedicated absolute path under the user's local publish-kit directory.
   --mode review              Explicitly required for Chrome browser targets (draft is blocked; API drafts stay separate). No publishing or scheduling.
   --json               Print structured JSON output
   -v, --version        Show version
   -h, --help           Show this help
 
-Chrome offline example (PowerShell):
+Chrome offline preflight example (PowerShell):
   $dir = Join-Path $env:LOCALAPPDATA 'publish-kit/chrome-test-profile'
   publish-kit validate browser-demo.json --browser chrome --chrome-profile "$dir" --mode review --json
+  An authorized submit without --dry-run may upload media and leaves the page for manual review.
   Relative path: argument error (2). Invalid absolute profile in a bundle: preflight error (11); standalone doctor: (10).
   Missing optional playwright-core reports CHROME_DEPENDENCY_MISSING; run npm ci --include=optional --ignore-scripts.`;
 

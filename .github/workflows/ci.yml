@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          for f in bin/*.mjs core/*.mjs core/lib/*.mjs lib/*.mjs platforms/*.mjs tests/*.mjs; do
+          for f in bin/*.mjs core/*.mjs core/lib/*.mjs core/tests/*.mjs lib/*.mjs platforms/*.mjs tests/*.mjs; do
             node --check "$f"
           done
 

@@ -1,4 +1,4 @@
-# publish-kit v2.3.4 排障速查
+# publish-kit v2.5.0 排障速查
 
 ## 常见现象与处置
 
@@ -20,6 +20,8 @@
 | `CHROME_REVIEW_ONLY` / `UNSUPPORTED_MODE` (exit 11/10) | Chrome 网页目标未显式传 `--mode review` 或请求了 `--mode draft` | 用 `--targets` 单选网页目标改用 `--mode review` 人工交接；API 草稿目标单独保留 `--mode draft`。禁止隐式降级到 EgoLite/API |
 | `CHROME_PROFILE_REQUIRED` / `CHROME_PROFILE_INVALID` (exit 11/10) | 缺失专用绝对目录，或目录名/位置不合规、指向日常目录或链接 | 使用用户本地 `publish-kit/chrome-名称-profile` 绝对路径（带文件预检 exit 11，独立 `doctor` exit 10） |
 | `CHROME_PROFILE_BUSY` (exit 11/10) | 专属测试目录被占用或遗留锁标记 | 先保存待核内容并正常关闭该专属窗口后重试；禁止强关、删锁或自动重试 |
+| `CHROME_PUBLISH_BLOCKED` / `CHROME_GUARD_INIT_FAILED` / `CHROME_GUARD_UNAVAILABLE` / `CHROME_GUARD_DOCUMENT_CHANGED` | 操作可能导致提交、守卫不可用或文档已切换 | 立即停止，核对页面和逐目标回执。禁止绕过守卫、自动重试或更换通道重跑 |
+| `douyin.video` 交接时显示 `failed: cover` | 横竖封面编辑模式可能未切换成功 | 请本人在交接页补齐并核对封面，勿重新上传视频 |
 | `HANDOFF_TO_HUMAN` 附带警告文案 | 浏览器交割时的信息性提醒 | 非失败，停在发布按钮前交人工确认即可 |
 | `NO_SLOTS` | 无可执行槽位 | 检查 `dropped_slots` / `drop_reason` / `blocked_slots` |
 | `找不到 config.yaml` | 非 `--stateless` 模式下缺少外部配置 | 使用默认 `--stateless`，或将 `config.yaml` 放入 `defaultUserDataDir()` |

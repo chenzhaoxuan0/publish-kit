@@ -106,6 +106,7 @@
 //   process.exit(0)              → 脚本自然结束（**不调 task.finish()**，否则页面被关）
 
 import fs from 'node:fs';
+import path from 'node:path';
 import {readArgs, requireArg, log, fail, warn, humanDelay, waitFor, shot, openSpaceAuto, getPage, closeStalePages, fillGuard, materialGuard, abs, slash, pickFileWithRetry, result, runDriver, markSideEffect, createSlotFinisher, decideHandoffGuard } from '../lib/runtime.mjs';
 import * as cfg from '../lib/config.mjs';
 import { assertAutoAllowed } from '../lib/platforms.mjs';
@@ -135,7 +136,235 @@ const TRANSCODE_TIMEOUT = 300000; // 5 分钟
 // publish-kit 侧的 CDP 直传阈值；ego lite 的 chooser.setFiles 未实测过大文件
 const BIG_FILE_MB = 48;
 
-runDriver(async () => {
+/**
+ * 在浏览器内定位抖音封面编辑器的「上传封面」真实触发点（完全自包含，供 page.evaluate 序列化）：
+ * 1. 先定位可见封面弹窗容器（优先 .dy-creator-content-modal / [role="dialog"] / .semi-modal），
+ *    避免旧版 querySelectorAll('*').find(includes('上传封面')) 误命中 <html>/<body>。
+ * 2. 区分「上传区/按钮」与「上传封面 tab」：
+ *    - 若上传拖拽区（点击上传 / 拖拽文件到这里 / selectArea / upload-drag）已挂载，优先点上传区；
+ *    - 否则优先点非 tab 的「上传封面」精确按钮；
+ *    - 若仅存在「上传封面」tab，则返回该 tab（标记 isTab: true）以便先切换出上传区。
+ * 3. 返回坐标前执行 scrollIntoView 并重测，避免窄视口下坐标落在视口外导致 chooser 超时。
+ */
+export function douyinCoverUploadEvaluate() {
+  const isVisible = (el) => {
+    if (!el || (el.nodeType !== undefined && el.nodeType !== 1)) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 20 || r.height <= 10) return false;
+    if (typeof getComputedStyle === 'function') {
+      const cs = getComputedStyle(el);
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
+    }
+    return true;
+  };
+  const isTabEl = (el) => {
+    if (!el) return false;
+    const role = String(el.getAttribute?.('role') || '').toLowerCase();
+    if (role === 'tab') return true;
+    const cls = el.className?.toString?.() || '';
+    if (/(?:^|[\s_-])tab(?:[\s_-]|$)|semi-tabs-tab/i.test(cls)) return true;
+    const parentTab = typeof el.closest === 'function'
+      ? el.closest('[role="tab"], .semi-tabs-tab, [class*="tabs-tab"], [class*="tab-item"]')
+      : null;
+    return Boolean(parentTab);
+  };
+  const isAiRefContainer = (el) => /生成参考图|参考图/.test((el?.textContent || '').trim());
+  const isUploadText = (t) => t === '上传封面' || t.startsWith('上传封面') || t.includes('上传封面');
+  const isDropzoneText = (t) =>
+    t.length <= 80 &&
+    /点击上传文件|拖拽文件到这里|点击上传|选择本地图片|本地上传/.test(t) &&
+    !/参考图/.test(t);
+
+  // ① 找可见封面编辑器容器（绝不落到 html/body）
+  const modalSels = '.dy-creator-content-modal, [role="dialog"], .semi-modal, [class*="modal"], [class*="Modal"]';
+  const modals = [...document.querySelectorAll(modalSels)].filter((m) => {
+    if (m === document.body || m === document.documentElement) return false;
+    const r = m.getBoundingClientRect();
+    if (r.width <= 150 || r.height <= 120) return false;
+    const t = (m.textContent || '').trim();
+    return /设置封面|设置[竖横]封面|上传封面|点击上传文件|拖拽文件到这里/.test(t);
+  });
+  let scope =
+    modals.sort((a, b) => {
+      const aModal = (a.className?.toString?.() || '').includes('dy-creator-content-modal') ? 1 : 0;
+      const bModal = (b.className?.toString?.() || '').includes('dy-creator-content-modal') ? 1 : 0;
+      if (aModal !== bModal) return bModal - aModal;
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      return rb.width * rb.height - ra.width * ra.height;
+    })[0] || null;
+
+  if (!scope) {
+    // 兜底：从最小可见叶子向上爬到编辑器大容器（限制在非 html/body）
+    const leaves = [...document.querySelectorAll('*')].filter((e) => {
+      if (e === document.body || e === document.documentElement) return false;
+      const t = (e.textContent || '').trim();
+      if (!t || t.length > 40) return false;
+      if (!isUploadText(t) && !isDropzoneText(t)) return false;
+      return isVisible(e);
+    });
+    leaves.sort((a, b) => {
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      return ra.width * ra.height - rb.width * rb.height;
+    });
+    let p = leaves[0] || null;
+    for (let i = 0; i < 8 && p && p !== document.body && p !== document.documentElement; i++) {
+      const r = p.getBoundingClientRect();
+      if (r.width > 240 && r.height > 200) {
+        scope = p;
+        break;
+      }
+      p = p.parentElement;
+    }
+  }
+  scope = scope || document;
+
+  let bestDropzone = null;
+  let bestExactBtn = null;
+  let bestTab = null;
+  let bestFallback = null;
+
+  for (const el of scope.querySelectorAll('*')) {
+    if (el === document.body || el === document.documentElement) continue;
+    if (!isVisible(el)) continue;
+    const t2 = (el.textContent || '').trim();
+    if (!t2 || t2.length > 100) continue;
+    if (isAiRefContainer(el)) continue;
+    const cls = el.className?.toString?.() || '';
+    const r = el.getBoundingClientRect();
+    const area = r.width * r.height;
+    const tab = isTabEl(el);
+    const dropCls = /selectArea|upload-drag|dragger|semi-upload-drag/i.test(cls);
+
+    if (!tab && (dropCls || isDropzoneText(t2))) {
+      const cand = { el, area, kind: 'dropzone', isTab: false, hasDropCls: dropCls };
+      const better =
+        !bestDropzone ||
+        (cand.hasDropCls && !bestDropzone.hasDropCls) ||
+        (cand.hasDropCls === bestDropzone.hasDropCls && cand.area < bestDropzone.area);
+      if (better) bestDropzone = cand;
+      continue;
+    }
+    if (!isUploadText(t2)) continue;
+
+    if (t2 === '上传封面') {
+      if (tab) {
+        if (!bestTab || area < bestTab.area) bestTab = { el, area, kind: 'tab', isTab: true };
+      } else {
+        const isUploadCls = /upload/i.test(cls) || el.tagName === 'BUTTON';
+        const cand = { el, area, kind: 'button', isTab: false, isUploadCls };
+        const better =
+          !bestExactBtn ||
+          (cand.isUploadCls && !bestExactBtn.isUploadCls) ||
+          (cand.isUploadCls === bestExactBtn.isUploadCls && cand.area < bestExactBtn.area);
+        if (better) bestExactBtn = cand;
+      }
+    } else if (!tab && t2.length <= 40) {
+      if (!bestFallback || area < bestFallback.area) {
+        bestFallback = { el, area, kind: 'fallback', isTab: false };
+      }
+    }
+  }
+
+  const chosen = bestDropzone || bestExactBtn || bestTab || bestFallback;
+  if (!chosen) return null;
+  if (typeof chosen.el.scrollIntoView === 'function') {
+    chosen.el.scrollIntoView({ block: 'center', inline: 'center' });
+  }
+  const rect = chosen.el.getBoundingClientRect();
+  return {
+    x: rect.x + rect.width / 2,
+    y: rect.y + rect.height / 2,
+    area: rect.width * rect.height,
+    kind: chosen.kind,
+    isTab: Boolean(chosen.isTab),
+  };
+}
+
+/**
+ * 抖音视频槽位字段回读记录（供 createSlotFinisher 与离线单测共用，确保 path.basename 路径被实测覆盖）。
+ */
+export function recordDouyinVideoFields(
+  fieldsReport,
+  {
+    job = null,
+    args = {},
+    title = '',
+    hasTitleField = true,
+    titleReadback = '',
+    descText = '',
+    descReadbackLen = 0,
+    tagsSource = 'unset',
+    topicTags = [],
+    topicRes = { chips: 0, notInLib: [], notLanded: [], overLimit: [], garbled: false },
+    videoFile = '',
+    coverFailed = false,
+    coverFile = '',
+    coverAltFile = '',
+    album = '',
+    albumSet = false,
+    wantDeclare = false,
+    declarationConfirmed = false,
+    declarationDialogClosed = true,
+    decRead = '',
+    wantAutoChapters = false,
+    chaptersTriggered = false,
+    chaptersNote = '',
+  } = {}
+) {
+  if (title) {
+    if (hasTitleField) fieldsReport.applied('title', job?.field_sources?.title || 'args', title, titleReadback || title);
+    else fieldsReport.applied('title', job?.field_sources?.title || 'args', title, 'merged_into_body');
+  } else fieldsReport.skippedUnset('title', 'unset');
+  if (descReadbackLen > 0) {
+    fieldsReport.applied('body_file', job?.field_sources?.body_file || 'args', descText.length, descReadbackLen);
+  } else {
+    fieldsReport.unverified('body_file', job?.field_sources?.body_file || 'args', descText.length, 'body_readback_empty');
+  }
+  recordTopicReadback(fieldsReport, tagsSource, topicTags, topicRes);
+  fieldsReport.applied('video', 'job', path.basename(videoFile), path.basename(videoFile));
+  if (coverFailed) {
+    fieldsReport.failed('cover', 'job', coverFile || coverAltFile || 'cover', 'failed', 'cover_upload_failed');
+  } else if (coverFile) {
+    fieldsReport.applied(
+      'cover',
+      'job',
+      path.basename(coverFile),
+      coverAltFile ? path.basename(coverFile) + ' + ' + path.basename(coverAltFile) : path.basename(coverFile)
+    );
+  } else if (coverAltFile) {
+    fieldsReport.applied('cover', 'job', path.basename(coverAltFile), '仅横封面（没给竖封面）');
+  } else {
+    fieldsReport.skippedUnset('cover', 'unset');
+  }
+  if (album) {
+    if (albumSet) fieldsReport.applied('collection', job?.field_sources?.collection || 'job', album, album);
+    else fieldsReport.failed('collection', job?.field_sources?.collection || 'job', album, 'unverified', 'album_not_verified');
+  } else fieldsReport.skippedUnset('collection', 'unset');
+  if (wantDeclare) {
+    if (declarationConfirmed) {
+      fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', true, true, decRead);
+    } else {
+      fieldsReport.unverified(
+        'ai_generated',
+        job?.field_sources?.ai_generated || 'job',
+        true,
+        declarationDialogClosed ? decRead || 'unverified' : 'declaration_dialog_still_open'
+      );
+    }
+  } else if (args.aiGenerated === false || job?.fields?.ai_generated === false) {
+    fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', false, false);
+  } else fieldsReport.skippedUnset('ai_generated', 'unset');
+  if (wantAutoChapters) {
+    if (chaptersTriggered) fieldsReport.applied('auto_chapters', job?.field_sources?.auto_chapters || 'job', true, chaptersNote || 'triggered');
+    else fieldsReport.unverified('auto_chapters', job?.field_sources?.auto_chapters || 'job', true, chaptersNote || 'unverified');
+  } else if (args.autoChapters === false || job?.fields?.auto_chapters === false) {
+    fieldsReport.applied('auto_chapters', job?.field_sources?.auto_chapters || 'job', false, false);
+  } else fieldsReport.skippedUnset('auto_chapters', 'unset');
+}
+
+if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
   assertAutoAllowed('douyin');
   const args = readArgs();
   const job = loadDriverJob({ opArgs: args });
@@ -812,69 +1041,19 @@ runDriver(async () => {
 
       // ③ 点编辑器内「上传封面」→ 原生 filechooser → setFiles
       //    （编辑器处于 AI 封面模式，直塞 input 只会把图送进「生成参考图」列表）
-      //    ⚠️ 2026-10-22 实测：两种模式下的 DOM 不同 ——
-      //       竖封面模式有独立按钮（文本**恰为**「上传封面」）；
-      //       横封面模式没有独立按钮，上传区是 `div.selectArea-*`，
-      //       文本是「上传封面点击上传文件或拖拽文件到这里」的**组合文案**。
-      //       → 两种都认：先找精确文本，再找「以『上传封面』开头」的最小元素。
-      const locateUpload = async () => page.evaluate(() => {
-        const isUploadText = (t) => t === '上传封面' || t.startsWith('上传封面') || t.includes('上传封面');
-        // 编辑器容器：优先**可见的** .dy-creator-content-modal。
-        // ⚠️ 2026-11-02 实测：设完竖封面后页面上可能同时挂着两个 modal，
-        //   querySelector 取到的是**已废弃那个** → 它里面当然找不到「上传封面」按钮。
-        const modals = [...document.querySelectorAll('.dy-creator-content-modal')].filter((m) => {
-          const r = m.getBoundingClientRect();
-          return r.width > 100 && r.height > 100;
-        });
-        const modal =
-          modals.sort((a, b) => {
-            const ra = a.getBoundingClientRect();
-            const rb = b.getBoundingClientRect();
-            return rb.width * rb.height - ra.width * ra.height;
-          })[0] || document.querySelector('.dy-creator-content-modal');
-        let scope = modal;
-        if (!scope) {
-          const up = [...document.querySelectorAll('*')].find(
-            (e) => isUploadText((e.textContent || '').trim()) && e.getBoundingClientRect().width > 20
-          );
-          let p = up;
-          for (let i = 0; i < 8 && p; i++) {
-            const r = p.getBoundingClientRect();
-            if (r.width > 200 && r.height > 200) {
-              scope = p;
-              break;
-            }
-            p = p.parentElement;
-          }
-        }
-        scope = scope || document;
-        let best = null;
-        let bestExact = null;
-        for (const el of scope.querySelectorAll('*')) {
-          const t2 = (el.textContent || '').trim();
-          if (!isUploadText(t2)) continue;
-          const r = el.getBoundingClientRect();
-          if (r.width <= 20) continue;
-          const area = r.width * r.height;
-          const cls = el.className?.toString?.() || '';
-          const cand = {
-            x: r.x + r.width / 2,
-            y: r.y + r.height / 2,
-            area,
-            exact: t2 === '上传封面',
-            // class 带 upload 的优先（「上传封面」那块可点的按钮区）
-            isUploadCls: /upload/i.test(cls),
-          };
-          if (cand.exact) {
-            const better =
-              !bestExact ||
-              (cand.isUploadCls && !bestExact.isUploadCls) ||
-              (cand.isUploadCls === bestExact.isUploadCls && area < bestExact.area);
-            if (better) bestExact = cand;
-          } else if (!best || area < best.area) best = cand;
-        }
-        return bestExact || best;
-      });
+      //    ⚠️ 2026-10-22 / 2026-12-29 实测兼容：
+      //       · 竖封面旧版有独立「上传封面」按钮；新版可能先有「截取封面 / 上传封面」tab，
+      //         点 tab 只会切出「点击上传文件或拖拽文件到这里」拖拽区而不会弹 chooser；
+      //       · 横封面是组合文案「上传封面点击上传文件或拖拽文件到这里」（selectArea）；
+      //       → 若首测仅见「上传封面」tab，先点 tab 切出上传区，再进入 pickFileWithRetry。
+      const locateUpload = async () => page.evaluate(douyinCoverUploadEvaluate);
+
+      const firstProbe = await locateUpload();
+      if (firstProbe?.isTab) {
+        log(STEP, `${t.slot}：检测到「上传封面」tab，先切到上传面板再唤起文件选择器`);
+        await page.mouse.click(firstProbe.x, firstProbe.y, { label: `切到${t.slot}上传面板` });
+        await humanDelay(500, 900, STEP);
+      }
 
       // 页面重排、模式切换会改变封面入口坐标；每次重试都重新定位当前可见编辑器。
       const fc = await pickFileWithRetry(page, locateUpload, {
@@ -1893,57 +2072,32 @@ runDriver(async () => {
     requiredFields: ['cover'],
     spaceId: task.spaceId,
     spaceName,
-    record: () => {
-      if (title) {
-        if (hasTitleField) fieldsReport.applied('title', job?.field_sources?.title || 'args', title, titleReadback || title);
-        else fieldsReport.applied('title', job?.field_sources?.title || 'args', title, 'merged_into_body');
-      } else fieldsReport.skippedUnset('title', 'unset');
-      if (descReadbackLen > 0) {
-        fieldsReport.applied('body_file', job?.field_sources?.body_file || 'args', descText.length, descReadbackLen);
-      } else {
-        fieldsReport.unverified('body_file', job?.field_sources?.body_file || 'args', descText.length, 'body_readback_empty');
-      }
-      recordTopicReadback(fieldsReport, tagsSource, topicTags, topicRes);
-      fieldsReport.applied('video', 'job', path.basename(videoFile), path.basename(videoFile));
-      if (coverFailed) {
-        fieldsReport.failed('cover', 'job', coverFile || coverAltFile || 'cover', 'failed', 'cover_upload_failed');
-      } else if (coverFile) {
-        fieldsReport.applied(
-          'cover',
-          'job',
-          path.basename(coverFile),
-          coverAltFile ? path.basename(coverFile) + ' + ' + path.basename(coverAltFile) : path.basename(coverFile)
-        );
-      } else if (coverAltFile) {
-        fieldsReport.applied('cover', 'job', path.basename(coverAltFile), '仅横封面（没给竖封面）');
-      } else {
-        fieldsReport.skippedUnset('cover', 'unset');
-      }
-      if (album) {
-        if (albumSet) fieldsReport.applied('collection', job?.field_sources?.collection || 'job', album, album);
-        else fieldsReport.failed('collection', job?.field_sources?.collection || 'job', album, 'unverified', 'album_not_verified');
-      } else fieldsReport.skippedUnset('collection', 'unset');
-      if (wantDeclare) {
-        if (declarationConfirmed) {
-          fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', true, true, decRead);
-        } else {
-          fieldsReport.unverified(
-            'ai_generated',
-            job?.field_sources?.ai_generated || 'job',
-            true,
-            declarationDialogClosed ? decRead || 'unverified' : 'declaration_dialog_still_open'
-          );
-        }
-      } else if (args.aiGenerated === false || job?.fields?.ai_generated === false) {
-        fieldsReport.applied('ai_generated', job?.field_sources?.ai_generated || 'job', false, false);
-      } else fieldsReport.skippedUnset('ai_generated', 'unset');
-      if (wantAutoChapters) {
-        if (chaptersTriggered) fieldsReport.applied('auto_chapters', job?.field_sources?.auto_chapters || 'job', true, chaptersNote || 'triggered');
-        else fieldsReport.unverified('auto_chapters', job?.field_sources?.auto_chapters || 'job', true, chaptersNote || 'unverified');
-      } else if (args.autoChapters === false || job?.fields?.auto_chapters === false) {
-        fieldsReport.applied('auto_chapters', job?.field_sources?.auto_chapters || 'job', false, false);
-      } else fieldsReport.skippedUnset('auto_chapters', 'unset');
-    },
+    record: () =>
+      recordDouyinVideoFields(fieldsReport, {
+        job,
+        args,
+        title,
+        hasTitleField,
+        titleReadback,
+        descText,
+        descReadbackLen,
+        tagsSource,
+        topicTags,
+        topicRes,
+        videoFile,
+        coverFailed,
+        coverFile,
+        coverAltFile,
+        album,
+        albumSet,
+        wantDeclare,
+        declarationConfirmed,
+        declarationDialogClosed,
+        decRead,
+        wantAutoChapters,
+        chaptersTriggered,
+        chaptersNote,
+      }),
   });
   const report = finish.report();
   const allowAutoHere = autoPublish && report.cleanForAuto;

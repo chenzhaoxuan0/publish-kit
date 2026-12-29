@@ -1,4 +1,4 @@
-# publish-kit v2.3.4 命令速查
+# publish-kit v2.5.0 命令速查
 
 ## 统一 CLI：`bin/publish-kit.mjs`
 
@@ -28,11 +28,11 @@ node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
 
 对于 `init --targets youtube.video,weibo.post --out media-demo.json --json`，请自行在 JSON 旁准备 `media/clip.mp4`（视频）和 `media/img-01.png`（首张图），也可按实际文件改写 `assets.video` 和 `assets.images[0]`。确认路径后运行 `validate media-demo.json` 和 `submit media-demo.json --dry-run`。生成器不创建素材，不验证文件内容。
 
-`doctor [publish.json] [--targets csv]` 按目标检查本地前置条件。默认 EgoLite。Chrome 实验通道仅离线验收，给 doctor、validate 和 submit --dry-run 传入相同的 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。
+`doctor [publish.json] [--targets csv]` 按目标检查本地前置条件。默认 EgoLite。可选 Chrome 仅支持人工交接。给 `doctor`、`validate`、`submit --dry-run` 和经授权的实际 `submit` 传入相同的 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。
 
 PowerShell 中先执行 `$dir = Join-Path $env:LOCALAPPDATA 'publish-kit/chrome-test-profile'`，再用 `--chrome-profile "$dir"`。即便由环境变量选择 Chrome，也必须显式指定 `--mode review`。显式传 `--mode draft` 会阻断网页目标并提示改用 `--targets` + `--mode review`，API 草稿目标保持 `--mode draft`。相对路径属于参数错误（2）。绝对路径通过参数检查后，目录名或位置不合规属于目标预检错误（带文件的 doctor、validate 和预演返回 11，仅检查浏览器的 doctor 返回 10）。失败禁止隐式降级至 EgoLite 或 API。
 
-三阶段边界：离线预演（`doctor` / `validate` / `submit --dry-run`）仅校验契约与本地前置条件，不打开网页或验证回读；16 个浏览器目标通过离线预演不代表实站支持或通过；最终发布须由本人核对并点击。
+三阶段边界：离线预演（`doctor` / `validate` / `submit --dry-run`）仅校验契约与本地前置条件，不打开网页或验证回读；16 个浏览器目标通过离线预演不代表实站支持或通过；真实回读需查看实际填单后的字段状态，最终人工确认由本人补齐缺项并决定是否发布。
 
 衍生文档（`docs/capability-matrix.md` 与 `README.md` 的 `CAPABILITY-OVERVIEW` 块）勿手工编辑：修改维护源（`schemas/targets/*.json` 或 `core/gen-capability-matrix.mjs`；上游维护源在 `06_tools/gen-capability-matrix.mjs`）后，运行 `node core/gen-capability-matrix.mjs`、`node core/gen-capability-matrix.mjs --update-readme README.md` 与 `npm run check:matrix && npm run check:readme` 再生成并校验。
 
