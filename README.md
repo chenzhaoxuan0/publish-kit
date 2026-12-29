@@ -47,7 +47,9 @@ node bin/publish-kit.mjs validate browser-demo.json @review
 node bin/publish-kit.mjs submit browser-demo.json --dry-run @review
 ```
 
-- 也可在当前进程设置 `PUBLISH_KIT_BROWSER=chrome` 和 `PUBLISH_KIT_CHROME_PROFILE`。显式参数优先。Windows 只用当前用户本地应用数据下的 `publish-kit\chrome-名称-profile` 专属绝对路径，名称可用英文字母和数字。其他系统使用 `~/.config/publish-kit` 下相同形式的绝对路径。禁止日常目录、链接、调试端口、复制登录数据或接管窗口。
+- 也可在当前进程设置 `PUBLISH_KIT_BROWSER=chrome` 和 `PUBLISH_KIT_CHROME_PROFILE`。显式参数优先。**Chrome 浏览器目标始终需要显式传入 `--mode review`**，包括通过环境变量选择 Chrome 时。纯 API 目标与默认 EgoLite 沿用各自的模式规则。
+- Windows 只用当前用户本地应用数据下的 `publish-kit\chrome-名称-profile` 专属绝对路径，名称可用英文字母和数字。其他系统使用 `~/.config/publish-kit` 下相同形式的绝对路径。禁止日常目录、链接、调试端口、复制登录数据或接管窗口。
+- 命令行传入相对路径会在解析参数时退出 2。绝对路径若目录名不合规（例如含下划线）、位于规定范围外或指向链接，则由逐目标预检拦截。校验、预演及带文件的 doctor 返回 11，单独检查浏览器的 doctor 返回 10。多项缺失时查看 `issues[].field_path` 和 `fix_hint`，逐项补齐。
 - 自检只查看本地文件和可见的锁标记。启动仍可能报告 `CHROME_PROFILE_BUSY_OR_LAUNCH_FAILED`。待保护验收后，首次使用由本人在专属窗口登录、验证和授权。先人工检查、保存所有交接页，再正常关闭该目录的全部窗口，下次指定原目录即可复用登录状态。不要强关、删锁或自动重试。
 - Chrome 仅处理 `review` 浏览器目标。同批串行，共用专属窗口，逐目标留页交人。可能上传素材或生成草稿，禁止付费、排期与发布。失败不切换浏览器。API 和人工目标独立决策，混合批次仍会处理有效目标，请先核对 `targets`。要检查 X 的浏览器路线请显式指定 `fields.transport="browser"`。
 

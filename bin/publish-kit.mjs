@@ -54,11 +54,16 @@ Commands:
 
 Global options:
   --browser ego-lite|chrome  Browser routes only (default ego-lite). Chrome is experimental.
-  --chrome-profile <path>    Dedicated absolute path under local publish-kit, e.g. chrome-test-profile
-  --mode review              Required for Chrome. Manual handoff only. No publishing or scheduling.
+  --chrome-profile <path>    Dedicated absolute path under the user's local publish-kit directory.
+  --mode review              Explicitly required for Chrome. Manual handoff only. No publishing or scheduling.
   --json               Print structured JSON output
   -v, --version        Show version
-  -h, --help           Show this help`;
+  -h, --help           Show this help
+
+Chrome offline example (PowerShell):
+  $dir = Join-Path $env:LOCALAPPDATA 'publish-kit/chrome-test-profile'
+  publish-kit validate browser-demo.json --browser chrome --chrome-profile "$dir" --mode review --json
+  Relative path: argument error (2). Invalid absolute profile in a bundle: preflight error (11).`;
 
 const INIT_HELP = `publish-kit init — Write a v2 JSON starter only. Media files are never created.
 
@@ -74,7 +79,7 @@ Options:
 For youtube.video supply media/clip.mp4. For weibo.post supply media/img-01.png.
 Paths are relative to the generated JSON file. Check required_files before validate.`;
 
-function parseFlags(argv) {
+function parseFlags(argv, command) {
   const pos = [];
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -95,7 +100,11 @@ function parseFlags(argv) {
       }
     } else if (['--targets', '--mode', '--out', '--browser', '--chrome-profile'].includes(a)) {
       const v = argv[++i];
-      if (!v || v.startsWith('--')) return { error: `Missing value for ${a}` };
+      if (!v || v.startsWith('--')) {
+        if (a === '--mode') return { error: 'Missing --mode value. Chrome browser targets require --mode review.' };
+        if (a === '--chrome-profile') return { error: '--chrome-profile requires a dedicated absolute path.' };
+        return { error: `Missing value for ${a}` };
+      }
       if (a === '--targets' && v.split(',').some((s) => !s.trim())) return { error: 'Invalid --targets' };
       if (a === '--browser' && !['ego-lite', 'chrome'].includes(v)) return { error: 'Invalid --browser' };
       flags[a.slice(2)] = v;
@@ -105,8 +114,13 @@ function parseFlags(argv) {
       pos.push(a);
     }
   }
-  if (flags['chrome-profile'] && ((flags.browser ?? process.env.PUBLISH_KIT_BROWSER) !== 'chrome' || !path.isAbsolute(flags['chrome-profile']))) {
-    return { error: '--chrome-profile requires --browser chrome and an absolute dedicated profile path.' };
+  const chrome = (flags.browser ?? process.env.PUBLISH_KIT_BROWSER) === 'chrome';
+  if (flags['chrome-profile'] && !chrome) return { error: '--chrome-profile requires --browser chrome.' };
+  if (flags['chrome-profile'] && !path.isAbsolute(flags['chrome-profile'])) {
+    return { error: '--chrome-profile requires a dedicated absolute path. Relative paths are invalid.' };
+  }
+  if (chrome && ['doctor', 'validate', 'submit'].includes(command) && pos.length > 1 && !flags['chrome-profile']) {
+    return { error: 'Pass the dedicated absolute path with --chrome-profile <path> and specify --mode review.' };
   }
   return { pos, flags };
 }
@@ -132,8 +146,9 @@ function planText(res) {
 
 async function main() {
   const argv = process.argv.slice(2);
-  if (!argv.length || argv[0] === '-h' || argv[0] === '--help') {
-    console.log(HELP);
+  if (!argv.length || argv[0] === '-h' || argv[0] === '--help' ||
+      (['doctor', 'validate', 'submit'].includes(argv[0]) && argv.some(a => a === '-h' || a === '--help'))) {
+    out(argv.includes('--json'), { ok: true, exitCode: 0, help: HELP }, HELP);
     process.exit(0);
   }
   if (argv[0] === '-v' || argv[0] === '--version' || argv[0] === 'version') {
@@ -209,7 +224,7 @@ async function main() {
   }
 
   if (cmd === 'doctor') {
-    const { flags, pos, error } = parseFlags(rest);
+    const { flags, pos, error } = parseFlags(rest, cmd);
     if (error) {
       out(rest.includes('--json'), { ok: false, exitCode: 2, error }, `ERROR: ${error}`);
       process.exit(2);
@@ -245,7 +260,7 @@ async function main() {
         process.exit(2);
       }
       const ids = flags.targets?.split(',').map((s) => s.trim()) || [];
-      const browserOptions = { browser: flags.browser, chromeProfile: flags['chrome-profile'], mode: flags.mode || 'review' };
+      const browserOptions = { browser: flags.browser, chromeProfile: flags['chrome-profile'], mode: flags.mode };
       const plan = pos[0] ? await validateBundlePlan({
         bundlePath: path.resolve(pos[0]), targets: ids,
         stateless: !flags['no-stateless'], ...browserOptions,
@@ -345,7 +360,7 @@ async function main() {
   }
 
   if (cmd === 'validate' || cmd === 'submit') {
-    const { pos, flags, error } = parseFlags(rest);
+    const { pos, flags, error } = parseFlags(rest, cmd);
     if (error || pos.length !== 1) {
       const msg = error || 'Expected one publish.json path';
       out(rest.includes('--json'), { ok: false, exitCode: 2, error: msg }, 'ERROR: ' + msg);
@@ -355,7 +370,7 @@ async function main() {
     const res = await inspectOrSubmit({
       bundlePath: path.resolve(pos[0]),
       targets: flags.targets?.split(',').map((s) => s.trim()) || null,
-      mode: flags.mode || 'review',
+      mode: flags.mode,
       browser: flags.browser,
       chromeProfile: flags['chrome-profile'],
       dryRun: Boolean(flags['dry-run']),

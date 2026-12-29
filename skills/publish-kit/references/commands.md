@@ -30,6 +30,8 @@ node bin/publish-kit.mjs submit browser-demo.json --dry-run --json
 
 `doctor [publish.json] [--targets csv]` 按目标检查本地前置条件。默认 EgoLite。Chrome 实验通道仅离线验收，给 doctor、validate 和 submit --dry-run 传入相同的 `--browser chrome --chrome-profile <专属绝对路径> --mode review`。
 
+PowerShell 中先执行 `$dir = Join-Path $env:LOCALAPPDATA 'publish-kit/chrome-test-profile'`，再用 `--chrome-profile "$dir"`。即便由环境变量选择 Chrome，也必须显式指定 `--mode review`。相对路径属于参数错误（2）。绝对路径通过参数检查后，目录名或位置不合规属于目标预检错误（带文件的 doctor、validate 和预演返回 11，仅检查浏览器的 doctor 返回 10）。
+
 校验和预演只要有目标阻断就返回 11。预演中 `PARTIAL_PLAN_BLOCKED` 表示部分阻断，`PLAN_BLOCKED` 表示全部阻断。实际执行时全阻断返回 11，部分驱动成功并有目标被阻断则返回 20（`PARTIAL_BLOCKED_AND_COMPLETED`）。仅人工备料并有阻断时为 11。查看 `targets`、`blocked_slots` 和 `receipt_paths`，勿重跑已触达的目标。
 
 ## npm scripts

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function isolated(fn) {
@@ -56,10 +57,10 @@ test('README starter and shipped example validate and preview without media or c
   }
   const browser = cli(10, 'doctor', demo);
   assert.ok(browser.checks.every((row) => row.code === 'BROWSER_REQUIRED'));
-  assert.equal(cli(10, 'doctor', '--browser', 'chrome').code, 'CHROME_PROFILE_REQUIRED');
+  assert.equal(cli(10, 'doctor', '--browser', 'chrome', '--mode', 'review').code, 'CHROME_PROFILE_REQUIRED');
   cli(2, 'doctor', '--browser', 'chrome', '--chrome-profile', 'relative');
   const profile = path.join(cwd, 'dedicated-test-profile');
-  const chrome = cli(11, 'doctor', demo, '--browser', 'chrome', '--chrome-profile', profile);
+  const chrome = cli(11, 'doctor', demo, '--browser', 'chrome', '--chrome-profile', profile, '--mode', 'review');
   assert.ok(chrome.checks.every((row) => !row.ok && row.code === 'CHROME_PROFILE_INVALID' && row.hint.includes('--chrome-profile')));
   assert.ok(!JSON.stringify(chrome).includes(profile));
   assert.equal(fs.existsSync(profile), false);
@@ -104,6 +105,89 @@ test('doctor distinguishes local API credentials, request preview, and manual ta
   assert.ok(!ready.checks.some((c) => c.browser));
 }));
 
+test('Chrome CLI distinguishes missing review, missing profile and invalid paths in final JSON', () => isolated(({ cli, env }) => {
+  const file = 'demo.json';
+  cli(0, 'init', '--targets', 'toutiao.post,x.post', '--out', file);
+  const dir = path.join(env.LOCALAPPDATA, 'publish-kit', 'chrome-test-profile');
+  fs.mkdirSync(dir, { recursive: true });
+  const browser = ['--browser', 'chrome'];
+  const profile = [...browser, '--chrome-profile', dir];
+  const review = ['--mode', 'review'];
+  for (const cmd of [[], ['doctor'], ['validate'], ['submit']]) {
+    const help = cli(0, ...cmd, '--help').help;
+    assert.match(help, /Join-Path \$env:LOCALAPPDATA 'publish-kit\/chrome-test-profile'/);
+    assert.match(help, /--browser chrome --chrome-profile "\$dir" --mode review/);
+    assert.doesNotMatch(help, /e\.g\. chrome-test-profile|[A-Z]:[\\/]Users[\\/]/i);
+  }
+  for (const mode of [[], ['--mode', 'draft'], ['--mode', 'auto']]) {
+    const opts = [...profile, ...mode];
+    const doctor = cli(11, 'doctor', file, ...opts);
+    assert.ok(doctor.checks.every(c => c.transport === 'chrome' && c.hint.includes('--mode review')));
+    assert.equal(cli(10, 'doctor', '--targets', 'toutiao.post', ...opts).code, 'CHROME_REVIEW_ONLY');
+    for (const cmd of [['validate', file], ['submit', file, '--dry-run']]) {
+      const plan = cli(11, ...cmd, ...opts);
+      assert.equal(plan.plan_slots.length, 0);
+      assert.equal(plan.requested_mode, mode[1] ?? null);
+      for (const id of ['toutiao.post', 'x.post']) {
+        const [issue] = plan.targets[id].errors;
+        assert.equal(issue.field_path, '--mode');
+        assert.equal(issue.rule, 'CHROME_REVIEW_ONLY');
+        assert.match(issue.fix_hint, /--mode review/);
+        assert.deepEqual(plan.issues.filter(i => i.target === id && i.severity === 'error'), [issue]);
+        assert.deepEqual(doctor.issues.filter(i => i.target === id && i.severity === 'error'), [issue]);
+        assert.doesNotMatch(plan.targets[id].reason, /--chrome-profile/);
+        assert.match(plan.blocked_slots.find(s => s.target === id).reason, /--mode review/);
+      }
+    }
+  }
+  const both = cli(11, 'validate', file, ...browser).targets['toutiao.post'].errors;
+  assert.deepEqual(both.map(i => i.field_path), ['--mode', '--chrome-profile']);
+  assert.match(both[0].fix_hint, /--mode review/);
+  assert.match(both[1].fix_hint, /--chrome-profile.*专用绝对路径/);
+  const noDir = cli(11, 'submit', file, ...browser, ...review, '--dry-run');
+  assert.equal(noDir.targets['toutiao.post'].errors[0].rule, 'CHROME_PROFILE_REQUIRED');
+  assert.match(cli(2, 'validate', file, ...browser, '--chrome-profile', 'relative', ...review).error, /absolute path/);
+  assert.match(cli(2, 'validate', file, ...browser, dir).error, /--chrome-profile.*--mode review/);
+  const invalid = cli(11, 'validate', file, ...browser, ...review, '--chrome-profile', path.join(dir, '..', 'chrome-my_test-profile'));
+  assert.equal(invalid.targets['toutiao.post'].errors[0].rule, 'CHROME_PROFILE_INVALID');
+  assert.match(invalid.targets['toutiao.post'].errors[0].fix_hint, /--chrome-profile.*专用绝对路径/);
+  env.PUBLISH_KIT_BROWSER = 'chrome';
+  env.PUBLISH_KIT_CHROME_PROFILE = dir;
+  assert.equal(cli(11, 'validate', file).targets['x.post'].code, 'CHROME_REVIEW_ONLY');
+  assert.equal(cli(0, 'validate', file, '--browser', 'ego-lite').targets['x.post'].transport, 'ego-lite');
+  env.X_TRANSPORT = 'api';
+  assert.equal(cli(0, 'validate', file, '--targets', 'x.post').targets['x.post'].transport, 'api');
+  assert.deepEqual(fs.readdirSync(dir), []);
+}));
+
+test('explicit review with a dedicated path reaches only local installation checks', () => isolated(({ cli, env }) => {
+  cli(0, 'init', '--targets', 'toutiao.post');
+  const profile = path.join(env.LOCALAPPDATA, 'publish-kit', 'chrome-test-profile');
+  const opts = ['--browser', 'chrome', '--chrome-profile', profile, '--mode', 'review'];
+  // Local presence is enough for offline preflight. Nothing in this test launches a driver.
+  const exe = process.platform === 'win32' ? path.join(env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe')
+    : process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/opt/google/chrome/chrome';
+  if (process.platform === 'win32') {
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
+    fs.writeFileSync(exe, 'inert offline marker');
+  }
+  let unavailable;
+  try { createRequire(import.meta.url).resolve('playwright-core'); } catch { unavailable = 'CHROME_DEPENDENCY_MISSING'; }
+  if (!unavailable && Number(process.versions.node.split('.')[0]) < 20) unavailable = 'CHROME_NODE_VERSION';
+  if (!unavailable && !fs.existsSync(exe)) unavailable = 'CHROME_NOT_FOUND';
+  const status = unavailable ? 11 : 0;
+  const checked = cli(status, 'doctor', 'publish.json', ...opts);
+  assert.equal(checked.checks[0].code, unavailable || 'CHROME_LOCAL_CHECKS_OK');
+  const valid = cli(status, 'validate', 'publish.json', ...opts);
+  const dry = cli(status, 'submit', 'publish.json', '--dry-run', ...opts);
+  assert.deepEqual(valid.targets, dry.targets);
+  const target = dry.targets['toutiao.post'];
+  assert.equal(target.transport, 'chrome');
+  assert.equal(target.endpoint, 'handoff');
+  assert.deepEqual(target.errors.map(i => i.rule), unavailable ? [unavailable] : []);
+  assert.equal(fs.existsSync(profile), false);
+}));
+
 test('synced kit includes the optional runtime, registered offline suites and Chrome CLI guards', () => isolated(({ cli, env }) => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
@@ -126,9 +210,9 @@ test('synced kit includes the optional runtime, registered offline suites and Ch
   fs.mkdirSync(profile, { recursive: true });
   const lockFile = path.join(profile, 'SingletonLock');
   fs.writeFileSync(lockFile, 'reserved');
-  assert.equal(cli(11, 'doctor', 'publish.json', ...flags).code, 'CHROME_PROFILE_BUSY');
+  assert.equal(cli(11, 'doctor', 'publish.json', ...flags, '--mode', 'review').code, 'CHROME_PROFILE_BUSY');
   for (const args of [['validate', 'publish.json'], ['submit', 'publish.json', '--dry-run']]) {
-    const blocked = cli(11, ...args, ...flags);
+    const blocked = cli(11, ...args, ...flags, '--mode', 'review');
     assert.equal(blocked.targets['toutiao.post'].transport, 'chrome');
     assert.equal(blocked.targets['toutiao.post'].code, 'CHROME_PROFILE_BUSY');
     assert.equal(blocked.staging_dir, undefined);
