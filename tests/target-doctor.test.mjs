@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { fixturePng } from '../core/tests/fixture-png.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function isolated(fn) {
@@ -158,6 +159,42 @@ test('Chrome CLI distinguishes missing review, missing profile and invalid paths
   env.X_TRANSPORT = 'api';
   assert.equal(cli(0, 'validate', file, '--targets', 'x.post').targets['x.post'].transport, 'api');
   assert.deepEqual(fs.readdirSync(dir), []);
+}));
+
+test('draft JSON separates Chrome handoff from API drafts and manual preparation', () => isolated(({ cli, env, cwd }) => {
+  const file = 'mixed.json';
+  const opts = ['--browser', 'chrome', '--mode', 'draft', '--chrome-profile',
+    path.join(env.LOCALAPPDATA, 'publish-kit', 'chrome-test-profile')];
+  cli(0, 'init', '--targets', 'toutiao.post,wechat.article,wechat.newspic,xiaohongshu.note', '--out', file);
+  fs.mkdirSync(path.join(cwd, 'media'));
+  fs.writeFileSync(path.join(cwd, 'media/cover.png'), fixturePng(160, 90));
+  fs.writeFileSync(path.join(cwd, 'media/img-01.png'), fixturePng(90, 90));
+  const dry = cli(11, 'submit', file, '--dry-run', ...opts);
+  const validation = cli(11, 'validate', file, ...opts);
+  assert.equal(dry.code, 'PARTIAL_PLAN_BLOCKED');
+  assert.equal(dry.requested_mode, 'draft');
+  assert.deepEqual(validation.targets, dry.targets);
+  const blocked = dry.targets['toutiao.post'];
+  assert.deepEqual([blocked.status, blocked.transport, blocked.code], ['blocked', 'chrome', 'UNSUPPORTED_MODE']);
+  const [issue] = blocked.errors;
+  assert.equal(issue.field_path, '--mode');
+  assert.equal(issue.rule, 'CHROME_REVIEW_ONLY');
+  assert.match(issue.fix_hint, /不支持 --mode draft.*只支持 --mode review 人工交接.*--targets/);
+  assert.ok(dry.blocked_slots[0].reason.includes(issue.fix_hint));
+  assert.deepEqual(dry.issues.filter(i => i.severity === 'error'), [issue]);
+  const doctor = cli(11, 'doctor', file, ...opts);
+  assert.ok(doctor.checks.find(c => c.target === 'toutiao.post').hint.includes(issue.fix_hint));
+  assert.deepEqual(doctor.issues.filter(i => i.severity === 'error'), [issue]);
+  assert.deepEqual(dry.plan_slots.map(s => [s.target, s.transport, s.endpoint]).sort(), [
+    ['wechat.article', 'api', 'draft'], ['wechat.newspic', 'api', 'draft'],
+  ]);
+  assert.deepEqual(dry.manual_slots, ['xiaohongshu']);
+  assert.equal(dry.targets['xiaohongshu.note'].transport, 'none');
+  assert.equal(dry.receipt_paths, undefined);
+  assert.deepEqual(dry.slots.wait_human, []);
+  const api = cli(0, 'submit', file, '--dry-run', '--targets', 'wechat.article,wechat.newspic', ...opts);
+  assert.deepEqual(api.plan_slots, dry.plan_slots);
+  assert.equal(fs.existsSync(opts.at(-1)), false);
 }));
 
 test('explicit review with a dedicated path reaches only local installation checks', () => isolated(({ cli, env }) => {
