@@ -117,6 +117,7 @@ import { risk } from '../lib/slot-report.mjs';
 import { clickVerified } from '../lib/click.mjs';
 import { setDouyinLocationSelect, setDouyinVisibilityRadio } from '../lib/form-controls.mjs';
 import { verifyDouyinSchedule } from '../lib/form-controls.mjs';
+import { classifyScheduleSpec, fillDouyinSchedule, SCHEDULE_MODE } from '../lib/douyin-schedule.mjs';
 import { selectTopics, resolveVideoTopics, recordTopicReadback } from '../lib/douyin-topics.mjs';
 import { selectAlbum, assertAlbum } from '../lib/douyin-album.mjs';
 
@@ -1697,6 +1698,10 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
   let publishSettingsRead = null;
   let allowDownloadApplied = null;
   let locationApplied = null;
+  // 定时发布状态（v2.7.0 W1-②）：具体时刻 → 真填写；定时稿**绝不自动提交**（交人工点最后的「定时发布」）
+  let scheduleRequested = false;
+  let scheduleSet = false;
+  let scheduleFailed = false;
   {
     const readPublishSettings = () =>
       page.evaluate(() => {
@@ -1960,11 +1965,15 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     } else {
       fieldsReport.skippedUnset('location', 'unset');
     }
-    // Wave 5A-1：定时发布 cancel-only 只读校验（切定时 → 验证日期面板 → 恢复立即发布，绝不点发布）
+    // 发布时间（v2.7.0 W1-②：**具体时刻 → 真填写**，review 模式也填）：
+    //   · 具体时刻字符串 → lib/douyin-schedule.mjs 的 resolveScheduleAt（守 ≥2h、≤14d 窗口）→ selectSchedule 真填 + 回读
+    //     → 停在「定时发布」按钮前交人工点最后的提交（**绝不自动点**）
+    //   · true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（切定时 → 验面板 → 恢复立即发布）
+    //   · 缺省 / false → skip-unset（零触碰）
     const wantVideoSched = args.scheduleAt;
-    if (wantVideoSched === undefined || wantVideoSched === null || String(wantVideoSched).trim() === '' || wantVideoSched === false) {
-      fieldsReport.skippedUnset('schedule_at', 'unset');
-    } else {
+    const schedSrc = job?.field_sources?.schedule_at || 'args';
+    const schedMode = classifyScheduleSpec(wantVideoSched).mode;
+    if (schedMode === SCHEDULE_MODE.READONLY) {
       const sv = await verifyDouyinSchedule(page, { step: STEP });
       if (sv.ok) {
         fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantVideoSched), 'verified_readonly', sv.defaultAt);
@@ -1972,6 +1981,25 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
         warn(STEP, `抖音视频定时发布只读校验未通过：${sv.reason || 'unknown'}`);
         fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantVideoSched), sv.reason || 'verify_failed');
       }
+    } else if (schedMode === SCHEDULE_MODE.FILL) {
+      scheduleRequested = true;
+      const fr = await fillDouyinSchedule(page, String(wantVideoSched), {
+        step: STEP,
+        now: new Date(),
+        minAheadMin: 120,
+        maxAheadMin: 20160,
+      });
+      if (fr.ok) {
+        log(STEP, `定时发布已填入「${fr.target}」并回读一致（${fr.minutesAhead} 分钟后）→ 停在「定时发布」按钮前交人工点`);
+        fieldsReport.applied('schedule_at', schedSrc, fr.target, fr.value);
+        scheduleSet = true;
+      } else {
+        warn(STEP, `定时发布时间没设上：${fr.reason} —— 请人工在页面里设置（**不会降级为立即发布**）`);
+        fieldsReport.failed('schedule_at', schedSrc, fr.target || String(wantVideoSched), fr.value || null, fr.code || 'schedule_fill_failed');
+        scheduleFailed = true;
+      }
+    } else {
+      fieldsReport.skippedUnset('schedule_at', 'unset');
     }
   }
 
@@ -2100,14 +2128,26 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
       }),
   });
   const report = finish.report();
-  const allowAutoHere = autoPublish && report.cleanForAuto;
+  // 定时稿**绝不自动提交**：填了定时就交人工点最后的「定时发布」（红线：永不点定时发布的最终提交）
+  const allowAutoHere = autoPublish && report.cleanForAuto && !scheduleRequested;
   if (autoPublish && !report.cleanForAuto) {
     for (const r of report.reasons) warn(STEP, `不自动发布：${r} —— 已改为人工交接`);
+  }
+  if (scheduleRequested) {
+    warn(STEP, scheduleSet ? '定时发布已填入 → 定时稿交人工点最后的「定时发布」，不自动提交' : '定时排期失败 → 交人工处理（**不会降级为立即发布**）');
   }
 
   console.log('');
   console.log('════════════════════════════════════════');
-  console.log(allowAutoHere ? 'STATUS: 准备自动提交发布' : 'STATUS: 已停在「发布」前，等待用户人工点击');
+  console.log(
+    scheduleFailed
+      ? 'STATUS: 定时排期失败（不降级为立即发布），停在「发布」前等待用户人工处理'
+      : scheduleSet
+        ? 'STATUS: 定时发布已填入，停在「定时发布」前等待用户人工点击'
+        : allowAutoHere
+          ? 'STATUS: 准备自动提交发布'
+          : 'STATUS: 已停在「发布」前，等待用户人工点击'
+  );
   console.log(`  spaceId : ${task.spaceId}`);
   if (job?.receipt_file) {
     writeIntentAtomic(job.receipt_file.replace(/.receipt.json$/, '.intent.json'), {
@@ -2120,7 +2160,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
       space_id: task.spaceId,
     });
   }
-  result({ spaceId: task.spaceId, spaceName, status: 'ready' });
+  result({ spaceId: task.spaceId, spaceName, status: 'ready', scheduleSet, scheduleFailed });
   console.log(`  space   : ${spaceName}`);
   console.log(`  截图    : ${shotPath}`);
   console.log(`  核验    : ${report.cleanForAuto ? '干净 ✓' : report.reasons.join('；')}`);
@@ -2143,10 +2183,14 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
       warn,
     });
   } else {
-    finish('ready', { handoff: true }, true);
+    finish('ready', { handoff: true, scheduleSet, scheduleFailed }, true);
     if (handoff) {
       await task.handOff();
-      console.log('已交还浏览器控制权（task.handOff）。请在 ego lite 窗口里点「发布」。');
+      console.log(
+        scheduleSet
+          ? '已交还浏览器控制权（task.handOff）。请在 ego lite 窗口里点「定时发布」。'
+          : '已交还浏览器控制权（task.handOff）。请在 ego lite 窗口里点「发布」。'
+      );
     }
   }
   // **不调用 task.finish()** —— finish 会关掉 space 及其所有页面，用户就点不到了。

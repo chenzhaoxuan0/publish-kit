@@ -207,8 +207,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-1 reconciled to unified cancel-only verifyDouyinArticleSchedule contract in review mode (restores 立即发布, zero schedule mutation leak); strict skip-unset.",
-      "required_tier": "optional"
+      "note": "v2.7.0 W1-①: 具体时刻 → 真填写（fill+readback，停在「定时发布」按钮前交人工点）；true / readonly_verify / verified_readonly → cancel-only 只读校验；缺省 / false → skip-unset。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 120,
+        "max_ahead_minutes": 20160,
+        "step_minutes": 1,
+        "evidence": "page_copy",
+        "note": "页面文案「支持2小时后及14天内的定时发布」（2026-11-14 实测）"
+      }
     },
     "auto_confirm_cover_crop": {
       "status": "unsupported",
@@ -295,15 +302,15 @@
     },
     {
       "id": "schedule_at",
-      "label": "发布时间（立即/定时，cancel-only 校验）",
+      "label": "发布时间（立即/定时，真填写）",
       "type": "label.radio-d4zkru + input[placeholder=\"日期和时间\"]",
       "location": "发布设置区（+2h~14d）",
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 4P-3",
-      "notes": "Wave 5A-1 收口至统一 cancel-only verifyDouyinArticleSchedule 契约（review 模式必恢复「立即发布」）；待 r20-03 live 验收"
+      "verified_round": "pk27-offline",
+      "notes": "fill+readback，停在确认前"
     },
     {
       "id": "ai_generated",

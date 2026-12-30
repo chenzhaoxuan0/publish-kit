@@ -44,7 +44,7 @@ import { findInput, fillTitle } from '../lib/paste-html.mjs';
 import { log, warn, humanDelay, abs, pickFileWithRetry, slash, waitFor } from '../lib/runtime.mjs';
 import { setDouyinArticleVisibility, verifyDouyinArticleSchedule, setDouyinArticleTopics, setDouyinArticleHeaderImage } from '../lib/form-controls.mjs';
 import { selectMusic, clearMusic, closeMusicPanel } from '../lib/douyin-music.mjs';
-import { resolveScheduleAt, selectSchedule } from '../lib/douyin-schedule.mjs';
+import { classifyScheduleSpec, fillDouyinSchedule, SCHEDULE_MODE } from '../lib/douyin-schedule.mjs';
 import * as cfg from '../lib/config.mjs';
 
 const PLATFORM = 'douyin-article';
@@ -373,13 +373,19 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     if (fieldsReport) fieldsReport.skippedUnset('visibility', 'unset');
   }
 
-  // 发布时间（Wave 5A-1 统一 cancel-only 契约）：
-  //   显式 readonly_verify / verified_readonly / true，或 review 模式（非 autoPublish 且未显式放行 allowScheduleWrite）
-  //   → 一律走 verifyDouyinArticleSchedule 恢复「立即发布」，不留定时副作用。
+  // 发布时间（v2.7.0 W1-①：**具体时刻 → 真填写**，review 模式也填）：
+  //   · 具体时刻字符串（"2027-01-01 20:00" / ISO-8601 带时区 / "20:00"）
+  //     → lib/douyin-schedule.mjs 的 resolveScheduleAt（守 ≥2h、≤14d 窗口）→ selectSchedule 真填 + 回读
+  //       → 停在「定时发布」按钮前交人工点最后的提交（**绝不自动点**）
+  //   · true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（保留兼容，不留定时副作用）
+  //   · 缺省 / false → skip-unset（零触碰）
   const rawScheduleAt = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
-  const isSchedReadonly =
-    rawScheduleAt === true || /^(readonly_verify|verified_readonly)$/i.test(String(rawScheduleAt || '').trim());
-  if (isSchedReadonly || args.verifySchedule || (rawScheduleAt !== undefined && rawScheduleAt !== '' && rawScheduleAt !== false && !args.autoPublish && args.allowScheduleWrite !== true)) {
+  const schedSrc = job?.field_sources?.schedule_at || 'args';
+  const schedMode = classifyScheduleSpec(rawScheduleAt).mode;
+  const isSchedReadonly = schedMode === SCHEDULE_MODE.READONLY;
+  const hasSchedValue = schedMode === SCHEDULE_MODE.FILL;
+  const scheduleState = { scheduleSet: false, scheduleFailed: false };
+  if (isSchedReadonly || args.verifySchedule) {
     const sv = await verifyDouyinArticleSchedule(page, { step: STEP });
     if (sv.ok) {
       log(STEP, `发布时间控件校验 ✓ 定时 radio 可选、时间输入框默认值「${sv.defaultAt}」（未改）→ 已回选「立即发布」`);
@@ -388,20 +394,21 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
       warn(STEP, `发布时间控件校验没过：${sv.why} —— 请人工在页面里核对`);
       if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'verify_only', rawScheduleAt ? String(rawScheduleAt) : 'readonly_verify', sv.why || 'verify_failed');
     }
-  } else if (rawScheduleAt !== undefined && rawScheduleAt !== '' && rawScheduleAt !== false) {
-    try {
-      const target = resolveScheduleAt(String(rawScheduleAt), { now: new Date(), minAheadMin: 120 });
-      log(STEP, `定时发布目标 ${target.target}（${target.minutesAhead} 分钟后）→ 填时间后停在任何发布按钮前`);
-      const sr = await selectSchedule(page, target.target, { step: STEP });
-      if (sr.ok) {
-        if (fieldsReport) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', target.target, sr.value);
-      } else {
-        warn(STEP, `定时发布时间没设上：${sr.reason} —— 请人工在页面里设置（或去掉 schedule_at 立即发）`);
-        if (fieldsReport) fieldsReport.failed('schedule_at', job?.field_sources?.schedule_at || 'args', target.target, sr.value, sr.reason);
-      }
-    } catch (e) {
-      warn(STEP, `schedule_at 解析失败：${e && e.message ? e.message : e} —— 保持「立即发布」，请人工确认`);
-      if (fieldsReport) fieldsReport.failed('schedule_at', job?.field_sources?.schedule_at || 'args', rawScheduleAt, null, 'schedule_parse_failed');
+  } else if (hasSchedValue) {
+    const fr = await fillDouyinSchedule(page, String(rawScheduleAt), {
+      step: STEP,
+      now: new Date(),
+      minAheadMin: 120,
+      maxAheadMin: 20160,
+    });
+    if (fr.ok) {
+      log(STEP, `定时发布已填入「${fr.target}」并回读一致（${fr.minutesAhead} 分钟后）→ 停在「定时发布」按钮前交人工点`);
+      if (fieldsReport) fieldsReport.applied('schedule_at', schedSrc, fr.target, fr.value);
+      scheduleState.scheduleSet = true;
+    } else {
+      warn(STEP, `定时发布时间没设上：${fr.reason} —— 请人工在页面里设置（**不会降级为立即发布**）`);
+      if (fieldsReport) fieldsReport.failed('schedule_at', schedSrc, fr.target || String(rawScheduleAt), fr.value || null, fr.code || 'schedule_fill_failed');
+      scheduleState.scheduleFailed = true;
     }
   } else {
     if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
@@ -503,6 +510,9 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
       fieldsReport.skippedUnset('ai_generated', 'unset');
     }
   }
+
+  // 驱动返回对象：定时稿状态（v2.7.0 W1-① 契约：scheduleSet / scheduleFailed）
+  return { ...scheduleState, schedule_at: scheduleState.scheduleSet ? 'set' : scheduleState.scheduleFailed ? 'failed' : 'unset' };
 }
 
 // ⚠ 导入即跑是平台脚本的惯例；验证脚本先置 globalThis.__OP_NO_AUTORUN = true → 这里只导函数、不跑填单

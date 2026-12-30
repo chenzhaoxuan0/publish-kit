@@ -228,8 +228,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): cancel-only verifyDouyinSchedule (label.radio-d4zkru 定时发布 -> .date-picker-ioPchj + .semi-datepicker -> 恢复立即发布), strict skip-unset, ready for r20-01 live verification.",
-      "required_tier": "optional"
+      "note": "v2.7.0 W1-②: 具体时刻 → 真填写（fill+readback，停在「定时发布」按钮前交人工点，定时稿绝不自动提交）；true / readonly_verify / verified_readonly → cancel-only verifyDouyinSchedule 只读校验（label.radio-d4zkru 定时发布 -> .date-picker-ioPchj + .semi-datepicker -> 恢复立即发布）；缺省 / false → skip-unset。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 120,
+        "max_ahead_minutes": 20160,
+        "step_minutes": 1,
+        "evidence": "page_copy",
+        "note": "页面文案「支持2小时后及14天内的定时发布」（2026-11-14 实测）"
+      }
     },
     "visibility": {
       "status": "optional",
@@ -417,15 +424,15 @@
     },
     {
       "id": "schedule_at",
-      "label": "定时发布（立即/定时，cancel-only 校验）",
+      "label": "定时发布（立即/定时，真填写）",
       "type": "label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker",
       "location": "发布设置区",
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 4P-3",
-      "notes": "Wave 5A-1 offline implemented: verifyDouyinSchedule 只读校验并恢复「立即发布」；待 r20-01 live 验收"
+      "verified_round": "pk27-offline",
+      "notes": "fill+readback，停在确认前"
     },
     {
       "id": "paid_switch",
