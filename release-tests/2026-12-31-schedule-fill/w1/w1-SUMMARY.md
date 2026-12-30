@@ -60,11 +60,12 @@
 | publish-kit | `76b74e1` | feat(schedule): shipinhao.video（导出 + 证据笔记） |
 | publish-kit | `351677f` | feat(schedule): 头条×2 + 视频号 live 实测通过（导出 + live 证据笔记） |
 | publish-kit | `551f3e2` | docs(matrix): 能力矩阵派生产物 |
+| publish-kit | `0fa8959` | docs(matrix): README 能力总览块随矩阵同步（生成器机械产物，README_DRIFT 门禁要求） |
 
 ## 6. 开放问题（给 W2 / 主控）
 
-1. **README 的覆盖率表**：sync 会自动把嵌套仓 README 的覆盖率重写成 191/236（toutiao.article 8/9 → 9/9），
-   按「不碰 W2 的 README」红线**没有提交** → 集成时跑一次 sync 即可带上（README 里那几行是生成器写的机械产物）。
+1. **README 覆盖率表已提交**：sync 会把嵌套仓 README 的覆盖率重写成 191/236（toutiao.article 8/9 → 9/9），
+   这几行是生成器机械产物且被 `README_DRIFT` 门禁要求，已随 `0fa8959` 单独提交（只动了生成块，**没碰 W2 的任何手写 README 文字**）。
 2. **头条「定时发布」弹窗主按钮**：视频页的「定时发布」到底是「只上时间」还是「按该时间提交」，
    本轮按红线**保守不点**。若 owner 愿意承担一次可撤回的验证（用测试号 + 测试视频），可在拿到证据后
    把 `lib/toutiao-schedule.mjs` 打开成「点了主按钮再回读页脚」的路径。
