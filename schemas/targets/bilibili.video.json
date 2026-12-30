@@ -25,7 +25,15 @@
     "body_max": 2000,
     "tags_max": 10,
     "forbid_url": false,
-    "forbid_contact": false
+    "forbid_contact": false,
+    "tag_max_len": 20,
+    "video": {
+      "max_bytes_note": "16GB（粉丝≥1000自动解锁64GB）",
+      "max_duration_s": 36000,
+      "recommended_px": "1920x1080 / 3840x2160",
+      "max_px": "8192x4320",
+      "source_evidence": "live_probe_2026-12-30"
+    }
   },
   "assets": {
     "video": {
@@ -80,7 +88,7 @@
           ],
           "recommended_aspect": "4:3",
           "recommended_px": "1200x900",
-          "min_px": null,
+          "min_px": "1200x900",
           "formats": [
             "png",
             "jpg",
@@ -88,8 +96,9 @@
           ],
           "max_bytes": null,
           "aspect_check_severity": "none",
-          "verified_status": "pending_live_verify",
-          "note": "驱动缺主封面硬抛。待实机核验 B站上传页当前是否新增/推荐 16:10 或竖版封面槽位。"
+          "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
+          "note": "驱动缺主封面硬抛。实测仅 2 槽（4:3 首页推荐 + 16:9 个人空间），无 16:10 或竖版；「双比例同步改动」勾选框仍存在。"
         },
         {
           "slot_id": "space_page",
@@ -111,6 +120,7 @@
           "max_bytes": null,
           "aspect_check_severity": "none",
           "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
           "note": "双槽上传前需取消双比例同步改动勾选；仅提供主图时走单槽上传。"
         }
       ]
@@ -153,7 +163,9 @@
         "example": "#话题",
         "no_spaces": true
       },
-      "no_spaces_severity": "warning"
+      "no_spaces_severity": "warning",
+      "item_max_len": 20,
+      "source_evidence": "live_probe_2026-12-30"
     },
     "collection": {
       "status": "optional",

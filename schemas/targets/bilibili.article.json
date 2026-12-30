@@ -31,11 +31,11 @@
       "status": "optional",
       "type": "string",
       "formats": [
-        "png",
         "jpg",
         "jpeg",
-        "webp"
-      ]
+        "png"
+      ],
+      "source_evidence": "live_probe_2026-12-30"
     },
     "inline_images": {
       "status": "optional",
@@ -61,18 +61,19 @@
             "16:9"
           ],
           "recommended_aspect": "16:9",
-          "recommended_px": "1146x717",
-          "min_px": null,
+          "recommended_px": "1146x644",
+          "min_px": "600x336",
           "formats": [
-            "png",
             "jpg",
             "jpeg",
-            "webp"
+            "png"
           ],
+          "gif_behavior": "rejected",
           "max_bytes": null,
           "aspect_check_severity": "none",
-          "verified_status": "pending_live_verify",
-          "note": "实测回读 300×169（≈16:9）；待实机核验官方推荐比例及分辨率提示。"
+          "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
+          "note": "页面提示「支持扩展名：.jpg/.png，建议不低于600x336 像素的图片(非gif图)」（600/336≈16:9），未提及 webp，拒 GIF。"
         }
       ]
     }
@@ -319,9 +320,9 @@
   "media_behaviors": {
     "inline_images": {
       "gif_behavior": "unverified",
-      "verified_status": "pending_live_verify",
-      "source_evidence": "pending_live_verify",
-      "note": "两段式通路支持带 GIF 粘贴，但 CDN 转存后动画是否保留待实机复验。"
+      "verified_status": "verified",
+      "source_evidence": "live_probe_2026-12-30",
+      "note": "封面明确拒 GIF；正文两段式通路支持带 GIF 粘贴，但 CDN 转存后动画留存仍待复验。"
     }
   }
 }

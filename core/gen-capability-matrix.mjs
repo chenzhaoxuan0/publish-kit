@@ -587,14 +587,15 @@ export function renderUpstreamPrepMarkdown(res) {
   lines.push('- `shipinhao.video`：短标题 ≤16 字，禁含 `-` / `#` / `，` / `,`；正文 ≤1000 字。');
   lines.push('- `zhihu.video`：**强制横版 16:9**（兼容旧键 `cover_3x4` 仍要求 16:9）；视频 ≥100KB。');
   lines.push('- `bilibili.video` / `douyin.video`：标签避免含空格（防拆 chip / 丢标签）。');
-  lines.push('- `youtube.video`：缩略图 16:9 且 **≤2MB（2,097,152 B）**。');
+  lines.push('- `youtube.video`：缩略图 16:9，API/桌面上限 **50 MiB（52,428,800 B）**（Movies/移动端兼容建议 **≤2 MiB**），最小宽 640px；`tags` 总字符 ≤500（含逗号，带空格标签 +2 引号）。');
   lines.push('');
   lines.push('### 长文（`longform`）');
   lines.push('- 通用母插图建议：**PNG / JPG**、宽 **≤1440px**、单张 API 硬上限 **≤1MB**（转码安全目标线 **900KB**），并按正文顺序附本地副本。');
   lines.push('- `wechat.article`：API 草稿通道必填封面（3.35:1 拼图 = 左 1:1 + 右 2.35:1）；作者名 ≤8 字；拒静态 WebP。');
   lines.push('- `zhihu.article`：封面强制横版 16:9（仅 PNG/JPG/JPEG）；正文含图须附同序等量本地图。');
-  lines.push('- `toutiao.article`：标题 `2~30` 字；`cover_mode="triple"` 时必须提供恰好 3 张封面。');
-  lines.push('- `weibo.article`：编辑器实测拒收 PNG+GIF 混排；导语 ≤44 字。');
+  lines.push('- `toutiao.article`：标题 `2~30` 字；封面推荐 `4:3`（`jpg/png`，≤20MB）；`cover_mode="triple"` 时必须提供恰好 3 张封面。');
+  lines.push('- `weibo.article`：封面建议 `16:9`（`jpg/png/gif`，≤20MB，无 `webp`）；编辑器实测拒收 PNG+GIF 混排；导语 ≤44 字。');
+  lines.push('- `bilibili.article`：封面 `16:9`（`≥600×336`，`jpg/png`，无 `webp`，拒 GIF）。');
   lines.push('');
   lines.push('## 2. 全 22 目标封面比例与最小必填总表');
   lines.push('');

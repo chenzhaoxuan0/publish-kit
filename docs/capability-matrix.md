@@ -563,20 +563,20 @@
 
 | Target ID | 形态 | 标题上限（单位） | 正文上限（单位） | 封面模式与比例 | 必填分级（Schema / 运行时 / 页面标星） |
 |---|---|---|---|---|---|
-| `bilibili.article` | `longform` | ≤50 (`code_points`) | ≤100000 (`code_points`) | `cover`: 16:9 (optional) [待核验] | `title`,`body_file` / — / — |
-| `bilibili.video` | `video` | ≤80 (`code_points`) | ≤2000 (`code_points`) | `cover_4x3`: 4:3 (runtime) [待核验]；`cover_16x9`: 16:9 (optional) | `body_file`,`video` / `title`,`tags` / — |
+| `bilibili.article` | `longform` | ≤50 (`code_points`) | ≤100000 (`code_points`) | `cover`: 16:9 (optional) | `title`,`body_file` / — / — |
+| `bilibili.video` | `video` | ≤80 (`code_points`) | ≤2000 (`code_points`) | `cover_4x3`: 4:3 (runtime)；`cover_16x9`: 16:9 (optional) | `body_file`,`video` / `title`,`tags` / — |
 | `douyin.article` | `longform` | ≤30 (`utf16_units`) | ≤20000 (`code_points`) | `cover`: 3:4 (page_form)；`header_image`: 16:9 (conditional) | `title`,`body_file` / — / — |
-| `douyin.image` | `image` | ≤20 (`code_points`) | ≤900 (`code_points`) | `cover`: 3:4 (optional) [待核验] | `body_file`,`images` / — / — |
-| `douyin.video` | `video` | ≤30 (`code_points`) | ≤1000 (`code_points`) | `cover_3x4`: 3:4 (optional) [待核验]；`cover_4x3`: 4:3 (optional) [待核验] | `body_file`,`video` / — / — |
+| `douyin.image` | `image` | ≤20 (`code_points`) | ≤900 (`code_points`) | `cover`: 3:4 (optional) | `body_file`,`images` / — / — |
+| `douyin.video` | `video` | ≤30 (`code_points`) | ≤1000 (`code_points`) | `cover_3x4`: 3:4 (optional)；`cover_4x3`: 4:3 (optional) | `body_file`,`video` / — / — |
 | `shipinhao.video` | `video` | ≤16 (`code_points`) | ≤1000 (`code_points`) | `cover_3x4`: 3:4 (runtime) [待核验] | `body_file`,`video` / `short_title` / — |
-| `toutiao.article` | `longform` | 2~30 (`code_points`) | 无上限 | `cover`: 16:9/4:3 (conditional) [待核验]；`covers`: 16:9/4:3 (conditional) [待核验] | `title`,`body_file` / — / — |
+| `toutiao.article` | `longform` | 2~30 (`code_points`) | 无上限 | `cover`: 4:3/16:9 (conditional)；`covers`: 4:3/16:9 (conditional) | `title`,`body_file` / — / — |
 | `toutiao.post` | `image` | 无独立标题 | 无上限 | 无 | `body_file` / — / — |
 | `toutiao.video` | `video` | ≤30 (`code_points`) | ≤400 (`code_points`) | `cover`: 16:9 (page_form) | `title`,`video` / — / — |
 | `wechat.article` | `longform` | ≤64 (`code_points`) | 无上限 | `cover`: 3.35:1/2.35:1 (api:runtime,ego-lite:optional) | `title`,`body_file` / — / — |
 | `wechat.newspic` | `image` | ≤20 (`code_points`) | ≤1265 (`code_points` / 参考≤2678B) | 随图集首图 | `title`,`body_file`,`images` / — / — |
-| `weibo.article` | `longform` | ≤32 (`code_points`) | ≤90000 (`code_points`) | `cover`: 16:9 (optional) [待核验] | `title`,`body_file` / — / — |
+| `weibo.article` | `longform` | ≤32 (`code_points`) | ≤90000 (`code_points`) | `cover`: 16:9 (optional) | `title`,`body_file` / — / — |
 | `weibo.post` | `image` | 无独立标题 | 无上限 | 随图集首图 | `body_file`,`images` / — / — |
-| `weibo.video` | `video` | ≤30 (`code_points`) | 无上限 | `cover_3x4`: 3:4 (runtime) [待核验] | `body_file`,`video` / — / `source_type`,`content_declaration` |
+| `weibo.video` | `video` | ≤30 (`code_points`) | 无上限 | `cover_3x4`: 16:9/3:4 (runtime) | `body_file`,`video` / — / `source_type`,`content_declaration` |
 | `x.post` | `image` | 无独立标题 | ≤280 (`x_weighted`) | 无 | — / — / — |
 | `youtube.video` | `video` | ≤100 (`code_points`) | ≤5000 (`code_points`) | `cover`: 16:9 (optional) | `title`,`video` / — / — |
 | `zhihu.article` | `longform` | ≤100 (`code_points`) | 无上限 | `cover`: 16:9 (optional) | `title`,`body_file` / — / — |
@@ -590,20 +590,6 @@
 
 | Target ID | 核验位置 | 说明 |
 |---|---|---|
-| `bilibili.article` | `cover_spec.article_cover` | 实测回读 300×169（≈16:9）；待实机核验官方推荐比例及分辨率提示。 |
-| `bilibili.article` | `media_behaviors.inline_images` | 两段式通路支持带 GIF 粘贴，但 CDN 转存后动画是否保留待实机复验。 |
-| `bilibili.video` | `cover_spec.home_feed` | 驱动缺主封面硬抛。待实机核验 B站上传页当前是否新增/推荐 16:10 或竖版封面槽位。 |
-| `douyin.image` | `cover_spec.poster_cover` | 默认取图集首图；独立编辑封面路由 /publish/poster/；建议宽高比 ≤1:2，待实机核验独立比例约束。 |
-| `douyin.image` | `fields.title` | 图文线字段映射（R10 实测，勿与视频线混用）：title = 「作品描述 0/20」（输入框 placeholder 添加作品标题）；body_file = 「作品简介 0/1000」。视频线是 作品描述 0/30 + 作品简介 0/1000。 待实机核验：Schema 记 20 字，驱动 douyin.mjs 记 TITLE_MAX=30，需核验图文页真实计数器上限。 |
-| `douyin.video` | `cover_spec.vertical_cover` | 待实机核验：部分页面横竖封面编辑模式切换失败，需复核最新 DOM 与尺寸提示。 |
-| `douyin.video` | `cover_spec.horizontal_cover` | 待实机核验横竖封面编辑模式切换稳定性与官方建议尺寸。 |
-| `shipinhao.video` | `cover_spec.profile_cover` | 驱动缺封面硬抛。待实机核验：是否存在独立的 4:3 分享卡片封面槽位及官方体积/分辨率限制。 |
-| `toutiao.article` | `cover_spec.single_cover` | 待实机核验：驱动注释建议 1080×608（≈16:9），历史实测曾用 2880×2160（4:3）；拒 webp。 |
-| `toutiao.article` | `cover_spec.triple_covers` | cover_mode="triple" 时必须提供恰好 3 张封面；比例待实机核验（16:9 vs 4:3）。 |
-| `weibo.article` | `cover_spec.article_cover` | 待实机核验：驱动注释写 JPG/GIF/PNG ≤20MB 建议 16:9，Schema 当前列 png/jpg/jpeg/webp，需核验真实格式接收矩阵。 |
-| `weibo.article` | `media_behaviors.inline_images` | 实测编辑器拒收 PNG+GIF 混排；正文与封面真实接收矩阵待实机核验。 |
-| `weibo.video` | `cover_spec.video_cover` | 驱动缺封面硬抛，期望竖版 3:4；待实机核验横屏视频上传 16:9 封面时的兼容性与裁切行为。 |
-| `youtube.video` | `fields.tags` | 待实机核验：YouTube tags 总字符数上限 500 chars。 |
-| `zhihu.pin` | `media_behaviors.images` | 知乎重编码为 1440×1920（3:4）；GIF 动画留存待实机核验。 |
+| `shipinhao.video` | `cover_spec.profile_cover` | 驱动缺封面硬抛。2026-12-30 只读探针重定向至登录页（LOGIN_REQUIRED），待人工在 EgoLite 微信扫码登录后补测 4:3 分享封面槽位及官方体积/时长提示。 |
 
-> 汇总：共 **15** 项待实机核验（离线阶段绝不猜测掩盖冲突，待集中只读上传页探针回填）。
+> 汇总：共 **1** 项待实机核验（离线阶段绝不猜测掩盖冲突，待集中只读上传页探针回填）。

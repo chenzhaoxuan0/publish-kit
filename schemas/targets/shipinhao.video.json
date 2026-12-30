@@ -80,7 +80,8 @@
           "max_bytes": null,
           "aspect_check_severity": "none",
           "verified_status": "pending_live_verify",
-          "note": "驱动缺封面硬抛。待实机核验：是否存在独立的 4:3 分享卡片封面槽位及官方体积/分辨率限制。"
+          "note": "驱动缺封面硬抛。2026-12-30 只读探针重定向至登录页（LOGIN_REQUIRED），待人工在 EgoLite 微信扫码登录后补测 4:3 分享封面槽位及官方体积/时长提示。",
+          "source_evidence": "pending_live_verify"
         }
       ]
     }

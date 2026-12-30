@@ -26,7 +26,21 @@
     "body_warn": 900,
     "tags_max": 5,
     "forbid_url": false,
-    "forbid_contact": true
+    "forbid_contact": true,
+    "video": {
+      "max_bytes_note": "16GB",
+      "max_duration_s": 3600,
+      "recommended_aspects": [
+        "16:9",
+        "9:16",
+        "3:4",
+        "4:3",
+        "9:19.5"
+      ],
+      "title_max": 30,
+      "body_max": 1000,
+      "source_evidence": "live_probe_2026-12-30"
+    }
   },
   "assets": {
     "video": {
@@ -84,13 +98,17 @@
           "formats": [
             "png",
             "jpg",
-            "jpeg"
+            "jpeg",
+            "bmp",
+            "webp",
+            "tif"
           ],
           "max_bytes": null,
           "aspect_check_severity": "none",
           "same_source_warning": "竖 3:4 与横 4:3 请避免同源简单裁剪，易被平台判定「封面不佳」。",
-          "verified_status": "pending_live_verify",
-          "note": "待实机核验：部分页面横竖封面编辑模式切换失败，需复核最新 DOM 与尺寸提示。"
+          "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
+          "note": "独立双槽（横 4:3 160×120 + 竖 3:4 90×120），无 16:9，禁 GIF。failed: cover DOM 根因：外层 10 个同名节点、弹窗内「设置竖封面」同时出现在非 button 顶部切换标签与底部 button.primary-RstHX_、弹窗含 4 个 semi-upload-hidden-input*。"
         },
         {
           "slot_id": "horizontal_cover",
@@ -107,13 +125,17 @@
           "formats": [
             "png",
             "jpg",
-            "jpeg"
+            "jpeg",
+            "bmp",
+            "webp",
+            "tif"
           ],
           "max_bytes": null,
           "aspect_check_severity": "none",
           "same_source_warning": "竖 3:4 与横 4:3 请避免同源简单裁剪，易被平台判定「封面不佳」。",
-          "verified_status": "pending_live_verify",
-          "note": "待实机核验横竖封面编辑模式切换稳定性与官方建议尺寸。"
+          "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
+          "note": "独立双槽（横 4:3 + 竖 3:4），无 16:9，禁 GIF；驱动修 failed: cover 需区分顶部标签容器与底部 primary-RstHX_ 按钮并按激活槽位限定 file input 作用域。"
         }
       ]
     }

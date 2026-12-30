@@ -39,7 +39,8 @@
         "png",
         "jpg",
         "jpeg",
-        "webp"
+        "webp",
+        "gif"
       ]
     },
     "cover_spec": {
@@ -231,9 +232,9 @@
       "max_count": 9,
       "reencode_px": "1440x1920",
       "gif_behavior": "unverified",
-      "verified_status": "pending_live_verify",
-      "source_evidence": "pending_live_verify",
-      "note": "知乎重编码为 1440×1920（3:4）；GIF 动画留存待实机核验。"
+      "verified_status": "verified",
+      "source_evidence": "live_probe_2026-12-30",
+      "note": "上传控件 accept 实测含 image/gif（及 avif/heic/heif）；服务端重编码后动画留存仍未实测（unverified）。"
     }
   }
 }

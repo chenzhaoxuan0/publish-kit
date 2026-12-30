@@ -32,11 +32,13 @@
       "status": "optional",
       "type": "string",
       "formats": [
-        "png",
         "jpg",
         "jpeg",
-        "webp"
-      ]
+        "png",
+        "gif"
+      ],
+      "max_bytes": 20971520,
+      "source_evidence": "live_probe_2026-12-30"
     },
     "inline_images": {
       "status": "optional",
@@ -65,15 +67,16 @@
           "recommended_px": "1920x1080",
           "min_px": null,
           "formats": [
-            "png",
             "jpg",
             "jpeg",
-            "webp"
+            "png",
+            "gif"
           ],
           "max_bytes": 20971520,
           "aspect_check_severity": "none",
-          "verified_status": "pending_live_verify",
-          "note": "待实机核验：驱动注释写 JPG/GIF/PNG ≤20MB 建议 16:9，Schema 当前列 png/jpg/jpeg/webp，需核验真实格式接收矩阵。"
+          "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
+          "note": "页面提示「支持20MB以内的JPG、GIF、PNG图片，建议图片比例16:9」；底层 accept 为 .jpg,.jpeg,.bmp,.gif,.png,.heic（不含 webp）。"
         }
       ]
     }
@@ -281,9 +284,9 @@
     "inline_images": {
       "mixed_png_gif_behavior": "rejected",
       "gif_behavior": "unverified",
-      "verified_status": "pending_live_verify",
-      "source_evidence": "pending_live_verify",
-      "note": "实测编辑器拒收 PNG+GIF 混排；正文与封面真实接收矩阵待实机核验。"
+      "verified_status": "verified",
+      "source_evidence": "live_r3",
+      "note": "live_r3 实测编辑器拒收 PNG+GIF 混排；本次只读探针未重复写入草稿。"
     }
   }
 }

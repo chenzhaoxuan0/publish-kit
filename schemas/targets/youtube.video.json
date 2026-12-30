@@ -46,8 +46,10 @@
       ],
       "aspect": "16:9",
       "note": "thumbnails.set: <=2MB, recommended 1280x720 (16:9).",
-      "max_bytes": 2097152,
-      "source_evidence": "schema_verified"
+      "max_bytes": 52428800,
+      "source_evidence": "official_docs_2026-12-30",
+      "recommended_max_bytes": 2097152,
+      "min_width_px": 640
     },
     "subtitles": {
       "status": "optional",
@@ -73,16 +75,19 @@
           ],
           "recommended_aspect": "16:9",
           "recommended_px": "1280x720",
-          "min_px": null,
+          "min_px": "640x360",
+          "min_width_px": 640,
           "formats": [
             "jpg",
             "jpeg",
             "png"
           ],
-          "max_bytes": 2097152,
+          "max_bytes": 52428800,
+          "recommended_max_bytes": 2097152,
           "aspect_check_severity": "error",
           "verified_status": "verified",
-          "note": "YouTube Data API v3 thumbnails.set 硬上限 2MB（2,097,152 B），推荐 1280×720（16:9）。"
+          "source_evidence": "official_docs_2026-12-30",
+          "note": "API/桌面端上限 50 MiB（52,428,800 B）；Movies 分类及手机 App 端仍限 2 MiB（2,097,152 B，作兼容告警线）；最小宽 640px。"
         }
       ]
     }
@@ -119,16 +124,16 @@
       "status": "optional",
       "type": "string[]",
       "readback": true,
-      "total_chars_max": 500,
-      "verified_status": "pending_live_verify",
-      "source_evidence": "pending_live_verify",
-      "note": "待实机核验：YouTube tags 总字符数上限 500 chars。",
+      "verified_status": "verified",
+      "source_evidence": "official_docs_2026-12-30",
+      "note": "官方上限：tags 总字符数 ≤500（含逗号分隔符，含空格的标签额外 +2 双引号字符）。",
       "required_tier": "optional",
       "tags_format": {
         "style": "hash",
         "example": "#话题",
         "no_spaces": false
-      }
+      },
+      "total_max_chars": 500
     },
     "category_id": {
       "status": "optional",
@@ -408,13 +413,15 @@
       "source_evidence": "schema_verified"
     },
     "cover": {
-      "max_bytes": 2097152,
+      "max_bytes": 52428800,
+      "recommended_max_bytes": 2097152,
+      "min_width_px": 640,
       "formats": [
         "jpg",
         "jpeg",
         "png"
       ],
-      "source_evidence": "schema_verified"
+      "source_evidence": "official_docs_2026-12-30"
     }
   }
 }

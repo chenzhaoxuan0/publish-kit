@@ -486,12 +486,20 @@ export function solveCoverSet(specs, { mode = 'recommended' } = {}) {
     const safeZoneNote =
       bestRatio === '9:16' ? '9:16 建议将关键视觉与标题置于居中 3:4 安全区（上下各留 12.5%）。' : null;
 
+    const recMaxBytes = coveredItems.reduce(
+      (acc, it) =>
+        Number.isFinite(it.slot.recommended_max_bytes) && it.slot.recommended_max_bytes > 0
+          ? (acc === null ? it.slot.recommended_max_bytes : Math.min(acc, it.slot.recommended_max_bytes))
+          : acc,
+      null
+    );
     chosen.push({
       file,
       aspect: bestRatio,
       recommended_px: pickRecommendedPx(bestRatio, coveredItems),
       formats: intersectFormats(coveredItems),
       max_bytes: minMaxBytes(coveredItems),
+      ...(recMaxBytes !== null ? { recommended_max_bytes: recMaxBytes } : {}),
       covers: coveredItems.map((it) => ({
         target: it.target,
         slot_id: it.slot.slot_id,
@@ -893,7 +901,7 @@ export function planPrep({
         example: f.tags_format?.example || '#话题',
         no_spaces: Boolean(f.tags_format?.no_spaces),
         max_items: f.max_items ?? s.limits?.tags_max ?? null,
-        ...(f.total_chars_max ? { total_chars_max: f.total_chars_max } : {}),
+        ...(f.total_max_chars || f.total_chars_max ? { total_max_chars: f.total_max_chars || f.total_chars_max } : {}),
         ...(f.verified_status === 'pending_live_verify' ? { verified_status: 'pending_live_verify' } : {}),
       };
     })
@@ -976,7 +984,9 @@ export function formatPrepMarkdown(plan) {
     lines.push('|---|---|---|---|---|---|---|');
     for (const f of plan.covers.files) {
       const cov = f.covers.map((c) => `\`${c.target}\`(${c.label}/${c.required_tier})`).join(' + ');
-      const maxStr = f.max_bytes ? `≤${Math.round(f.max_bytes / 1024)}KB` : '—';
+      const maxStr = f.max_bytes
+        ? `≤${Math.round(f.max_bytes / 1024)}KB${f.recommended_max_bytes ? `（兼容≤${Math.round(f.recommended_max_bytes / 1024)}KB）` : ''}`
+        : '—';
       const tips = [
         f.crop_zones ? `双区裁切: ${f.crop_zones.map((z) => `${z.position} ${z.ratio}`).join(' + ')}` : '',
         f.same_source_warning || '',
@@ -1003,7 +1013,7 @@ export function formatPrepMarkdown(plan) {
       const extra = [
         t.max_items ? `≤${t.max_items} 个` : '',
         t.no_spaces ? '禁含空格' : '',
-        t.total_chars_max ? `总字符≤${t.total_chars_max}` : '',
+        t.total_max_chars ? `总字符≤${t.total_max_chars}（含逗号/空格+2引号）` : '',
         t.verified_status === 'pending_live_verify' ? '待实机核验' : '',
       ].filter(Boolean).join('，');
       lines.push(`- \`${t.target}\`（\`${t.field}\`）：\`${t.example}\`（${extra || t.style}）`);

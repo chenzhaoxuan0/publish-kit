@@ -30,7 +30,24 @@
     "images_max": 35,
     "tags_max": 5,
     "forbid_url": false,
-    "forbid_contact": true
+    "forbid_contact": true,
+    "images": {
+      "max_count": 35,
+      "max_bytes": 52428800,
+      "recommended_aspects": [
+        "3:4",
+        "4:3"
+      ],
+      "max_aspect_ratio_hint": "1:2",
+      "formats": [
+        "jpg",
+        "jpeg",
+        "png",
+        "webp"
+      ],
+      "gif_behavior": "rejected",
+      "source_evidence": "live_probe_2026-12-30"
+    }
   },
   "assets": {
     "images": {
@@ -68,8 +85,9 @@
           ],
           "max_bytes": null,
           "aspect_check_severity": "none",
-          "verified_status": "pending_live_verify",
-          "note": "默认取图集首图；独立编辑封面路由 /publish/poster/；建议宽高比 ≤1:2，待实机核验独立比例约束。"
+          "verified_status": "verified",
+          "note": "默认取图集首图；独立编辑封面路由 /publish/poster/；推荐 3:4 或 4:3，建议宽高比 ≤1:2，拒 GIF。",
+          "source_evidence": "live_probe_2026-12-30"
         }
       ]
     }
@@ -82,9 +100,9 @@
       "unit": "code_points",
       "nullable": true,
       "readback": true,
-      "note": "图文线字段映射（R10 实测，勿与视频线混用）：title = 「作品描述 0/20」（输入框 placeholder 添加作品标题）；body_file = 「作品简介 0/1000」。视频线是 作品描述 0/30 + 作品简介 0/1000。 待实机核验：Schema 记 20 字，驱动 douyin.mjs 记 TITLE_MAX=30，需核验图文页真实计数器上限。",
-      "verified_status": "pending_live_verify",
-      "source_evidence": "pending_live_verify",
+      "note": "页面标题/作品描述计数器实测 0/20（上限为 20，非 30）；驱动 douyin.mjs TITLE_MAX 已修正为 20。",
+      "verified_status": "verified",
+      "source_evidence": "live_probe_2026-12-30",
       "required_tier": "optional",
       "overflow_behavior": "reject"
     },
@@ -411,11 +429,17 @@
   "media_behaviors": {
     "images": {
       "max_count": 35,
+      "max_bytes": 52428800,
       "max_bytes_note": "50MB",
-      "gif_behavior": "rejected",
+      "recommended_aspects": [
+        "3:4",
+        "4:3"
+      ],
       "recommended_aspect_max_ratio": "1:2",
-      "source_evidence": "live_r10",
-      "note": "明确拒收 GIF；建议单图宽高比 ≤1:2。"
+      "max_aspect_ratio_hint": "1:2",
+      "gif_behavior": "rejected",
+      "source_evidence": "live_probe_2026-12-30",
+      "note": "最多 35 张，单图 ≤50MB；明确拒收 GIF；建议宽高比 ≤1:2，推荐 3:4 或 4:3。"
     }
   }
 }

@@ -24,7 +24,11 @@
     "title_max": 30,
     "recommended_max_mb": 35,
     "forbid_url": false,
-    "forbid_contact": false
+    "forbid_contact": false,
+    "video": {
+      "recommended_max_bytes_note": "15GB，建议≥1080p且时长≥1分钟",
+      "source_evidence": "live_probe_2026-12-30"
+    }
   },
   "assets": {
     "video": {
@@ -65,20 +69,24 @@
           "label": "视频封面",
           "required_tier": "runtime",
           "supported_aspects": [
+            "16:9",
             "3:4"
           ],
-          "recommended_aspect": "3:4",
-          "recommended_px": "1080x1440",
+          "recommended_aspect": "16:9",
+          "recommended_px": "1920x1080",
           "min_px": null,
           "formats": [
-            "png",
             "jpg",
-            "jpeg"
+            "jpeg",
+            "png",
+            "bmp",
+            "gif"
           ],
           "max_bytes": null,
           "aspect_check_severity": "none",
-          "verified_status": "pending_live_verify",
-          "note": "驱动缺封面硬抛，期望竖版 3:4；待实机核验横屏视频上传 16:9 封面时的兼容性与裁切行为。"
+          "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
+          "note": "驱动缺封面硬抛。单槽按视频朝向兼容：上传 16:9 横屏视频后封面框原生渲染 200×113（16:9），无强制 3:4 限制；accept 含 jpg/jpeg/bmp/gif/png。"
         }
       ]
     }

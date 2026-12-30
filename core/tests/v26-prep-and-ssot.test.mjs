@@ -131,24 +131,75 @@ test('v2.6 validator: x_weighted, youtube 2MB cover, toutiao min_len+triple, wec
     }));
     assert.equal(validateBundle(xOk, { stateless: true }).ok, true);
 
-    // 2. youtube.video cover > 2MB
+    // 2. youtube.video cover: >2 MiB warns (compat), >50 MiB errors (hard limit), tags >500 chars errors
     writeMp4Stub(path.join(tmp, 'media', 'clip.mp4'), 256);
-    const bigPng = path.join(tmp, 'media', 'big.png');
-    fs.writeFileSync(bigPng, Buffer.concat([fixturePng(160, 90), Buffer.alloc(2 * 1024 * 1024 + 64)]));
-    const ytFile = path.join(tmp, 'yt.json');
-    fs.writeFileSync(ytFile, JSON.stringify({
+    const warnPng = path.join(tmp, 'media', 'warn3mb.png');
+    fs.writeFileSync(warnPng, Buffer.concat([fixturePng(160, 90), Buffer.alloc(3 * 1024 * 1024)]));
+    const ytWarnFile = path.join(tmp, 'yt-warn.json');
+    fs.writeFileSync(ytWarnFile, JSON.stringify({
       schema_version: '2.0',
       targets: {
         'youtube.video': {
           enabled: true,
-          assets: { video: 'media/clip.mp4', cover: 'media/big.png' },
+          assets: { video: 'media/clip.mp4', cover: 'media/warn3mb.png' },
           fields: { title: 'Test Video', privacy_status: 'private' },
         },
       },
     }));
-    const rYt = validateBundle(ytFile, { stateless: true });
-    assert.equal(rYt.ok, false);
-    assert.ok(rYt.issues.some((i) => i.target === 'youtube.video' && i.rule === 'max_bytes'));
+    const rYtWarn = validateBundle(ytWarnFile, { stateless: true });
+    assert.equal(rYtWarn.ok, true, JSON.stringify(rYtWarn.issues));
+    assert.ok(rYtWarn.issues.some((i) => i.target === 'youtube.video' && i.rule === 'recommended_max_bytes_exceeded' && i.severity === 'warning'));
+
+    const bigPng = path.join(tmp, 'media', 'big51mb.png');
+    fs.writeFileSync(bigPng, Buffer.concat([fixturePng(160, 90), Buffer.alloc(50 * 1024 * 1024 + 64)]));
+    const ytBigFile = path.join(tmp, 'yt-big.json');
+    fs.writeFileSync(ytBigFile, JSON.stringify({
+      schema_version: '2.0',
+      targets: {
+        'youtube.video': {
+          enabled: true,
+          assets: { video: 'media/clip.mp4', cover: 'media/big51mb.png' },
+          fields: { title: 'Test Video', privacy_status: 'private' },
+        },
+      },
+    }));
+    const rYtBig = validateBundle(ytBigFile, { stateless: true });
+    assert.equal(rYtBig.ok, false);
+    assert.ok(rYtBig.issues.some((i) => i.target === 'youtube.video' && i.rule === 'max_bytes' && i.severity === 'error'));
+
+    // YouTube tags total_max_chars: 500 (including commas and +2 quotes for tags with spaces)
+    // 10 tags of 48 chars with a space -> 10*(48+2) + 9 commas = 509 > 500
+    const ytTagsFile = path.join(tmp, 'yt-tags.json');
+    const spacedTag = 'a b' + 'c'.repeat(45); // len 48, has space -> 50
+    fs.writeFileSync(ytTagsFile, JSON.stringify({
+      schema_version: '2.0',
+      targets: {
+        'youtube.video': {
+          enabled: true,
+          assets: { video: 'media/clip.mp4' },
+          fields: { title: 'Test Tags', privacy_status: 'private', tags: Array.from({ length: 10 }, (_, i) => `${i}${spacedTag.slice(1)}`) },
+        },
+      },
+    }));
+    const rYtTags = validateBundle(ytTagsFile, { stateless: true });
+    assert.equal(rYtTags.ok, false);
+    assert.ok(rYtTags.issues.some((i) => i.target === 'youtube.video' && i.rule === 'tags_total_max_chars' && i.severity === 'error'));
+
+    // weibo.article & bilibili.article reject webp cover after Phase 4 live probe
+    const webpCover = path.join(tmp, 'media', 'cover.webp');
+    fs.writeFileSync(webpCover, Buffer.from('RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00\x30\x01\x00\x9d\x01\x2a\x01\x00\x01\x00\x00\x00\x00\x00'));
+    const wbWebp = path.join(tmp, 'wb-webp.json');
+    fs.writeFileSync(wbWebp, JSON.stringify({
+      schema_version: '2.0',
+      targets: { 'weibo.article': { enabled: true, assets: { cover: 'media/cover.webp' }, fields: { title: 'Weibo WebP', body: 'A'.repeat(600) } } },
+    }));
+    assert.ok(validateBundle(wbWebp, { stateless: true }).issues.some((i) => i.target === 'weibo.article' && i.rule === 'unsupported_format'));
+    const biliWebp = path.join(tmp, 'bili-webp.json');
+    fs.writeFileSync(biliWebp, JSON.stringify({
+      schema_version: '2.0',
+      targets: { 'bilibili.article': { enabled: true, assets: { cover: 'media/cover.webp' }, fields: { title: 'Bili WebP', body: 'A'.repeat(600) } } },
+    }));
+    assert.ok(validateBundle(biliWebp, { stateless: true }).issues.some((i) => i.target === 'bilibili.article' && i.rule === 'unsupported_format'));
 
     // 3. toutiao.article title min_len=2 & cover_mode=triple requires 3 covers
     writePngStub(path.join(tmp, 'media', 'c1.png'), 160, 90);
@@ -259,7 +310,10 @@ test('v2.6 prep-planner: buildTargetSpec strips page_controls; planPrep solves m
   assert.equal('page_controls' in sp, false);
   assert.equal(sp.cover_spec.slots[0].recommended_aspect, '16:9');
 
-  // Video 5-platform min cover set: 16:9 (zhihu), 4:3 (bilibili), 3:4 (shipinhao + weibo)
+  // Video 5-platform min cover set after Phase 4:
+  //   16:9 covers zhihu.video + weibo.video (landscape supported!)
+  //   4:3 covers bilibili.video
+  //   3:4 covers shipinhao.video
   const vPlan = planPrep({
     targets: ['bilibili.video', 'douyin.video', 'shipinhao.video', 'zhihu.video', 'weibo.video'],
     mode: 'min',
@@ -270,7 +324,12 @@ test('v2.6 prep-planner: buildTargetSpec strips page_controls; planPrep solves m
   assert.ok(vPlan.title_rule.common_forbidden_chars.includes('#'));
   const ratios = vPlan.covers.files.map((f) => f.aspect).sort();
   assert.deepEqual(ratios, ['16:9', '3:4', '4:3']);
-  assert.ok(vPlan.pending_live_verify.length >= 4);
+  const c16x9 = vPlan.covers.files.find((f) => f.aspect === '16:9');
+  assert.ok(c16x9.covers.some((c) => c.target === 'zhihu.video'));
+  assert.ok(c16x9.covers.some((c) => c.target === 'weibo.video'));
+  // Only shipinhao.video remains pending_live_verify (LOGIN_REQUIRED on 2026-12-30)
+  assert.equal(vPlan.pending_live_verify.length, 1);
+  assert.equal(vPlan.pending_live_verify[0].target, 'shipinhao.video');
 
   // Image intersection: douyin.image + weibo.post forbids GIF
   const iPlan = planPrep({ targets: ['douyin.image', 'weibo.post'] });
@@ -358,11 +417,12 @@ test('v2.6 init-publish SSOT refactor produces valid v2 starter without hardcode
   assert.equal(doc.targets['youtube.video'].fields.privacy_status, 'private');
 });
 
-test('v2.6 generator: matrix & upstream-prep include v2.6 sections, pending_live_verify items, and 0 desensitization leaks', () => {
+test('v2.6 generator: matrix & upstream-prep include v2.6 sections, Phase 4 verified truths, only shipinhao pending_live_verify, and 0 leaks', () => {
   const res = generateMatrix();
   assert.equal(res.contractErrors.length, 0, JSON.stringify(res.contractErrors));
   assert.equal(res.leakHits.length, 0, JSON.stringify(res.leakHits));
-  assert.ok(res.pendingItems.length >= 8, `expected >=8 pending_live_verify items, got ${res.pendingItems.length}`);
+  assert.equal(res.pendingItems.length, 1, `expected only shipinhao.video pending_live_verify, got ${JSON.stringify(res.pendingItems)}`);
+  assert.equal(res.pendingItems[0].target, 'shipinhao.video');
   assert.ok(res.markdown.includes('第 4 部分：上游备料与封面比例全景表'));
   assert.ok(res.markdown.includes('第 5 部分：待实机核验汇总表'));
 
@@ -371,8 +431,33 @@ test('v2.6 generator: matrix & upstream-prep include v2.6 sections, pending_live
   assert.ok(prepMd.includes('全 22 目标封面比例与最小必填总表'));
   assert.ok(prepMd.includes('高频踩坑 Top 6'));
   assert.ok(prepMd.includes('pending_live_verify'));
+  assert.ok(prepMd.includes('50 MiB'));
+  assert.ok(prepMd.includes('tags` 总字符 ≤500'));
 
   const readmeBlock = renderReadmeOverviewMarkdown(res);
   assert.deepEqual(checkDesensitization(readmeBlock), []);
   assert.ok(readmeBlock.includes('上游备料前置'));
+});
+
+test('v2.6 Phase 4 live probe SSOT truths across 9 verified targets', () => {
+  const specs = loadTargetSpecs();
+  assert.equal(specs.get('douyin.image').fields.title.max_len, 20);
+  assert.equal(specs.get('douyin.image').limits.images.max_bytes, 52428800);
+  assert.equal(specs.get('bilibili.video').limits.tag_max_len, 20);
+  assert.equal(specs.get('bilibili.video').assets.cover_spec.slots[0].min_px, '1200x900');
+  assert.equal(specs.get('douyin.video').assets.cover_spec.slots.length, 2);
+  assert.equal(specs.get('douyin.video').limits.video.max_duration_s, 3600);
+  assert.equal(specs.get('toutiao.article').assets.cover_spec.slots[0].recommended_aspect, '4:3');
+  assert.equal(specs.get('toutiao.article').assets.cover_spec.slots[0].max_bytes, 20971520);
+  assert.ok(!specs.get('weibo.article').assets.cover.formats.includes('webp'));
+  assert.ok(specs.get('weibo.article').assets.cover.formats.includes('gif'));
+  assert.deepEqual(specs.get('weibo.video').assets.cover_spec.slots[0].supported_aspects, ['16:9', '3:4']);
+  assert.ok(specs.get('zhihu.pin').assets.images.formats.includes('gif'));
+  assert.equal(specs.get('zhihu.pin').media_behaviors.images.gif_behavior, 'unverified');
+  assert.ok(!specs.get('bilibili.article').assets.cover.formats.includes('webp'));
+  assert.equal(specs.get('bilibili.article').assets.cover_spec.slots[0].min_px, '600x336');
+  assert.equal(specs.get('youtube.video').assets.cover.max_bytes, 52428800);
+  assert.equal(specs.get('youtube.video').assets.cover.recommended_max_bytes, 2097152);
+  assert.equal(specs.get('youtube.video').fields.tags.total_max_chars, 500);
+  assert.equal(specs.get('shipinhao.video').assets.cover_spec.slots[0].verified_status, 'pending_live_verify');
 });

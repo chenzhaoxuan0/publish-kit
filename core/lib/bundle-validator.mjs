@@ -1287,6 +1287,20 @@ export function validateBundle(
             fix_hint: `File "${sRes.rel}" (${fileRecord.bytes} bytes) exceeds platform maximum of ${specAsset.max_bytes} bytes.`,
             severity: 'error',
           });
+        } else if (
+          Number.isFinite(specAsset.recommended_max_bytes) &&
+          specAsset.recommended_max_bytes > 0 &&
+          fileRecord.bytes > specAsset.recommended_max_bytes
+        ) {
+          tIssues.push({
+            target: targetId,
+            field_path: `targets.${targetId}.assets.${ak}`,
+            rule: 'recommended_max_bytes_exceeded',
+            actual: fileRecord.bytes,
+            expected: `<= ${specAsset.recommended_max_bytes} bytes (compatibility safe line)`,
+            fix_hint: `File "${sRes.rel}" (${fileRecord.bytes} bytes) exceeds compatibility line of ${specAsset.recommended_max_bytes} bytes (e.g. YouTube Movies / mobile App 2 MiB cap; desktop/API allows up to ${specAsset.max_bytes} bytes).`,
+            severity: 'warning',
+          });
         }
         resolvedList.push(fileRecord);
       }
@@ -1628,6 +1642,23 @@ export function validateBundle(
               expected: 'tags without whitespace (spaces split chips on Bilibili/Douyin)',
               fix_hint: `标签含空格可能在平台输入框中被拆分成多个 chip 或丢失：${spaced.join(', ')}。建议移除空格。`,
               severity: 'warning',
+            });
+          }
+        }
+        const totalMaxChars = Number(fSpec.total_max_chars || fSpec.total_chars_max || 0);
+        if (totalMaxChars > 0 && chosen.length > 0) {
+          const totalChars =
+            chosen.reduce((sum, tag) => sum + charLen(tag) + (/\s/.test(tag) ? 2 : 0), 0) +
+            Math.max(0, chosen.length - 1);
+          if (totalChars > totalMaxChars) {
+            tIssues.push({
+              target: targetId,
+              field_path: `targets.${targetId}.fields.${fk}`,
+              rule: 'tags_total_max_chars',
+              actual: totalChars,
+              expected: `<= ${totalMaxChars} chars (including commas, plus +2 quotes per tag containing spaces)`,
+              fix_hint: `"${fk}" 总字符数 ${totalChars} 超过上限 ${totalMaxChars}（含逗号分隔符，含空格标签额外 +2 双引号字符）。请精简标签列表。`,
+              severity: 'error',
             });
           }
         }

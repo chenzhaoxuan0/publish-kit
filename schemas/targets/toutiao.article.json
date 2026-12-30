@@ -36,7 +36,9 @@
         "jpg",
         "jpeg"
       ],
-      "note": "封面提示「优质的封面有利于推荐，格式支持 JPEG、PNG」（R10 实测）→ webp 不收，收窄为 png/jpg/jpeg。"
+      "note": "封面提示「优质的封面有利于推荐，格式支持 JPEG、PNG」（R10 实测）→ webp 不收，收窄为 png/jpg/jpeg。",
+      "max_bytes": 20971520,
+      "source_evidence": "live_probe_2026-12-30"
     },
     "covers": {
       "status": "optional",
@@ -53,7 +55,9 @@
         "field": "cover_mode",
         "equals": "triple"
       },
-      "required_tier": "conditional"
+      "required_tier": "conditional",
+      "max_bytes": 20971520,
+      "source_evidence": "live_probe_2026-12-30"
     },
     "inline_images": {
       "status": "optional",
@@ -86,21 +90,22 @@
             "equals": "single"
           },
           "supported_aspects": [
-            "16:9",
-            "4:3"
+            "4:3",
+            "16:9"
           ],
-          "recommended_aspect": null,
-          "recommended_px": "1080x608",
+          "recommended_aspect": "4:3",
+          "recommended_px": "1440x1080",
           "min_px": null,
           "formats": [
-            "png",
             "jpg",
-            "jpeg"
+            "jpeg",
+            "png"
           ],
-          "max_bytes": null,
+          "max_bytes": 20971520,
           "aspect_check_severity": "none",
-          "verified_status": "pending_live_verify",
-          "note": "待实机核验：驱动注释建议 1080×608（≈16:9），历史实测曾用 2880×2160（4:3）；拒 webp。"
+          "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
+          "note": "单图/三图槽位渲染 154×120（ratio=1.283，外框 162×120 近 4:3），无 1080×608 提示；单张上限 20MB，拒 webp（带图二次裁切分辨率为可选后续核验）。"
         },
         {
           "slot_id": "triple_covers",
@@ -115,21 +120,22 @@
           "min_count": 3,
           "max_count": 3,
           "supported_aspects": [
-            "16:9",
-            "4:3"
+            "4:3",
+            "16:9"
           ],
-          "recommended_aspect": null,
-          "recommended_px": "1080x608",
+          "recommended_aspect": "4:3",
+          "recommended_px": "1440x1080",
           "min_px": null,
           "formats": [
-            "png",
             "jpg",
-            "jpeg"
+            "jpeg",
+            "png"
           ],
-          "max_bytes": null,
+          "max_bytes": 20971520,
           "aspect_check_severity": "none",
-          "verified_status": "pending_live_verify",
-          "note": "cover_mode=\"triple\" 时必须提供恰好 3 张封面；比例待实机核验（16:9 vs 4:3）。"
+          "verified_status": "verified",
+          "source_evidence": "live_probe_2026-12-30",
+          "note": "cover_mode=\"triple\" 时必须提供恰好 3 张封面；槽位近 4:3，单张上限 20MB，拒 webp。"
         }
       ]
     }
@@ -143,7 +149,7 @@
       "readback": true,
       "min_len": 2,
       "overflow_behavior": "reject",
-      "source_evidence": "platform_ui_hint",
+      "source_evidence": "live_probe_2026-12-30",
       "required_tier": "schema"
     },
     "body_file": {
