@@ -1,0 +1,25 @@
+{
+  "target": "bilibili.video",
+  "spaceId": 101,
+  "at": "2026-12-30T21:07:47.247Z",
+  "space": {
+    "id": 101,
+    "name": "op-w2sched-bv-346194"
+  },
+  "beforeRestore": {
+    "found": true,
+    "active": true,
+    "cls": "switch-container switch-container-active",
+    "shows": [
+      "2026-12-31",
+      "08:05"
+    ]
+  },
+  "screenshot": "timeout(9s)",
+  "afterRestore": {
+    "error": "page label not found: p1. Managed Pages in task space \"op-w2sched-bv-346194\": none. task.page(label) only refers to an existing Page; create one with await task.newPage()"
+  },
+  "restored": false,
+  "error": "task.listTabs: Task space 101 does not exist. Create a new task space, or list the task spaces to reuse an existing one.",
+  "restore_note": "截图尝试（本环境已知问题：后台标签页不渲染帧，page.screenshot 必挂）导致受管页 p1 丢失 → 恢复「立即发布」的点击未能执行；随后 task.finish 已把空间 101 整个关闭（stdout: [101 closed]），未提交过的草稿连同页面一并丢弃 → 不存在任何已排期的投稿。beforeRestore 快照已留存定时态证据（active=true, date-show=[2026-12-31, 08:05]）。"
+}

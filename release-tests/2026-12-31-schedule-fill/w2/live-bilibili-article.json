@@ -1,0 +1,35 @@
+{
+  "target": {
+    "y": "2026",
+    "mo": "12",
+    "da": "31",
+    "hh": "07",
+    "mm": "17"
+  },
+  "want": "2026-12-31 07:17",
+  "space": "pk27w2-live-bili-article-myakua8w",
+  "startedAt": "2026-12-30T20:17:56.576Z",
+  "driverExported": true,
+  "spaceId": 63,
+  "url": "https://member.bilibili.com/york/read-editor",
+  "result": {
+    "ok": true,
+    "status": "applied",
+    "readback": "2026-12-31 07:17",
+    "diag": {
+      "dateText": "2026-12-31",
+      "timeText": "07:17",
+      "text": "2026-12-31 07:17"
+    }
+  },
+  "picker": {
+    "dateText": "2026-12-31",
+    "timeText": "07:17",
+    "pickerText": "2026-12-31 07:17",
+    "switchChecked": true
+  },
+  "shot": "fail:Page p1 (https://member.bilibili.com/york/read-editor) did not answer Page.captureScreensh | CDP request timed out: Page.captureScreenshot",
+  "restored": true,
+  "shotRestored": "fail:Page p1 (https://member.bilibili.com/york/read-editor) did not answer Page.captureScreensh | CDP request timed out: Page.captureScreenshot",
+  "done": true
+}

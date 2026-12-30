@@ -1,0 +1,357 @@
+{
+  "target": {
+    "y": "2026",
+    "mo": "12",
+    "da": "31",
+    "hh": "07",
+    "mm": "25"
+  },
+  "want": {
+    "date": "2026-12-31",
+    "time": "07:25",
+    "full": "2026-12-31 07:25"
+  },
+  "space": "pk27w2-probe-zhihu-pin2-myal3ez0",
+  "startedAt": "2026-12-30T20:25:02.604Z",
+  "spaceId": 68,
+  "hasPostButton": true,
+  "editing": true,
+  "settings1": "ok",
+  "beforePanel": {
+    "inputFound": true,
+    "inputChecked": false,
+    "labelCls": "css-cebez9",
+    "hostText": "评论权限 任何人都可以评论 定时发布",
+    "hostHtml": "<div class=\"css-1cfayde\"><button type=\"button\" class=\"Button css-1qzaon3 FEfUrdfMIKpQDJDqkjte Button--plain fEPKGkUK5jyc4fUuT0QP\"><div class=\"css-15or6nl\">评论权限</div><div class=\"css-1kdm078\"><div class=\"css-1gtde9q\">任何人都可以评论</div><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" class=\"ZDI ZDI--ArrowRight16 css-z4ujak\" fill=\"currentColor\"><path fill-rule=\"evenodd\" d=\"M6.252 2.328a.75.75 0 0 1 1.04.213l3.334 5.05a.75.75 0 0 1 0 .826L7.292 13.46a.75.75 0 0 1-1.251-.828L9.1 8.004 6.04 3.367a.75.75 0 0 1 .212-1.039Z\" clip-rule=\"evenodd\"></path></svg></div></button><div class=\"css-v03gpc\"><button type=\"button\" class=\"Button css-eu4frp FEfUrdfMIKpQDJDqkjte Button--plain fEPKGkUK5jyc4fUuT0QP\"><div class=\"css-1g6s286\">定时发布</div></button><div class=\"css-1er8cjk\"><label class=\"css-cebez9\"><input type=\"checkbox\" class=\"css-1i5t6yb\" value=\"\"></label></div></div></div>",
+    "bodyHasTime": false,
+    "hits": [
+      {
+        "tag": "DIV",
+        "cls": "WritePinV2-Form css-1a7oo9s",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。 草稿 45 · "
+      },
+      {
+        "tag": "DIV",
+        "cls": "EditorArea css-1fzoyt6",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。 草稿 45 · "
+      },
+      {
+        "tag": "DIV",
+        "cls": "InputLike css-18i781m Editable",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "Dropzone Editable-content RichText RichText--editable RichText--clearBoth ztext",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "DraftEditor-root",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "DraftEditor-editorContainer",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "notranslate public-DraftEditor-content",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "Editable-unstyled",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "public-DraftStyleDefault-block public-DraftStyleDefault-ltr",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "WritePinToolbar css-1y4sto8",
+        "text": "评论权限 任何人都可以评论 定时发布 同步到圈子 预览 发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-1pzejam",
+        "text": "评论权限 任何人都可以评论 定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-nkcn52",
+        "text": "评论权限 任何人都可以评论 定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-bh1rfr",
+        "text": "评论权限 任何人都可以评论 定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-1cfayde",
+        "text": "评论权限 任何人都可以评论 定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-v03gpc",
+        "text": "定时发布"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "Button css-eu4frp FEfUrdfMIKpQDJDqkjte Button--plain fEPKGkUK5jyc4fUuT0QP",
+        "text": "定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-1g6s286",
+        "text": "定时发布"
+      }
+    ]
+  },
+  "result": {
+    "ok": true,
+    "status": "applied",
+    "picked": [
+      {
+        "kind": "date",
+        "text": "2026-12-31",
+        "already": true
+      },
+      {
+        "kind": "hour",
+        "text": "07"
+      },
+      {
+        "kind": "minute",
+        "text": "25"
+      }
+    ],
+    "readback": "2026-12-31 07:25",
+    "pageStamp": "",
+    "modalClosed": true,
+    "toggleChecked": false,
+    "proof": "modal_pickers"
+  },
+  "afterPanelClosed": {
+    "inputFound": false,
+    "inputChecked": null,
+    "labelCls": null,
+    "hostText": null,
+    "hostHtml": null,
+    "bodyHasTime": false,
+    "hits": [
+      {
+        "tag": "DIV",
+        "cls": "WritePinV2-Form css-1a7oo9s",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。 草稿 45 · "
+      },
+      {
+        "tag": "DIV",
+        "cls": "EditorArea css-1fzoyt6",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。 草稿 45 · "
+      },
+      {
+        "tag": "DIV",
+        "cls": "InputLike css-18i781m Editable",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "Dropzone Editable-content RichText RichText--editable RichText--clearBoth ztext",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "DraftEditor-root",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "DraftEditor-editorContainer",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "notranslate public-DraftEditor-content",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "Editable-unstyled",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "public-DraftStyleDefault-block public-DraftStyleDefault-ltr",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "WritePinToolbar css-1y4sto8",
+        "text": "同步到圈子 预览 定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "WritePinToolbar-RightGroup css-zkfaav",
+        "text": "同步到圈子 预览 定时发布"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "Button css-1ciceqg FEfUrdfMIKpQDJDqkjte Button--secondary Button--blue E211w_M7Hzs0GMB7BEyA JmYzaky7MEPMFcJDLNMG",
+        "text": "定时发布"
+      }
+    ]
+  },
+  "settings2": "ok",
+  "afterReopen": {
+    "inputFound": true,
+    "inputChecked": true,
+    "labelCls": null,
+    "hostText": null,
+    "hostHtml": null,
+    "bodyHasTime": true,
+    "hits": [
+      {
+        "tag": "DIV",
+        "cls": "WritePinV2-Form css-1a7oo9s",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。 草稿 45 · "
+      },
+      {
+        "tag": "DIV",
+        "cls": "EditorArea css-1fzoyt6",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。 草稿 45 · "
+      },
+      {
+        "tag": "DIV",
+        "cls": "InputLike css-18i781m Editable",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "Dropzone Editable-content RichText RichText--editable RichText--clearBoth ztext",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "DraftEditor-root",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "DraftEditor-editorContainer",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "notranslate public-DraftEditor-content",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "Editable-unstyled",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "public-DraftStyleDefault-block public-DraftStyleDefault-ltr",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "SPAN",
+        "cls": "",
+        "text": "W2 定时发布实测用的合成想法内容（SYNTHETIC-TEST-DOC-IMPORT）。"
+      },
+      {
+        "tag": "DIV",
+        "cls": "WritePinToolbar css-1y4sto8",
+        "text": "评论权限 任何人都可以评论 定时发布 2026-12-31 07:25 同步到圈子 预览 定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-1pzejam",
+        "text": "评论权限 任何人都可以评论 定时发布 2026-12-31 07:25"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-nkcn52",
+        "text": "评论权限 任何人都可以评论 定时发布 2026-12-31 07:25"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-bh1rfr",
+        "text": "评论权限 任何人都可以评论 定时发布 2026-12-31 07:25"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-1cfayde",
+        "text": "评论权限 任何人都可以评论 定时发布 2026-12-31 07:25"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-v03gpc",
+        "text": "定时发布 2026-12-31 07:25"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "Button css-eu4frp FEfUrdfMIKpQDJDqkjte Button--plain fEPKGkUK5jyc4fUuT0QP",
+        "text": "定时发布 2026-12-31 07:25"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-1g6s286",
+        "text": "定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-umx1yu",
+        "text": "2026-12-31 07:25"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-r0nl0u",
+        "text": "2026-12-31 07:25"
+      },
+      {
+        "tag": "DIV",
+        "cls": "WritePinToolbar-RightGroup css-zkfaav",
+        "text": "同步到圈子 预览 定时发布"
+      },
+      {
+        "tag": "BUTTON",
+        "cls": "Button css-1ciceqg FEfUrdfMIKpQDJDqkjte Button--secondary Button--blue E211w_M7Hzs0GMB7BEyA JmYzaky7MEPMFcJDLNMG",
+        "text": "定时发布"
+      }
+    ]
+  },
+  "shot": "fail:Page p1 (https://www.zhihu.com/creator) did not answer Page.captureScreenshot within 15000ms, but it",
+  "done": true
+}

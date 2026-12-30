@@ -1,0 +1,273 @@
+{
+  "contract_version": "1.0",
+  "written_at": "2026-12-30T21:07:27.141Z",
+  "at": "2026-12-30T21:07:27.141Z",
+  "run_id": "run_w2sched_1798664713304_bilibilivideo",
+  "job_id": "job_w2sched_bilibilivideo_1798664713304",
+  "attempt": 1,
+  "input_digest": "w2sched8664713304",
+  "target": "bilibili.video",
+  "slot": "bilibili",
+  "endpoint": "handoff",
+  "status": "ready",
+  "ok": true,
+  "spaceId": 101,
+  "spaceName": "op-w2sched-bv-346194",
+  "space_id": 101,
+  "space_name": "op-w2sched-bv-346194",
+  "sideEffect": "draft",
+  "fields_report": {
+    "applied": [
+      {
+        "field": "ai_generated",
+        "source": "args",
+        "expected": true,
+        "actual": true,
+        "evidence": "含AI生成内容"
+      },
+      {
+        "field": "schedule_at",
+        "source": {
+          "source": "target",
+          "value": "2026-12-31 08:05"
+        },
+        "expected": "2026-12-31 08:05",
+        "actual": "2026-12-31 08:05"
+      },
+      {
+        "field": "title",
+        "source": {
+          "source": "target",
+          "value": "W2 定时发布实测 · B站视频 · 合成稿"
+        },
+        "expected": "W2 定时发布实测 · B站视频 · 合成稿",
+        "actual": "W2 定时发布实测 · B站视频 · 合成稿"
+      },
+      {
+        "field": "body_file",
+        "source": {
+          "source": "target",
+          "value": "operation-bundle/copy/bilibili.txt"
+        },
+        "expected": 88,
+        "actual": 89
+      },
+      {
+        "field": "video",
+        "source": "job",
+        "expected": "harness-explainer-final.mp4",
+        "actual": "harness-explainer-final.mp4"
+      },
+      {
+        "field": "tags",
+        "source": "args",
+        "expected": [
+          "人工智能",
+          "AI"
+        ],
+        "actual": [
+          "人工智能",
+          "AI"
+        ]
+      },
+      {
+        "field": "cover",
+        "source": "job",
+        "expected": "bili-4x3.png",
+        "actual": "bili-4x3.png"
+      }
+    ],
+    "skipped_unset": [
+      {
+        "field": "category",
+        "source": "unset"
+      },
+      {
+        "field": "source_type",
+        "source": "unset"
+      },
+      {
+        "field": "collection",
+        "source": "unset"
+      },
+      {
+        "field": "content_declaration",
+        "source": "legacy_ai_generated_used"
+      },
+      {
+        "field": "watermark",
+        "source": "unset"
+      },
+      {
+        "field": "video_visibility",
+        "source": "unset"
+      },
+      {
+        "field": "recreate_allowed",
+        "source": "unset"
+      },
+      {
+        "field": "close_danmaku",
+        "source": "unset"
+      },
+      {
+        "field": "comment_enabled",
+        "source": "unset"
+      },
+      {
+        "field": "featured_comment",
+        "source": "unset"
+      },
+      {
+        "field": "hide_in_space",
+        "source": "unset"
+      },
+      {
+        "field": "fans_dynamic",
+        "source": "unset"
+      },
+      {
+        "field": "subtitles",
+        "source": "unset"
+      }
+    ],
+    "failed": [],
+    "unverified": [],
+    "verified_readonly": [],
+    "complete": true
+  },
+  "handoff": true,
+  "schedule_set": true,
+  "transport": "ego-lite",
+  "isApi": false,
+  "browser": "ego-lite",
+  "report": {
+    "cleanForAuto": true,
+    "filled": [
+      {
+        "field": "ai_generated",
+        "source": "args",
+        "expected": true,
+        "actual": true,
+        "evidence": "含AI生成内容"
+      },
+      {
+        "field": "schedule_at",
+        "source": "target",
+        "expected": "2026-12-31 08:05",
+        "actual": "2026-12-31 08:05"
+      },
+      {
+        "field": "title",
+        "source": "target",
+        "expected": "W2 定时发布实测 · B站视频 · 合成稿",
+        "actual": "W2 定时发布实测 · B站视频 · 合成稿"
+      },
+      {
+        "field": "body_file",
+        "source": "target",
+        "expected": 88,
+        "actual": 89
+      },
+      {
+        "field": "video",
+        "source": "job",
+        "expected": "harness-explainer-final.mp4",
+        "actual": "harness-explainer-final.mp4"
+      },
+      {
+        "field": "tags",
+        "source": "args",
+        "expected": [
+          "人工智能",
+          "AI"
+        ],
+        "actual": [
+          "人工智能",
+          "AI"
+        ]
+      },
+      {
+        "field": "cover",
+        "source": "job",
+        "expected": "bili-4x3.png",
+        "actual": "bili-4x3.png"
+      }
+    ],
+    "skipped": [
+      {
+        "field": "category",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "source_type",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "collection",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "content_declaration",
+        "source": "legacy_ai_generated_used",
+        "reason": "not_provided"
+      },
+      {
+        "field": "watermark",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "video_visibility",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "recreate_allowed",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "close_danmaku",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "comment_enabled",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "featured_comment",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "hide_in_space",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "fans_dynamic",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "subtitles",
+        "source": "unset",
+        "reason": "not_provided"
+      }
+    ],
+    "failed": [],
+    "unverified": [],
+    "verified_readonly": [],
+    "risks": [],
+    "warnings": [
+      "截图失败（不影响填单，留档可能缺失）：截图超过 9000ms 未返回（本轮不再等；图可能稍后仍会落盘，不影响填单）"
+    ],
+    "reasons": []
+  }
+}

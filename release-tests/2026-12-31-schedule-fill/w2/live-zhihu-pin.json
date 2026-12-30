@@ -1,0 +1,61 @@
+{
+  "target": {
+    "y": "2026",
+    "mo": "12",
+    "da": "31",
+    "hh": "07",
+    "mm": "27"
+  },
+  "want": {
+    "date": "2026-12-31",
+    "time": "07:27",
+    "full": "2026-12-31 07:27"
+  },
+  "space": "pk27w2-live-zhihu-pin-myal5zxd",
+  "startedAt": "2026-12-30T20:27:03.073Z",
+  "spaceId": 69,
+  "hasPostButton": true,
+  "editing": true,
+  "settingsOpened": "ok",
+  "result": {
+    "ok": true,
+    "status": "applied",
+    "picked": [
+      {
+        "kind": "date",
+        "text": "2026-12-31",
+        "already": true
+      },
+      {
+        "kind": "hour",
+        "text": "07"
+      },
+      {
+        "kind": "minute",
+        "text": "27"
+      }
+    ],
+    "readback": "2026-12-31 07:27",
+    "pageStamp": "2026-12-31 07:27",
+    "modalClosed": true,
+    "toggleChecked": true,
+    "reopened": true,
+    "proof": "toggle_checked"
+  },
+  "state": {
+    "inputFound": true,
+    "inputChecked": true,
+    "toggleButtonText": "定时发布 2026-12-31 07:27",
+    "rowText": null,
+    "bodyHasStamp": true
+  },
+  "shot": "fail:Page p1 (https://www.zhihu.com/creator) did not answer Page.captureScreenshot within 15000",
+  "restored": {
+    "inputFound": true,
+    "inputChecked": true,
+    "toggleButtonText": "定时发布 2026-12-31 07:27",
+    "rowText": null,
+    "bodyHasStamp": true
+  },
+  "done": true
+}

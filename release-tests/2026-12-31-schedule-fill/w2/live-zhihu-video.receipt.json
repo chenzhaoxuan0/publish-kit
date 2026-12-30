@@ -1,0 +1,173 @@
+{
+  "contract_version": "1.0",
+  "written_at": "2026-12-30T21:09:28.973Z",
+  "at": "2026-12-30T21:09:28.973Z",
+  "run_id": "run_w2sched_1798664713304_zhihuvideo",
+  "job_id": "job_w2sched_zhihuvideo_1798664713304",
+  "attempt": 1,
+  "input_digest": "w2sched8664713304",
+  "target": "zhihu.video",
+  "slot": "zhihu-video",
+  "endpoint": "handoff",
+  "status": "ready",
+  "ok": true,
+  "spaceId": 104,
+  "spaceName": "op-w2sched-zv-710416",
+  "space_id": 104,
+  "space_name": "op-w2sched-zv-710416",
+  "sideEffect": "draft",
+  "fields_report": {
+    "applied": [
+      {
+        "field": "schedule_at",
+        "source": {
+          "source": "target",
+          "value": "2026-12-31 08:05"
+        },
+        "expected": "2026-12-31 08:05",
+        "actual": "2026-12-31 08:05"
+      },
+      {
+        "field": "field",
+        "source": {
+          "source": "target",
+          "value": "科技互联网"
+        },
+        "expected": "科技互联网",
+        "actual": "科技互联网"
+      },
+      {
+        "field": "title",
+        "source": {
+          "source": "target",
+          "value": "W2 定时发布实测 · 知乎视频 · 合成稿"
+        },
+        "expected": "W2 定时发布实测 · 知乎视频 · 合成稿",
+        "actual": "W2 定时发布实测 · 知乎视频 · 合成稿"
+      },
+      {
+        "field": "body_file",
+        "source": {
+          "source": "target",
+          "value": "operation-bundle/copy/zhihu.txt"
+        },
+        "expected": 88,
+        "actual": 88
+      },
+      {
+        "field": "video",
+        "source": "job",
+        "expected": "harness-explainer-final.mp4",
+        "actual": "harness-explainer-final.mp4"
+      },
+      {
+        "field": "cover",
+        "source": "job",
+        "expected": "wb-3x4.png",
+        "actual": "wb-3x4.png"
+      },
+      {
+        "field": "ai_generated",
+        "source": "job",
+        "expected": true,
+        "actual": true
+      }
+    ],
+    "skipped_unset": [
+      {
+        "field": "original",
+        "source": "unset"
+      },
+      {
+        "field": "comment_policy",
+        "source": "unset"
+      },
+      {
+        "field": "content_declaration",
+        "source": "unset"
+      }
+    ],
+    "failed": [],
+    "unverified": [],
+    "verified_readonly": [],
+    "complete": true
+  },
+  "handoff": true,
+  "schedule_set": true,
+  "transport": "ego-lite",
+  "isApi": false,
+  "browser": "ego-lite",
+  "report": {
+    "cleanForAuto": true,
+    "filled": [
+      {
+        "field": "schedule_at",
+        "source": "target",
+        "expected": "2026-12-31 08:05",
+        "actual": "2026-12-31 08:05"
+      },
+      {
+        "field": "field",
+        "source": "target",
+        "expected": "科技互联网",
+        "actual": "科技互联网"
+      },
+      {
+        "field": "title",
+        "source": "target",
+        "expected": "W2 定时发布实测 · 知乎视频 · 合成稿",
+        "actual": "W2 定时发布实测 · 知乎视频 · 合成稿"
+      },
+      {
+        "field": "body_file",
+        "source": "target",
+        "expected": 88,
+        "actual": 88
+      },
+      {
+        "field": "video",
+        "source": "job",
+        "expected": "harness-explainer-final.mp4",
+        "actual": "harness-explainer-final.mp4"
+      },
+      {
+        "field": "cover",
+        "source": "job",
+        "expected": "wb-3x4.png",
+        "actual": "wb-3x4.png"
+      },
+      {
+        "field": "ai_generated",
+        "source": "job",
+        "expected": true,
+        "actual": true
+      }
+    ],
+    "skipped": [
+      {
+        "field": "original",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "comment_policy",
+        "source": "unset",
+        "reason": "not_provided"
+      },
+      {
+        "field": "content_declaration",
+        "source": "unset",
+        "reason": "not_provided"
+      }
+    ],
+    "failed": [],
+    "unverified": [],
+    "verified_readonly": [],
+    "risks": [],
+    "warnings": [
+      "投稿页有残留文字 [\"harness-explainer-final\"]（台账未记交割 → 判为草稿恢复/上次失败的残留，下面会清空重填）",
+      "截图失败（不影响填单，留档可能缺失）：截图超过 9000ms 未返回（本轮不再等；图可能稍后仍会落盘，不影响填单）"
+    ],
+    "reasons": []
+  }
+}

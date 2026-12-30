@@ -1,0 +1,18 @@
+{
+  "target": "zhihu.video",
+  "spaceId": 104,
+  "at": "2026-12-30T21:09:49.161Z",
+  "space": {
+    "id": 104,
+    "name": "op-w2sched-zv-710416"
+  },
+  "reopenButton": false,
+  "beforeRestore": {
+    "checked": null,
+    "hasScheduledRow": false,
+    "pageStamp": null,
+    "bodyHasStamp": false
+  },
+  "restored": "n/a(已非定时态)",
+  "closed": true
+}

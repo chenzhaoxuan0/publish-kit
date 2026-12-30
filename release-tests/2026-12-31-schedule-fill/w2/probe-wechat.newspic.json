@@ -1,0 +1,370 @@
+{
+  "target": "wechat.newspic",
+  "at": "2026-12-30T21:10:28.994Z",
+  "mode": "readonly-probe-tab2",
+  "tabs": [
+    {
+      "label": "p1",
+      "title": "公众号",
+      "url": "https://mp.weixin.qq.com/cgi-bin/home?t=home/index&lang=zh_CN&token=REDACTED",
+      "active": true
+    },
+    {
+      "label": "p2",
+      "title": "公众号",
+      "url": "https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/appmsg_edit_v2&action=edit&isNew=1&type=77&createType=8&token=REDACTED&lang=zh_CN&timestamp=1798665020230",
+      "active": false
+    }
+  ],
+  "chosen": {
+    "title": "公众号",
+    "url": "https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/appmsg_edit_v2&action=edit&isNew=1&type=77&createType=8&token=REDACTED&lang=zh_CN&timestamp=1798665020230"
+  },
+  "editor": {
+    "url": "https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/appmsg_edit_v2&action=edit&isNew=1&type=77&createType=8&token=REDACTED&lang=zh_CN&timestamp=1798665020230",
+    "title": "公众号",
+    "text": "公众号账号(已脱敏) 历史版本 选择或拖拽图片 到此处 0/20 填写描述信息，让大家了解更多内容 0/1000 位置 添加当前位置信息 赞赏 不开启 留言 留言自动精选公开 链接 支持添加内容链接、小程序、小店商品 合集 未添加 icon 创作来源 未添加 icon 平台推荐 已开启 icon 发表 预览 保存为草稿 问题反馈 开启 不开启 适用于常规内容 适用于时政新闻等严肃内容 开启 内容有可能被推荐至看一看或其他推荐场景 不开启 内容不会被推荐，但不影响用户收到推送 开启 不开启",
+    "keywordHits": [
+      "发表",
+      "保存"
+    ],
+    "inputs": [
+      {
+        "tag": "INPUT",
+        "type": "file",
+        "placeholder": "",
+        "value": "",
+        "cls": ""
+      },
+      {
+        "tag": "INPUT",
+        "type": "file",
+        "placeholder": "",
+        "value": "",
+        "cls": ""
+      },
+      {
+        "tag": "TEXTAREA",
+        "type": "textarea",
+        "placeholder": "写下你想说的话",
+        "value": "",
+        "cls": "text_poster_dialog__textarea"
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "placeholder": "",
+        "value": "17px",
+        "cls": "edui-box edui-wx-input edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "placeholder": "",
+        "value": "ff0000",
+        "cls": "edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "placeholder": "",
+        "value": "ff0000",
+        "cls": "edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "search",
+        "placeholder": "搜索表情",
+        "value": "",
+        "cls": "sticker_search_input edui-default"
+      },
+      {
+        "tag": "TEXTAREA",
+        "type": "textarea",
+        "placeholder": "请在这里输入标题（选填）",
+        "value": "",
+        "cls": "frm_input js_title js_counter js_field js_article_title edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "placeholder": "请输入作者",
+        "value": "",
+        "cls": "frm_input js_author js_counter js_field edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "hidden",
+        "placeholder": "",
+        "value": "",
+        "cls": "js_field js_writerid edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "hidden",
+        "placeholder": "",
+        "value": "",
+        "cls": "js_field js_can_reward edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "hidden",
+        "placeholder": "",
+        "value": "",
+        "cls": "js_field js_can_open_reward edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "hidden",
+        "placeholder": "",
+        "value": "",
+        "cls": "js_field js_author_username edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "placeholder": "编者荐语：",
+        "value": "",
+        "cls": "original_primary_tips_input js_reprint_recommend_title edui-default"
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "placeholder": "",
+        "value": "",
+        "cls": "weui-desktop-form__input"
+      },
+      {
+        "tag": "TEXTAREA",
+        "type": "textarea",
+        "placeholder": "选填，不填写则默认抓取正文开头部分文字，摘要会在转发卡片展示。",
+        "value": "",
+        "cls": "frm_textarea js_desc js_counter js_field"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "weui-desktop-switch__input js_original_apply js_ori_setting_checkbox"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "weui-desktop-switch__input js_original_apply js_ori_setting_checkbox"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "weui-desktop-switch__input js_reward_setting_checkbox"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "weui-desktop-switch__input js_gongyi_setting_checkbox"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "weui-desktop-switch__input js_reward_setting"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "weui-desktop-switch__input js_interaction_setting"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_article_tags"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox video_dot_checkbox"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_ad_back"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_url_checkbox js_field"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_claim_source"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_open_underline"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_love_icon"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_not_recommend"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_rumor_refutation_url_checkbox js_field"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_comment js_field"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_chat js_field"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "frm_checkbox js_import_to_finder_switch"
+      },
+      {
+        "tag": "INPUT",
+        "type": "radio",
+        "placeholder": "",
+        "value": "light",
+        "cls": "weui-desktop-form__radio"
+      },
+      {
+        "tag": "INPUT",
+        "type": "radio",
+        "placeholder": "",
+        "value": "dark",
+        "cls": "weui-desktop-form__radio"
+      },
+      {
+        "tag": "INPUT",
+        "type": "radio",
+        "placeholder": "",
+        "value": "1",
+        "cls": "weui-desktop-form__radio js_article_setting_ratio frm_radio"
+      },
+      {
+        "tag": "INPUT",
+        "type": "radio",
+        "placeholder": "",
+        "value": "0",
+        "cls": "weui-desktop-form__radio js_article_setting_ratio frm_radio"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "weui-desktop-switch__input js_auto_elect_comment"
+      },
+      {
+        "tag": "INPUT",
+        "type": "checkbox",
+        "placeholder": "",
+        "value": "on",
+        "cls": "weui-desktop-switch__input js_auto_elect_reply"
+      }
+    ],
+    "buttons": [
+      "文档导入",
+      "公众号账号(已脱敏)",
+      "公众号",
+      "未认证",
+      "账号详情",
+      "认证详情",
+      "功能设置",
+      "切换账号",
+      "退出登录",
+      "退出登录",
+      "我知道了",
+      "展开",
+      "收起",
+      "立即开通",
+      "本地上传",
+      "从图片库选择",
+      "微信扫码上传",
+      "AI 配图",
+      "文字海报",
+      "生成海报",
+      "确定",
+      "取消",
+      "用文字发表",
+      "添加图片发表",
+      "添加音频",
+      "取消",
+      "继续保存",
+      "下一处",
+      "所有",
+      "下一处",
+      "下一处",
+      "确认",
+      "确认",
+      "全部表情",
+      "合成表情",
+      "更多",
+      "取消引用",
+      "保存",
+      "从正文选择",
+      "从图片库选择",
+      "微信扫码上传",
+      "一键生成封面",
+      "从正文选择",
+      "从图片库选择",
+      "微信扫码上传",
+      "一键生成封面",
+      "从正文选择可选视频封面",
+      "从图片库选择",
+      "微信扫码上传",
+      "一键生成封面"
+    ],
+    "selects": []
+  },
+  "conclusion": "KEYWORD_HITS:发表,保存",
+  "schedule_control": [],
+  "closed": true
+}

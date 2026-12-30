@@ -1,0 +1,105 @@
+{
+  "target": {
+    "y": "2026",
+    "mo": "12",
+    "da": "31",
+    "hh": "07",
+    "mm": "19"
+  },
+  "want": {
+    "date": "2026-12-31",
+    "time": "07:19",
+    "full": "2026-12-31 07:19"
+  },
+  "space": "pk27w2-probe-zhihu-pin-myakwwf4",
+  "startedAt": "2026-12-30T20:19:58.624Z",
+  "exported": true,
+  "spaceId": 65,
+  "url": "https://www.zhihu.com/creator",
+  "hasPostButton": true,
+  "editing": true,
+  "settingsOpened": true,
+  "before": {
+    "inputFound": true,
+    "inputChecked": false,
+    "inputValue": "",
+    "labelCls": "css-cebez9",
+    "labelText": "",
+    "chain": [
+      {
+        "tag": "INPUT",
+        "cls": "css-1i5t6yb",
+        "aria": null,
+        "text": ""
+      },
+      {
+        "tag": "LABEL",
+        "cls": "css-cebez9",
+        "aria": null,
+        "text": ""
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-1er8cjk",
+        "aria": null,
+        "text": ""
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-v03gpc",
+        "aria": null,
+        "text": "定时发布"
+      },
+      {
+        "tag": "DIV",
+        "cls": "css-1cfayde",
+        "aria": null,
+        "text": "评论权限 任何人都可以评论 定时发布"
+      }
+    ],
+    "containerHtml": "<div class=\"css-1er8cjk\"><label class=\"css-cebez9\"><input type=\"checkbox\" class=\"css-1i5t6yb\" value=\"\"></label></div>",
+    "bodyHasTime": false,
+    "bodyHasDate": false,
+    "timeHits": []
+  },
+  "shotBefore": "fail:Page p1 (https://www.zhihu.com/creator) did not answer Page.captureScreenshot within 15000 | CDP request timed out: Page.captureScreenshot",
+  "result": {
+    "ok": true,
+    "status": "applied",
+    "picked": [
+      {
+        "kind": "date",
+        "text": "2026-12-31",
+        "already": true
+      },
+      {
+        "kind": "hour",
+        "text": "07"
+      },
+      {
+        "kind": "minute",
+        "text": "19"
+      }
+    ],
+    "readback": "2026-12-31 07:19",
+    "pageStamp": "",
+    "modalClosed": true,
+    "toggleChecked": false,
+    "proof": "modal_pickers"
+  },
+  "after": {
+    "inputFound": false,
+    "inputChecked": null,
+    "inputValue": null,
+    "labelCls": null,
+    "labelText": null,
+    "chain": [],
+    "containerHtml": null,
+    "bodyHasTime": false,
+    "bodyHasDate": false,
+    "timeHits": []
+  },
+  "shotAfter": "fail:Page p1 (https://www.zhihu.com/creator) did not answer Page.captureScreenshot within 15000 | CDP request timed out: Page.captureScreenshot",
+  "restored": null,
+  "done": true
+}
