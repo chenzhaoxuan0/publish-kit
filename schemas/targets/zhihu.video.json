@@ -288,14 +288,14 @@
     },
     {
       "id": "schedule_at",
-      "label": "Item 5 · 定时发布（30m~48h 只读校验弹窗）",
+      "label": "定时发布（真填写 + 回读，停在确认前）",
       "type": "label.css-cebez9 > input[type=checkbox] + .ScheduledPublishModal-timePicker",
       "location": "上传后表单 Item 5",
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
-      "verified_round": "v2.7.0 W2",
-      "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 30m~48h（page_copy）；待 live 复核"
+      "verified_round": "pk27-live",
+      "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 30m~48h（page_copy）；live PASS（pk27，回读 == 目标）"
     },
     {
       "id": "content_source",

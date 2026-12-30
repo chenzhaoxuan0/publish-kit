@@ -264,8 +264,8 @@
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
-      "verified_round": "v2.7.0 W2",
-      "notes": "v2.7.0：fill+readback，停在 composer「Schedule」按钮前（绝不点最终提交）；窗口 5 分钟~1 年（docs）；待 live 复核"
+      "verified_round": "pk27-live",
+      "notes": "v2.7.0：fill+readback，停在 composer「Schedule」按钮前（绝不点最终提交）；窗口 5 分钟~1 年（docs）；live PASS（pk27，回读 == 目标）"
     }
   ],
   "media_behaviors": {

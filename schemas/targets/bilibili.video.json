@@ -438,14 +438,14 @@
     },
     {
       "id": "schedule_at",
-      "label": "定时发布（只读校验）",
+      "label": "定时发布（真填写 + 回读，停在确认前）",
       "type": ".time-container .switch-container + .time-picker",
       "location": "基本设置（≥5min~≤15天）",
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "v2.7.0 W2",
+      "verified_round": "pk27-live",
       "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点「提交投稿/定时发布」）；窗口 5 分钟~15 天（page_copy）"
     },
     {

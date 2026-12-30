@@ -269,13 +269,13 @@
     },
     {
       "id": "schedule_at",
-      "label": "定时发布（开关+时间面板）",
+      "label": "定时发布（真填写 + 回读，停在确认前）",
       "type": "switch + date-time-picker",
       "location": "「发布设置」（+2h~7d）",
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
-      "verified_round": "v2.7.0 W2",
+      "verified_round": "pk27-live",
       "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 +2h~7d（page_copy）；须在 visibility=self 之前"
     },
     {

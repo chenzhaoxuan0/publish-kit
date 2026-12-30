@@ -1,13 +1,13 @@
 # publish-kit v2.7.0
 
-本版把「定时发布」从**只读校验**升级为**真填写（填入 + 回读）**：review 模式下按 `fields.schedule_at` 的未来时刻切到平台的定时控件、写入时刻、回读核对，**停在最终提交前**交本人点。默认语义不变（`false` / 缺省 = 跳过不动）；新增统一契约层与离线窗口校验，13 个目标全部 live 实测通过。默认浏览器仍为 `ego-lite`，可选 Chrome 159 人工交接通道保持不变。
+本版把「定时发布」从**只读校验**升级为**真填写（填入 + 回读）**：review 模式下按 `fields.schedule_at` 的未来时刻切到平台的定时控件、写入时刻、回读核对，**停在最终提交前**交本人点。默认语义不变（`false` / 缺省 = 跳过不动）；新增统一契约层与离线窗口校验，13 个目标真填写（12 个 live 实测通过；YouTube 走 API 参数 `status.publishAt`，按约定不真上传）。默认浏览器仍为 `ego-lite`，可选 Chrome 159 人工交接通道保持不变。
 
 ## Highlights（新增与改进）
 
 - **统一契约层 `schedule_window` / `schedule_support`**：目标 schema 的 `fields.schedule_at` 里写平台窗口（`min_ahead_minutes` / `max_ahead_minutes` / `step_minutes` / `evidence` / `note`），无定时能力的目标写 `schedule_support`（`unsupported` / `absent` / `forbidden` / `unprobed` + 原因）。纯函数落在 `core/lib/schedule-window.mjs`，validator 与驱动共用同一份。
 - **离线快速失败**：`validate` / `doctor` / `submit --dry-run` 注入 `now` 做窗口判断 —— 格式错 `SCHEDULE_FORMAT_INVALID`、太早 `SCHEDULE_TOO_SOON`、太晚 `SCHEDULE_TOO_FAR`、目标不支持 `SCHEDULE_UNSUPPORTED`（消息写明该平台窗口与原因）。
 - **回执语义修正**：旧版 cancel-only 只读校验**不再记 `applied`**（此前 `applied(…,'verified_readonly')` 会被误读成「已定时」），改为独立的 `verified_readonly` 桶（`schedule_set: false`）；真填写成功才是 `applied` + `schedule_set: true`（`actual` 是页面回读到的真实值）；失败是 `failed` + `scheduleFailed: true`（**不降级为立即发布**）。
-- **13 个目标真填写（全部 live 实测通过）**：抖音图文 / 视频 / 文章、头条视频 / 文章、视频号视频、B站视频 / 专栏、知乎想法 / 专栏 / 视频、X（浏览器安排表）、YouTube（`schedule_at` 作为 `publish_at` 的别名，API 仍发 `status.publishAt`）。所有目标都停在最终提交前交人工点：抖音停在「定时发布」按钮前、头条停在弹窗确认按钮前、视频号停在「发表」前、B站留在定时态、知乎「发布设置」浮层保持勾选并显示所选时刻、X composer 按钮变「Schedule」但绝不点它。
+- **13 个目标真填写（12 个 live 实测通过；YouTube 走 API 参数 `status.publishAt`，按约定不真上传）**：抖音图文 / 视频 / 文章、头条视频 / 文章、视频号视频、B站视频 / 专栏、知乎想法 / 专栏 / 视频、X（浏览器安排表）、YouTube（`schedule_at` 作为 `publish_at` 的别名，API 仍发 `status.publishAt`）。所有目标都停在最终提交前交人工点：抖音停在「定时发布」按钮前、头条停在弹窗确认按钮前、视频号停在「发表」前、B站留在定时态、知乎「发布设置」浮层保持勾选并显示所选时刻、X composer 按钮变「Schedule」但绝不点它。
 - **平台实测窗口（13 个真填写目标）**：
 
   | 目标 | 最小提前 | 最大提前 | 粒度 | 依据 |

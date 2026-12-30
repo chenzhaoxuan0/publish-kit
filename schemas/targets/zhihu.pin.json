@@ -200,14 +200,14 @@
     },
     {
       "id": "schedule_at",
-      "label": "发布设置·定时发布（30m~48h 只读校验弹窗）",
+      "label": "定时发布（真填写 + 回读，停在确认前）",
       "type": "div.css-1er8cjk label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper",
       "location": "发布设置弹层",
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "v2.7.0 W2",
+      "verified_round": "pk27-live",
       "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点发布/发送）；窗口 30m~48h（page_copy）"
     },
     {

@@ -66,7 +66,7 @@
 | `visibility` | 可见范围（所有人/仅自己） | radio (vui_radio) | 「发布设置」面板 | `fields.visibility` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（round1/R9） |
 | `comment_enabled` | 评论开关 | switch (vui_switch) | 「发布设置」面板 | `fields.comment_enabled` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（round1/R9） |
 | `featured_comment` | 精选评论 | switch (vui_switch) | 「发布设置」面板 | `fields.featured_comment` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（round1/R9；按固定序避开互斥） |
-| `schedule_at` | 定时发布（开关+时间面板） | switch + date-time-picker | 「发布设置」（+2h~7d） | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | v2.7.0 W2 | v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 +2h~7d（page_copy）；须在 visibility=self 之前 |
+| `schedule_at` | 定时发布（真填写 + 回读，停在确认前） | switch + date-time-picker | 「发布设置」（+2h~7d） | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 +2h~7d（page_copy）；须在 visibility=self 之前 |
 | `doc_import` | 文档导入（.docx/.md） | shadowRoot file input | 工具条 <eva3-toolbar-import> | — | ✅ | ✅ 零触碰 | synthetic-fill | 已 live 验收（form-controls 独立支持）；未映射至 publish.json |
 | `topics` | 添加话题 | button.vui_button.topic-button + .topic-dialog | 「发布设置」面板 | `fields.topics` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: 搜索 + .topic-item-name 选中 + 点空白区关闭（Escape 无效）；待 r20-04 live 验收 |
 | `anthology` | 选择文集 | button.vui_button.collection-button + .collection-dialog | 「发布设置」面板 | `fields.anthology` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: 仅匹配现有文集，绝不自动新建（未命中诚实报 anthology_not_found 并点 .vui_dialog--close）；待 r20-04 live 验收 |
@@ -89,7 +89,7 @@
 | `ai_generated` | 创作声明（AI 辅助创作，legacy） | select dropdown | 基本设置（或折叠区内） | `fields.ai_generated` | ✅ | ✅ 严格 skip-unset（OP_STATELESS=1 cfg.declareAi 禁用） | R15 | legacy 兼容；优先使用 content_declaration |
 | `content_declaration` | 创作声明（R18 安全 5 枚举） | .statement-main .bcc-select + li.bcc-option | 基本设置 | `fields.content_declaration` | ✅ | ✅ 严格 skip-unset | R18 | Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s); none/ai/fiction/personal_view/reprint |
 | `content_declaration_forbidden_options` | 创作声明禁止项（内容含营销信息 / 内容为自制：未经作者允许，禁止转载） | select option（只读禁止） | 基本设置 | — | 🚫 | —（只读禁止） | R18 | 红线 forbidden_write：schema enum 排除、validator 拒收、driver 硬阻断 |
-| `schedule_at` | 定时发布（只读校验） | .time-container .switch-container + .time-picker | 基本设置（≥5min~≤15天） | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | v2.7.0 W2 | v2.7.0 W2：fill+readback，停在确认前（绝不点「提交投稿/定时发布」）；窗口 5 分钟~15 天（page_copy） |
+| `schedule_at` | 定时发布（真填写 + 回读，停在确认前） | .time-container .switch-container + .time-picker | 基本设置（≥5min~≤15天） | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | v2.7.0 W2：fill+readback，停在确认前（绝不点「提交投稿/定时发布」）；窗口 5 分钟~15 天（page_copy） |
 | `commercial_promotion` | 商业推广（增加商业推广信息） | checkbox | 基本设置 | `fields.commercial_promotion` | 🚫 | —（只读告警） | R10 | 红线 forbidden_write；驱动只读检测意外勾选 |
 | `watermark` | 更多设置·添加水印 | checkbox（默认开） | 折叠区「更多设置」 | `fields.watermark` | ✅ | ✅ 全未填时零展开短路（P0） | R15 | 已 live 验收（R12b/R14-A/R15）；先读后点，true 免点 |
 | `video_visibility` | 更多设置·可见范围（公开/仅自己） | radio (check-radio-v2) | 折叠区「更多设置」 | `fields.video_visibility` | ✅ | ✅ 全未填时零展开短路（P0） | R15 | 已 live 验收（R15 box-checked 稳定可读 + self 真点） |
@@ -372,7 +372,7 @@
 | `poll` | Poll (2..4 options, 5..10080m) | createPollButton (browser) / API poll | x.com/compose/post（可选 X API v2） | `fields.poll` | ✅ | ✅ 严格 skip-unset | Wave 8X-5 | 校验选项数与分钟范围，React 原生 setter + _valueTracker + 冒泡 input/change（真机 0d1h0m 通过）；异常/取消经 removePollButton 清理 |
 | `quote_and_reply` | Quote / Reply / Community / Subscribers | API quote_tweet_id / reply / community_id / for_super_followers_only | X API v2（可选付费） | `fields.quote_tweet_id / fields.in_reply_to_tweet_id / fields.community_id / fields.for_super_followers_only` | ✅ | ✅ 严格 skip-unset | Wave 6A | 可选官方 API v2 全量字段透传 |
 | `native_draft_and_schedule` | Native Draft Box & Scheduled Tweets | Schedule cancel-only (browser) / Not available in X API v2 | x.com/compose/post/schedule（可选 X API v2） | — | 🚫 | —（绝不自动点确认发帖/排期） | Wave 8X-5/8X-6 | 最终提交/发帖仍 🚫：绝不点 tweetButton / tweetButtonInline / Post / 发帖 / Schedule（最终）；v2.7.0 起安排表的「填写」拆到独立行 schedule_at（scheduledConfirmationPrimaryAction 只把时间写进 composer，证据见 release-tests/2026-12-31-schedule-fill/w2/x.post.md） |
-| `schedule_at` | 安排表（Schedule · 定时填写） | dialog: [data-testid="scheduleOption"] → 日期+时间 → scheduledConfirmationPrimaryAction（只写进 composer，不提交） | composer 底部工具栏 → Schedule dialog | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | v2.7.0 W2 | v2.7.0：fill+readback，停在 composer「Schedule」按钮前（绝不点最终提交）；窗口 5 分钟~1 年（docs）；待 live 复核 |
+| `schedule_at` | 安排表（Schedule · 定时填写） | dialog: [data-testid="scheduleOption"] → 日期+时间 → scheduledConfirmationPrimaryAction（只写进 composer，不提交） | composer 底部工具栏 → Schedule dialog | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | v2.7.0：fill+readback，停在 composer「Schedule」按钮前（绝不点最终提交）；窗口 5 分钟~1 年（docs）；live PASS（pk27，回读 == 目标） |
 
 ### 2.16 `youtube.video`（YouTube）
 
@@ -413,7 +413,7 @@
 | `topics` | 文章话题 | dynamic picker | 发布设置面板（带内容稿态） | `fields.topics` | ⚠️ | ✅ 严格 skip-unset | R18 | R18 实测动态话题搜索，未自动化；显式给值只报 unverified |
 | `toolbar_23` | 工具条 23 按钮（排版/媒体/导入/草稿备份/创作助手） | button.ToolbarButton[aria-label="…"] ×23 | 编辑器顶栏 | — | ❌ | — | R17-B | R17-B 全量枚举：撤销/重做/清除格式/标题/加粗/斜体/列表/目录/引用/分割线/代码块/注释/图片/视频/表情/链接/公式/表格/附件/导入(MD/Doc+公众号链接)/更多/草稿备份/创作助手 |
 | `doc_import_input` | 文档导入与附件隐藏 file input | input[type=file][accept*=".pdf"][multiple] | 页面级（共 3 个 file input） | — | ❌ | — | R17-B | R17-B 核实完整 accept：.pdf,.md,.txt,.ppt,.pptx,.xlsx,.xls,.docx,.doc,.webp,.png,.jpg,.mobi,.epub,.csv,.azw3,.html,.htm；另外 2 个为正文插图与封面 |
-| `schedule_at` | 定时发布（30m~48h 只读校验弹窗） | div.css-1c0wm40 label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper | 内联「发布设置」区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | v2.7.0 W2 | v2.7.0 W2：fill+readback，停在确认前（绝不点发布/发表）；窗口 30m~48h（page_copy） |
+| `schedule_at` | 定时发布（真填写 + 回读，停在确认前） | div.css-1c0wm40 label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper | 内联「发布设置」区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | v2.7.0 W2：fill+readback，停在确认前（绝不点发布/发表）；窗口 30m~48h（page_copy） |
 | `column` | 专栏投稿（收录到专栏） | picker（R18 实测不存在） | 发布设置面板 | `fields.column` | ❌ | ✅ 严格 skip-unset | R18 | R18 带内容稿态全页（含隐藏节点）0 命中，平台已无该控件 |
 | `reprint_policy` | 转载规范（禁止转载/允许规范转载） | radio / select（R18 实测不存在） | 发布设置面板 | `fields.reprint_policy` | ❌ | ✅ 严格 skip-unset | R18 | R18 带内容稿态全页（含隐藏节点）0 命中，平台已无该控件 |
 | `comment_policy` | 评论权限 | radio / select（R18 实测不存在） | 发布设置面板 | `fields.comment_policy` | ❌ | ✅ 严格 skip-unset | R18 | R18 带内容稿态全页（含隐藏节点）0 命中，平台已无该控件 |
@@ -433,7 +433,7 @@
 | `toolbar_video` | 工具栏·导入视频 Modal | button:has(> svg.ZDI--VideoCamera24) → input.VideoUploadButton-fileInput | 想法工具栏第 4 个图标 | — | ❌ | — | R17-B | R17-B 确认与视频页同款 VideoUploadButton-fileInput（需 >100KB） |
 | `toolbar_vote` | 工具栏·投票（PK / 投票 2-5 项） | button:has(> svg.ZDI--Barchart24) → VoteTypeSelectorPopover | 想法工具栏第 5 个图标 | — | ❌ | — | R17-B | R17-B 枚举 PK（2 选项）与投票（2-5 选项）；未实现 |
 | `comment_policy` | 发布设置·评论权限（5 枚举） | button[aria-label="发布设置"] → button.css-1qzaon3 / css-1w0tj8x ×5 | 发布设置弹层 | `fields.comment_policy` | ✅ | ✅ 零触碰 | R17-B | Wave 4L-3 live-verified (仅显示我筛选后的评论); 全 5 枚举（任何人都可以评论/仅显示我筛选后的评论/关注我3天及以上的人能评论/我关注的人能评论/不允许评论），SVGAnimatedString 安全校验 svg.ZDI--Check24 与 .css-1gtde9q 回读 |
-| `schedule_at` | 发布设置·定时发布（30m~48h 只读校验弹窗） | div.css-1er8cjk label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper | 发布设置弹层 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | v2.7.0 W2 | v2.7.0 W2：fill+readback，停在确认前（绝不点发布/发送）；窗口 30m~48h（page_copy） |
+| `schedule_at` | 定时发布（真填写 + 回读，停在确认前） | div.css-1er8cjk label.css-cebez9 > input.css-1i5t6yb + div.Modal-wrapper | 发布设置弹层 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | v2.7.0 W2：fill+readback，停在确认前（绝不点发布/发送）；窗口 30m~48h（page_copy） |
 | `circle` | 同步到圈子 | div.css-uvu9rq → div.RingSetting-submenuBox | 想法发布区 | `fields.circle` | ✅ | ✅ 零触碰 | R17-B | Wave 4A offline implemented, pending live verify; 仅显式圈名触发（搜索 input[placeholder="查找更多圈子"]，找不到如实 unverified） |
 | `publish_btn` | 发布按钮 | button.Button--secondary.Button--blue | 想法底部栏 | — | 🚫 | — | R17-B | 红线#1（auto_publish 例外仅限受管源声明，--mode review 永不点） |
 
@@ -452,7 +452,7 @@
 | `video_mark` | Item 2 · 视频标记（6 枚举，必填） | button.VideoUploadForm-videoTypeSelectOverlay → .VideoUploadForm-videoTypeModal | 上传后表单 Item 2 | `fields.content_declaration / ai_generated` | ✅ | ✅ 显式值优先（OP_STATELESS=1 禁用隐式 AI 兜底） | R17E | Wave 2E-7 live 验收通过（r17-03 19/19 PASS，32.9s，0 hard/0 soft，--group r17 6/6；R17E-D1 四补丁闭环）：scoped .modalTrigger 定位 + 行左缘窄点击 + SVGAnimatedString 安全判据 + position:fixed 安全关窗 + 5000ms 双条件轮询；personal_view 回读一致 ✓ |
 | `original` | Item 3 · 原创视频（默认 checked=true，必填） | label.css-m3qfri > input.css-1i5t6yb[type=checkbox]（.VideoUploadForm-typeContainer） | 上传后表单 Item 3 | `fields.original` | ✅ | ✅ 零触碰 | R17E | Wave 2E-7 live 验收通过（r17-03 original read-first already_matched 零点击，expected=true actual=true）；label 与父容器无文本，平台默认 checked=true，仅不一致时切换并回读 |
 | `field` | Item 4 · 所属领域（33 枚举） | button.InputLike[role="combobox"] → Select-list | 上传后表单 Item 4 | `fields.field` | ✅ | ✅ 零触碰 | R17 | R17 实探 33 项与 GET api.zhihu.com/tagore/categories 一致；R7 曾通，待 ≥100KB live 复验 |
-| `schedule_at` | Item 5 · 定时发布（30m~48h 只读校验弹窗） | label.css-cebez9 > input[type=checkbox] + .ScheduledPublishModal-timePicker | 上传后表单 Item 5 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | v2.7.0 W2 | v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 30m~48h（page_copy）；待 live 复核 |
+| `schedule_at` | 定时发布（真填写 + 回读，停在确认前） | label.css-cebez9 > input[type=checkbox] + .ScheduledPublishModal-timePicker | 上传后表单 Item 5 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 30m~48h（page_copy）；live PASS（pk27，回读 == 目标） |
 | `content_source` | Item 6 · 内容来源（4 类型 + 2 开关） | button「添加来源」→ Modal（4 枚举 + 2 Switch） | 上传后表单 Item 6 | — | ❌ | — | R17 | R17 全枚举：官方网站/新闻报道/电视媒体/纸质媒体（含 35 省市配置）+ 自行拍摄/AI 生成双开关；未实现 |
 | `publish_btn` | 发布视频按钮（含取消发布/草稿状态） | button.VideoUploadForm-submitButton | 底部动作条 | — | 🚫 | — | Wave 4P-4 | 红线#1 永不点击发布；R17 + Wave 4P-4（上传 probe-8s.mp4 挂出 VideoUploadForm 全扫）实证收录专栏/合集/字幕/水印/可见范围不存在（absent），skip-unset 获实证支持 |
 
