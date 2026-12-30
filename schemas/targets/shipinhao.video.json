@@ -185,8 +185,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): cancel-only verifyShipinhaoSchedule inside wujie-app.shadowRoot (label value=1 -> picker panel -> restore value=0 不定时, Escape unsupported). Strict skip-unset.",
-      "required_tier": "optional"
+      "note": "v2.7.0 W1-③: 具体时刻 → 真填写（wujie shadowRoot 内切「定时」→ 选日 → 选时/分 → 回读主输入框的值，一致才算填上），填完**留在「定时」态**，绝不点「发表」；true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验；缺省 / false → skip-unset（零触碰）。填不上/越界 → failed，**绝不降级为「不定时」**。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 60,
+        "max_ahead_minutes": 43200,
+        "step_minutes": 1,
+        "evidence": "probed",
+        "note": "定时发表**无页面文案**，按控件约束实测（2026-12-31 live 探针）：日历禁用过去时刻（小时列禁 < 当前小时，实测 04:38 时 00-03 被禁），平台预填默认 = 现在+2h 向上取整到整点（04:38 → 07:00）；日历只能往后翻一个月（2026-12 → 2027-01 后「下一月」按钮消失），下个月整月可选 31/31 → 上界取 30 天；下界取 1 小时（平台硬约束其实只是「不能选过去」）"
+      }
     }
   },
   "page_controls": [
@@ -305,15 +312,15 @@
     },
     {
       "id": "schedule_at",
-      "label": "定时发表（不定时/定时，cancel-only 校验）",
+      "label": "定时发表（不定时/定时，真填写 + 回读，停在确认前）",
       "type": ".post-time-wrap label.weui-desktop-form__check-label",
       "location": "设置区",
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 4P-3",
-      "notes": "Wave 5A-2: verifyShipinhaoSchedule 只读校验并切回「不定时」（Escape 无效）；待 r20-05 live 验收"
+      "verified_round": "pk27-offline",
+      "notes": "fill+readback，停在确认前"
     },
     {
       "id": "topics_mentions",

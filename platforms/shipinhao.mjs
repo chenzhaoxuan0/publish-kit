@@ -91,6 +91,7 @@ import { assertAutoAllowed } from '../lib/platforms.mjs';
 import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledger.mjs';
 import { commitPublish, commitEnabled, waitForCommitSlot } from '../lib/publish-commit.mjs';
 import { clickVerified } from '../lib/click.mjs';
+import { classifyScheduleSpec, fillShipinhaoSchedule, SCHEDULE_MODE } from '../lib/shipinhao-schedule.mjs';
 import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/driver-contract.mjs';
 import { risk } from '../lib/slot-report.mjs';
 
@@ -855,12 +856,27 @@ export function resolveShipinhaoLocation(args, job, statelessMode) {
     if (tagsRes.ok) log(STEP, `视频号话题已落位：${(tagsRes.chips || []).join(',')}`);
     else warn(STEP, `视频号话题未确认（${tagsRes.reason || 'unknown'}）`);
   }
+  // 定时发表（v2.7.0 W1-③：三分支；具体时刻 → 真填写 + 回读，**留在「定时」态，绝不点「发表」**）
+  //   · 具体时刻字符串 → 真填写（切「定时」→ 选日 → 选时/分 → 回读主输入框的值）
+  //   · true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验
+  //   · 缺省 / false → skip-unset（零触碰）
   const schedWanted = args.scheduleAt;
   let schedRes = null;
-  if (schedWanted !== undefined && schedWanted !== null && String(schedWanted).trim() !== '' && schedWanted !== false) {
+  const shipinhaoSchedMode = classifyScheduleSpec(schedWanted).mode;
+  if (shipinhaoSchedMode === SCHEDULE_MODE.READONLY) {
     schedRes = await verifyShipinhaoSchedule(page, { step: STEP });
     if (schedRes.ok) log(STEP, `视频号定时发表只读校验 ✓（${schedRes.defaultAt}）→ 已还原「不定时」`);
     else warn(STEP, `视频号定时发表只读校验未通过（${schedRes.reason || 'unknown'}）`);
+  } else if (shipinhaoSchedMode === SCHEDULE_MODE.FILL) {
+    const fr = await fillShipinhaoSchedule(page, String(schedWanted), {
+      step: STEP,
+      now: new Date(),
+      minAheadMin: 60,
+      maxAheadMin: 43200,
+    });
+    schedRes = fr;
+    if (fr.ok) log(STEP, `视频号定时发表已填入「${fr.target}」并回读一致（${fr.minutesAhead} 分钟后）→ 留在「定时」态，未点「发表」`);
+    else warn(STEP, `视频号定时发表没设上：${fr.reason} —— 请人工在页面里设置（**不会降级为不定时**）`);
   }
 
   console.log('');
@@ -973,9 +989,19 @@ export function resolveShipinhaoLocation(args, job, statelessMode) {
         if (activityRes?.ok) fieldsReport.applied('activity', job?.field_sources?.activity || 'args', activityWanted, activityRes.actual);
         else fieldsReport.unverified('activity', job?.field_sources?.activity || 'args', activityWanted, activityRes?.reason || 'activity_unverified');
       } else fieldsReport.skippedUnset('activity', 'unset');
-      if (schedWanted !== undefined && schedWanted !== null && String(schedWanted).trim() !== '' && schedWanted !== false) {
+      if (shipinhaoSchedMode === SCHEDULE_MODE.READONLY) {
         if (schedRes?.ok) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), 'verified_readonly', schedRes.defaultAt);
         else fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), schedRes?.reason || 'verify_failed');
+      } else if (shipinhaoSchedMode === SCHEDULE_MODE.FILL) {
+        if (schedRes?.ok) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', schedRes.target, schedRes.value);
+        else
+          fieldsReport.failed(
+            'schedule_at',
+            job?.field_sources?.schedule_at || 'args',
+            schedRes?.target || String(schedWanted),
+            schedRes?.value || null,
+            schedRes?.code || 'schedule_fill_failed'
+          );
       } else fieldsReport.skippedUnset('schedule_at', 'unset');
     },
   });
