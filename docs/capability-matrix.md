@@ -120,7 +120,7 @@
 | `cover` | 封面设置（竖版 3:4 + 裁剪完成） | upload + 裁剪弹窗 | 表单区 | `assets.cover` | ✅ | ✅ 零触碰 | R7 | 已 live 验收 |
 | `music` | 选择配乐（含垃圾桶撤销） | side-sheet 抽屉 | 表单区 | `fields.music` | ✅ | ⚠️ 未填仍 detectBusinessField 告警 | R9 | 已 live 验收（round1/R9/synthetic-fill） |
 | `visibility` | 谁可以看（公开/好友/仅自己） | radio (label.radio-d4zkru) | 发布设置区 | `fields.visibility` | ✅ | ✅ 零触碰 | R9 | 已 live 验收 |
-| `schedule_at` | 发布时间（立即/定时，cancel-only 校验） | label.radio-d4zkru + input[placeholder="日期和时间"] | 发布设置区（+2h~14d） | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 收口至统一 cancel-only verifyDouyinArticleSchedule 契约（review 模式必恢复「立即发布」）；待 r20-03 live 验收 |
+| `schedule_at` | 发布时间（立即/定时，真填写） | label.radio-d4zkru + input[placeholder="日期和时间"] | 发布设置区（+2h~14d） | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-offline | fill+readback，停在确认前 |
 | `ai_generated` | 自主声明（AI 声明） | 弹窗/内联复选 | 发布设置区 | `fields.ai_generated` | ❌ | ❌ 驱动仍调 cfg.declareAi() 探测 | R7 | R7 实测抖音长文页无 AI 声明入口，驱动探测后跳过交人工 |
 | `header_image` | 文章头图（有头图/无头图+上传） | label.headCoverRadio-mYC0dF + .uploadButton-B4xMQ2 (filechooser) | 顶部头图区 | `fields.has_header_image / header_image` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: 有文章头图/无文章头图 radio 回读 semi-radio-checked，可选 filechooser 上传；待 r20-03 live 验收 |
 | `topics` | 添加话题（0/5） | .topicSelector-MJsOhh + .semi-modal (.closeIcon-P7ZKlp) | 表单区 | `fields.topics` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: 搜索 + 选中 + confirmButton-Q09IWd + .topicCount-rp3vA2 回读（Escape 无效，点 .closeIcon-P7ZKlp 关）；待 r20-03 live 验收 |
@@ -145,7 +145,7 @@
 | `same_publish` | 同时发布（关闭误开） | radio / switch | 发布设置区 | `fields.same_publish` | ⚠️ | ⚠️ 无条件防误开兜底（安全协议） | P0 | RT-D14：回弹时 P0 已升 blocker 风险（cleanForAuto=false） |
 | `sync_platforms` | 同步目标平台选择 | sub-picker | 发布设置区 | `fields.sync_platforms` | ⚠️ | — | R10 | 未实现写值 |
 | `cover` | 封面设置（编辑图文封面 · 独立路由） | .mycard-info-text-span-Z8KqXI + /publish/poster/ + .cover-cutter-PjZ5Ul | 表单区 | `fields.cover` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: confirm/cancel/readonly_verify 均回检 /post/image 且 grid>=1；待 r20-02 live 验收 |
-| `schedule_at` | 发布时间（定时发布，cancel-only 校验） | label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker | 发布设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: readonly_verify 走共享 verifyDouyinSchedule 恢复立即发布；真实未来时间戳仍按 WP0 阻断；待 r20-02 live 验收 |
+| `schedule_at` | 发布时间（定时发布，真填写） | label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker | 发布设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-offline | fill+readback，停在确认前 |
 | `official_activity` | 官方活动 / 活动报名 | tag list | 活动区 | `fields.official_activity / activity` | 🚫 | — | R10 | 红线 forbidden_write（活动报名） |
 | `hotspot` | 关联热点 | search picker | 扩展信息 | `fields.hotspot` | 🚫 | — | R10 | 红线 forbidden_write |
 | `paid_switch` | 付费开关 | checkbox | 发布设置区 | `fields.paid_switch` | 🚫 | — | R10 | 红线 forbidden_write |
@@ -171,7 +171,7 @@
 | `same_publish` | 同时发布（不同时发布兜底） | radio (不同时发布/同时发布到) | 发布设置区 | `fields.same_publish` | ✅ | ⚠️ 无条件防误开兜底（安全协议） | R15 | 已 live 验收（false 保持/关掉误开；sync_platforms 目标未支持） |
 | `trial` | 试看（无试看/有试看） | radio（未开通付费时 display:none） | 发布设置区（门控隐藏） | `fields.trial` | ⚠️ | ✅ needSettingsScan 门控（P0） | P0 | R16-A 实锤未开通账号整块 display:none；P0 已加 hidden_gated_block 只读探测 |
 | `sync_platforms` | 同步目标平台选择 | sub-picker（展开「同时发布到」） | 发布设置区 | `fields.sync_platforms` | ⚠️ | — | R10 | 与 same_publish=true 联动，未支持写值 |
-| `schedule_at` | 定时发布（立即/定时，cancel-only 校验） | label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker | 发布设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: verifyDouyinSchedule 只读校验并恢复「立即发布」；待 r20-01 live 验收 |
+| `schedule_at` | 定时发布（立即/定时，真填写） | label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker | 发布设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-offline | fill+readback，停在确认前 |
 | `paid_switch` | 付费开关 | checkbox (semi-switch) | 发布设置区（门控隐藏） | `fields.paid_switch` | 🚫 | —（只读告警） | R16-A | 红线 forbidden_write（付费开关绝不开启） |
 | `hotspot` | 关联热点 | search picker | 扩展信息 | `fields.hotspot` | 🚫 | — | R10 | 红线 forbidden_write（业务/营销关联） |
 | `official_activity` | 官方活动报名 | tag list | 活动区 | `fields.official_activity` | 🚫 | — | R10 | 红线 forbidden_write（活动报名） |
