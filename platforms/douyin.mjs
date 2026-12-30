@@ -1214,7 +1214,7 @@ runDriver(async () => {
       } else fieldsReport.skippedUnset('ai_generated', 'unset');
       if (isScheduleReadonlyVerify) {
         if (scheduleVerifyRes?.ok) {
-          fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(rawScheduleSpec), 'verified_readonly', scheduleVerifyRes.defaultAt);
+          fieldsReport.verifiedReadonly('schedule_at', job?.field_sources?.schedule_at || 'args', String(rawScheduleSpec), scheduleVerifyRes.defaultAt);
         } else {
           fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(rawScheduleSpec), scheduleVerifyRes?.reason || 'verify_failed');
         }

@@ -663,7 +663,7 @@ export async function verifyToutiaoVideoScheduleCancel(page, { fieldsReport, src
     return { ok: false, why: 'schedule_modal_not_closed' };
   }
   logFn(STEP, `定时发布取消式只读校验通过（time=${info.timerTime || 'n/a'}）✓`);
-  if (fieldsReport) fieldsReport.applied('schedule_at', srcOf('schedule_at'), 'set', 'verified_readonly', info.timerTime || 'verified_readonly');
+  if (fieldsReport) fieldsReport.verifiedReadonly('schedule_at', srcOf('schedule_at'), 'set', info.timerTime || 'verified_readonly');
   return { ok: true, timerTime: info.timerTime };
 }
 

@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **统一契约层 `schedule_window` / `schedule_support`**：目标 schema 的 `fields.schedule_at` 里写平台窗口（`min_ahead_minutes` / `max_ahead_minutes` / `step_minutes` / `evidence` / `note`），无定时能力的目标写 `schedule_support`（`unsupported` / `absent` / `forbidden` / `unprobed` + 原因）。纯函数落在 `lib/schedule-window.mjs`，validator 与驱动共用同一份。
 - **离线快速失败**：`validate` / `doctor` / `submit --dry-run` 注入 `now` 做窗口判断 —— 格式错 `SCHEDULE_FORMAT_INVALID`、太早 `SCHEDULE_TOO_SOON`、太晚 `SCHEDULE_TOO_FAR`、目标不支持 `SCHEDULE_UNSUPPORTED`（消息写明该平台窗口与原因）。
 - **回执语义修正**：旧版 cancel-only 只读校验**不再记 `applied`**（此前 `applied(…,'verified_readonly')` 会被误读成「已定时」），改为独立的 `verified_readonly` 桶（`schedule_set: false`）；真填写成功才是 `applied` + `schedule_set: true`；失败是 `failed` + `scheduleFailed: true`（不降级为立即发布）。
-- **7 个目标真填写**：B站视频、B站专栏、知乎想法 / 专栏 / 视频、X（浏览器安排表）、YouTube（`schedule_at` 作为 `publish_at` 的别名，API 仍发 `status.publishAt`）。
-- **只读探查结论（任务 C）**：公众号定时发表位于发表流程内（红线后）→ 不支持；微博定时是 VIP 皇冠门控 → 不支持；头条微头条 / 微博长文 / 公众号贴图入口页未见定时控件。
+- **13 个目标真填写（全部 live 实测通过）**：B站视频（分钟列仅 `00,05,…,55` 五档 = **5 分钟粒度**，非 5 整倍吸附并告警）、B站专栏（须在 `visibility=self` 之前）、知乎想法 / 专栏 / 视频、X（浏览器安排表）、YouTube（`schedule_at` 作为 `publish_at` 的别名，API 仍发 `status.publishAt`）、抖音图文 / 视频 / 文章（窗口 2 小时 ~ 14 天，依据页面文案「支持2小时后及14天内的定时发布」）、头条视频 / 文章（窗口 2 小时 ~ 7 天，依据页面文案「请选择当前时间后 2小时 至 7天 进行定时发布」；弹窗主按钮按红线不点）、视频号视频（窗口 1 小时 ~ 30 天，**无页面文案** → `probed`：日历禁过去时刻 + 只能往后翻一个月）。全部停在最终提交前交人工点：抖音停在「定时发布」按钮前、头条停在弹窗确认按钮前、视频号停在「发表」前。
+- **只读探查结论（任务 C）**：公众号定时发表位于发表流程内（红线后）→ `unsupported`；微博定时是 VIP 皇冠门控 → `unsupported`；头条微头条 / 微博长文 / 微博视频入口页无定时控件 → `absent`；公众号图片消息（贴图）经 2026-12-31 只读补探确认编辑器全页无定时控件或文案 → `absent`（只能立即发表）。
+- **实测证据**：`release-tests/2026-12-31-schedule-fill/`（W1：抖音×3 / 视频号 / 头条×2，6/6 PASS；W2：B站×2 / 知乎×3 / X 5 个真填写目标 5/5 PASS + 只读补探记录）。
 
 ### 变更
 

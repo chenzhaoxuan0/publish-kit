@@ -1023,7 +1023,7 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
         STEP,
         `定时发布只读校验 ✓${sv.gateBlocked ? '（封面门槛绕行：默认单图被拦 → 切「无封面」→ 弹窗出现）' : ''} 默认时间「${sv.defaultAt.slice(0, 60)}」→ Esc 关闭、封面还原。全程未点「预览并定时发布」`
       );
-      if (fieldsReport) fieldsReport.applied('schedule_at', 'verify_only', 'control_opens', 'verified');
+      if (fieldsReport) fieldsReport.verifiedReadonly('schedule_at', 'verify_only', 'control_opens', 'verified');
     } else {
       warn(STEP, `定时发布只读校验没过：${sv.why} —— 请人工在页面里核对封面/定时状态`);
       if (fieldsReport) fieldsReport.unverified('schedule_at', 'verify_only', 'control_opens', sv.why || 'verify_failed');

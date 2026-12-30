@@ -1976,7 +1976,7 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     if (schedMode === SCHEDULE_MODE.READONLY) {
       const sv = await verifyDouyinSchedule(page, { step: STEP });
       if (sv.ok) {
-        fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantVideoSched), 'verified_readonly', sv.defaultAt);
+        fieldsReport.verifiedReadonly('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantVideoSched), sv.defaultAt);
       } else {
         warn(STEP, `抖音视频定时发布只读校验未通过：${sv.reason || 'unknown'}`);
         fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantVideoSched), sv.reason || 'verify_failed');

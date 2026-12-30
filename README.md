@@ -115,9 +115,9 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 | 目标分组 | 控件覆盖率 | 默认行为 |
 |---|---|---|
-| 自动化目标 | **193/237 (81.4%)** | 实际通道由稿件和配置决定，请核对 `targets` |
+| 自动化目标 | **194/237 (81.9%)** | 实际通道由稿件和配置决定，请核对 `targets` |
 | 官方 API 组 | **35/43 (81.4%)** | 公众号写草稿，YouTube Data API v3 在 review 下上传私密视频 |
-| 浏览器组 | **158/194 (81.4%)** | 默认 EgoLite 填单，用户核对后决定是否发布 |
+| 浏览器组 | **159/194 (82.0%)** | 默认 EgoLite 填单，用户核对后决定是否发布 |
 
 - `wechat.article` 依据正文长度和网页专属字段分流。`wechat.newspic` 的可选网页补项可能需要 EgoLite。
 - `x.post` 默认使用浏览器。显式选择 X API v2 或配置相应凭据时，review 只生成请求预览。可用 `fields.transport="browser"` 锁定网页通道。
@@ -132,7 +132,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 | `douyin.image`（抖音） | 默认 EgoLite | 78s | 12 | 0 | 2 | 4 | 12/14 (85.7%) |
 | `douyin.video`（抖音） | 默认 EgoLite | 90s | 13 | 0 | 2 | 4 | 13/15 (86.7%) |
 | `shipinhao.video`（视频号） | 默认 EgoLite | 48s | 12 | 1 | 0 | 2 | 12/13 (92.3%) |
-| `toutiao.article`（今日头条长文） | 默认 EgoLite | 90s | 8 | 0 | 1 | 3 | 8/9 (88.9%) |
+| `toutiao.article`（今日头条长文） | 默认 EgoLite | 90s | 9 | 0 | 0 | 3 | 9/9 (100.0%) |
 | `toutiao.post`（头条微头条） | 默认 EgoLite | 35s | 6 | 2 | 0 | 2 | 6/8 (75.0%) |
 | `toutiao.video`（头条视频） | 默认 EgoLite | — | 9 | 1 | 0 | 2 | 9/10 (90.0%) |
 | `wechat.article`（公众号长文） | 默认官方 API，按稿件选择网页 | 40s | 14 | 3 | 2 | 4 | 14/19 (73.7%) |
@@ -236,21 +236,25 @@ v2.7.0 起，定时发布**不再只是「只读校验」**：review 模式会�
 
 ### 全平台定时窗口表
 
-| 目标 | 最小提前 | 最大提前 | 依据 | 状态 |
-|---|---:|---:|---|---|
-| `bilibili.video` | 5 分钟 | 15 天 | page_copy | ✅ 真填写（填入+回读，停在确认前） |
-| `bilibili.article` | 2 小时 | 7 天 | page_copy | ✅ 真填写（**须在 `visibility=self` 之前**） |
-| `zhihu.article` / `zhihu.pin` / `zhihu.video` | 30 分钟 | 48 小时 | page_copy | ✅ 真填写（弹窗设时刻 → 弹窗「确认」只写回表单） |
-| `x.post`（浏览器） | 5 分钟 | 1 年 | docs | ✅ 真填写（安排表；**最终发帖仍 🚫**） |
-| `youtube.video` | 15 分钟 | 1 年 | docs | ✅ API（`schedule_at` 是 `publish_at` 的别名；不真上传） |
-| `wechat.article` | — | — | — | ❌ unsupported（定时发表在 `#js_send` 发表流程内，红线后） |
-| `weibo.post` | — | — | — | ❌ unsupported（定时微博是 VIP 皇冠门控） |
-| `toutiao.post` | — | — | probed | ❌ absent（微头条入口页无定时控件） |
-| `weibo.article` | — | — | probed | ❌ absent（微博长文编辑器无定时控件） |
-| `weibo.video` | — | — | probed | ❌ absent（视频发布页需先上传才渲染设置区；微博定时为 VIP 门控） |
-| `wechat.newspic` | — | — | unprobed | ❓ unprobed（贴图编辑器入口未确认，见证据目录） |
-| `xiaohongshu.*` | — | — | — | 🚫 forbidden（红线：零自动化零 HTTP） |
-| `douyin.*` / `shipinhao.video` / `toutiao.article` / `toutiao.video` | — | — | — | ⏳ W1 并行实测中，窗口数值待回报；未实现前请勿设置 |
+| 目标 | 最小提前 | 最大提前 | 粒度 | 依据 | 状态 |
+|---|---:|---:|---|---|---|
+| `bilibili.video` | 5 分钟 | 15 天 | **5 分钟** | page_copy | ✅ 真填写（填入+回读，停在确认前；分钟列只有 `00,05,…,55` 五档，非 5 整倍自动吸附并告警） |
+| `bilibili.article` | 2 小时 | 7 天 | 1 分钟 | page_copy | ✅ 真填写（**须在 `visibility=self` 之前**） |
+| `zhihu.article` / `zhihu.pin` / `zhihu.video` | 30 分钟 | 48 小时 | 1 分钟 | page_copy | ✅ 真填写（弹窗设时刻 → 弹窗「确认」只写回表单） |
+| `douyin.article` / `douyin.video` / `douyin.image` | 2 小时 | 14 天 | 1 分钟 | page_copy | ✅ 真填写（页面文案「支持2小时后及14天内的定时发布」；停在「定时发布」按钮前） |
+| `toutiao.video` / `toutiao.article` | 2 小时 | 7 天 | 1 分钟 | page_copy | ✅ 真填写（页面文案「请选择当前时间后 2小时 至 7天 进行定时发布」；弹窗主按钮按红线不点） |
+| `shipinhao.video` | 1 小时 | 30 天 | 1 分钟 | probed | ✅ 真填写（**无页面文案**：日历禁过去时刻、平台默认预填 now+2h 整点、日历只能往后翻一个月 → 实测窗口 60 ~ 43200 分钟；停在「发表」前） |
+| `x.post`（浏览器） | 5 分钟 | 1 年 | 1 分钟 | docs | ✅ 真填写（安排表；**最终发帖仍 🚫**） |
+| `youtube.video` | 15 分钟 | 1 年 | 1 分钟 | docs | ✅ API（`schedule_at` 是 `publish_at` 的别名；不真上传） |
+| `wechat.article` | — | — | — | — | ❌ unsupported（定时发表在 `#js_send` 发表流程内，红线后） |
+| `weibo.post` | — | — | — | — | ❌ unsupported（定时微博是 VIP 皇冠门控） |
+| `toutiao.post` | — | — | — | probed | ❌ absent（微头条入口页无定时控件） |
+| `weibo.article` | — | — | — | probed | ❌ absent（微博长文编辑器无定时控件） |
+| `weibo.video` | — | — | — | probed | ❌ absent（视频发布页需先上传才渲染设置区；微博定时为 VIP 门控） |
+| `wechat.newspic` | — | — | — | — | ❌ absent（2026-12-31 只读补探：贴图编辑器全页无任何定时控件/文案 → 只能立即发表） |
+| `xiaohongshu.*` | — | — | — | — | 🚫 forbidden（红线：零自动化零 HTTP） |
+
+> 上述 13 个「可定时 / 不可定时」判定背后的实测证据在 `release-tests/2026-12-31-schedule-fill/`（W1：抖音×3 / 视频号 / 头条×2；W2：B站×2 / 知乎×3 / X / YouTube / 公众号贴图×2 补探）。
 
 > 窗口数值写在 SSOT（`schemas/targets/*.json` 的 `fields.schedule_at.schedule_window`），由 `lib/schedule-window.mjs` 统一消费；改动请改 schema，别改驱动。
 

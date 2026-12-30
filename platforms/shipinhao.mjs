@@ -990,7 +990,7 @@ export function resolveShipinhaoLocation(args, job, statelessMode) {
         else fieldsReport.unverified('activity', job?.field_sources?.activity || 'args', activityWanted, activityRes?.reason || 'activity_unverified');
       } else fieldsReport.skippedUnset('activity', 'unset');
       if (shipinhaoSchedMode === SCHEDULE_MODE.READONLY) {
-        if (schedRes?.ok) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), 'verified_readonly', schedRes.defaultAt);
+        if (schedRes?.ok) fieldsReport.verifiedReadonly('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), schedRes.defaultAt);
         else fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(schedWanted), schedRes?.reason || 'verify_failed');
       } else if (shipinhaoSchedMode === SCHEDULE_MODE.FILL) {
         if (schedRes?.ok) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', schedRes.target, schedRes.value);

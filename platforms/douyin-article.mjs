@@ -389,7 +389,7 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     const sv = await verifyDouyinArticleSchedule(page, { step: STEP });
     if (sv.ok) {
       log(STEP, `发布时间控件校验 ✓ 定时 radio 可选、时间输入框默认值「${sv.defaultAt}」（未改）→ 已回选「立即发布」`);
-      if (fieldsReport) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'verify_only', rawScheduleAt ? String(rawScheduleAt) : 'readonly_verify', 'verified_readonly', sv.defaultAt);
+      if (fieldsReport) fieldsReport.verifiedReadonly('schedule_at', job?.field_sources?.schedule_at || 'verify_only', rawScheduleAt ? String(rawScheduleAt) : 'readonly_verify', sv.defaultAt);
     } else {
       warn(STEP, `发布时间控件校验没过：${sv.why} —— 请人工在页面里核对`);
       if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'verify_only', rawScheduleAt ? String(rawScheduleAt) : 'readonly_verify', sv.why || 'verify_failed');

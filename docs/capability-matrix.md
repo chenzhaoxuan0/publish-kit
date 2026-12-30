@@ -28,7 +28,7 @@
 | `douyin.image`（抖音） | 默认 EgoLite | 18 | 12 | 0 | 2 | 4 | 0 | **85.7%** (12/14)｜12/18 |
 | `douyin.video`（抖音） | 默认 EgoLite | 19 | 13 | 0 | 2 | 4 | 0 | **86.7%** (13/15)｜13/19 |
 | `shipinhao.video`（视频号） | 默认 EgoLite | 15 | 12 | 1 | 0 | 2 | 0 | **92.3%** (12/13)｜12/15 |
-| `toutiao.article`（今日头条长文） | 默认 EgoLite | 12 | 8 | 0 | 1 | 3 | 0 | **88.9%** (8/9)｜8/12 |
+| `toutiao.article`（今日头条长文） | 默认 EgoLite | 12 | 9 | 0 | 0 | 3 | 0 | **100.0%** (9/9)｜9/12 |
 | `toutiao.post`（头条微头条） | 默认 EgoLite | 10 | 6 | 2 | 0 | 2 | 0 | **75.0%** (6/8)｜6/10 |
 | `toutiao.video`（头条视频） | 默认 EgoLite | 12 | 9 | 1 | 0 | 2 | 0 | **90.0%** (9/10)｜9/12 |
 | `wechat.article`（公众号长文） | 默认官方 API，按稿件选择网页 | 23 | 14 | 3 | 2 | 4 | 0 | **73.7%** (14/19)｜14/23 |
@@ -41,11 +41,11 @@
 | `zhihu.article`（知乎专栏文章） | 默认 EgoLite | 17 | 9 | 5 | 2 | 1 | 0 | **56.3%** (9/16)｜9/17 |
 | `zhihu.pin`（知乎） | 默认 EgoLite | 11 | 6 | 4 | 0 | 1 | 0 | **60.0%** (6/10)｜6/11 |
 | `zhihu.video`（知乎） | 默认 EgoLite | 12 | 9 | 2 | 0 | 1 | 0 | **81.8%** (9/11)｜9/12 |
-| **小计 A：19 个自动化 Target** | **`automation=auto`** | **272** | **193** | **29** | **15** | **35** | **0** | **81.4%** (193/237)｜193/272 |
+| **小计 A：19 个自动化 Target** | **`automation=auto`** | **272** | **194** | **29** | **14** | **35** | **0** | **81.9%** (194/237)｜194/272 |
 | `xiaohongshu.card_pack`（小红书卡片） | 人工备料（零自动化/零 HTTP） | 5 | 0 | 0 | 0 | 5 | 0 | **N/A**（策略全禁）｜0/5 |
 | `xiaohongshu.note`（小红书） | 人工备料（零自动化/零 HTTP） | 11 | 0 | 0 | 0 | 11 | 0 | **N/A**（策略全禁）｜0/11 |
 | `xiaohongshu.video`（小红书） | 人工备料（零自动化/零 HTTP） | 11 | 0 | 0 | 0 | 11 | 0 | **N/A**（策略全禁）｜0/11 |
-| **总计（22 个已纳管/已探查入口）** | **19 自动 + 0 已探 + 3 人工** | **299** | **193** | **29** | **15** | **62** | **0** | **81.4%** (193/237)｜193/299 |
+| **总计（22 个已纳管/已探查入口）** | **19 自动 + 0 已探 + 3 人工** | **299** | **194** | **29** | **14** | **62** | **0** | **81.9%** (194/237)｜194/299 |
 
 ---
 
@@ -120,7 +120,7 @@
 | `cover` | 封面设置（竖版 3:4 + 裁剪完成） | upload + 裁剪弹窗 | 表单区 | `assets.cover` | ✅ | ✅ 零触碰 | R7 | 已 live 验收 |
 | `music` | 选择配乐（含垃圾桶撤销） | side-sheet 抽屉 | 表单区 | `fields.music` | ✅ | ⚠️ 未填仍 detectBusinessField 告警 | R9 | 已 live 验收（round1/R9/synthetic-fill） |
 | `visibility` | 谁可以看（公开/好友/仅自己） | radio (label.radio-d4zkru) | 发布设置区 | `fields.visibility` | ✅ | ✅ 零触碰 | R9 | 已 live 验收 |
-| `schedule_at` | 发布时间（立即/定时，cancel-only 校验） | label.radio-d4zkru + input[placeholder="日期和时间"] | 发布设置区（+2h~14d） | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 收口至统一 cancel-only verifyDouyinArticleSchedule 契约（review 模式必恢复「立即发布」）；待 r20-03 live 验收 |
+| `schedule_at` | 发布时间（立即/定时，真填写） | label.radio-d4zkru + input[placeholder="日期和时间"] | 发布设置区（+2h~14d） | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | fill+readback，停在确认前 |
 | `ai_generated` | 自主声明（AI 声明） | 弹窗/内联复选 | 发布设置区 | `fields.ai_generated` | ❌ | ❌ 驱动仍调 cfg.declareAi() 探测 | R7 | R7 实测抖音长文页无 AI 声明入口，驱动探测后跳过交人工 |
 | `header_image` | 文章头图（有头图/无头图+上传） | label.headCoverRadio-mYC0dF + .uploadButton-B4xMQ2 (filechooser) | 顶部头图区 | `fields.has_header_image / header_image` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: 有文章头图/无文章头图 radio 回读 semi-radio-checked，可选 filechooser 上传；待 r20-03 live 验收 |
 | `topics` | 添加话题（0/5） | .topicSelector-MJsOhh + .semi-modal (.closeIcon-P7ZKlp) | 表单区 | `fields.topics` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: 搜索 + 选中 + confirmButton-Q09IWd + .topicCount-rp3vA2 回读（Escape 无效，点 .closeIcon-P7ZKlp 关）；待 r20-03 live 验收 |
@@ -145,7 +145,7 @@
 | `same_publish` | 同时发布（关闭误开） | radio / switch | 发布设置区 | `fields.same_publish` | ⚠️ | ⚠️ 无条件防误开兜底（安全协议） | P0 | RT-D14：回弹时 P0 已升 blocker 风险（cleanForAuto=false） |
 | `sync_platforms` | 同步目标平台选择 | sub-picker | 发布设置区 | `fields.sync_platforms` | ⚠️ | — | R10 | 未实现写值 |
 | `cover` | 封面设置（编辑图文封面 · 独立路由） | .mycard-info-text-span-Z8KqXI + /publish/poster/ + .cover-cutter-PjZ5Ul | 表单区 | `fields.cover` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: confirm/cancel/readonly_verify 均回检 /post/image 且 grid>=1；待 r20-02 live 验收 |
-| `schedule_at` | 发布时间（定时发布，cancel-only 校验） | label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker | 发布设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: readonly_verify 走共享 verifyDouyinSchedule 恢复立即发布；真实未来时间戳仍按 WP0 阻断；待 r20-02 live 验收 |
+| `schedule_at` | 发布时间（定时发布，真填写） | label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker | 发布设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | fill+readback，停在确认前 |
 | `official_activity` | 官方活动 / 活动报名 | tag list | 活动区 | `fields.official_activity / activity` | 🚫 | — | R10 | 红线 forbidden_write（活动报名） |
 | `hotspot` | 关联热点 | search picker | 扩展信息 | `fields.hotspot` | 🚫 | — | R10 | 红线 forbidden_write |
 | `paid_switch` | 付费开关 | checkbox | 发布设置区 | `fields.paid_switch` | 🚫 | — | R10 | 红线 forbidden_write |
@@ -171,7 +171,7 @@
 | `same_publish` | 同时发布（不同时发布兜底） | radio (不同时发布/同时发布到) | 发布设置区 | `fields.same_publish` | ✅ | ⚠️ 无条件防误开兜底（安全协议） | R15 | 已 live 验收（false 保持/关掉误开；sync_platforms 目标未支持） |
 | `trial` | 试看（无试看/有试看） | radio（未开通付费时 display:none） | 发布设置区（门控隐藏） | `fields.trial` | ⚠️ | ✅ needSettingsScan 门控（P0） | P0 | R16-A 实锤未开通账号整块 display:none；P0 已加 hidden_gated_block 只读探测 |
 | `sync_platforms` | 同步目标平台选择 | sub-picker（展开「同时发布到」） | 发布设置区 | `fields.sync_platforms` | ⚠️ | — | R10 | 与 same_publish=true 联动，未支持写值 |
-| `schedule_at` | 定时发布（立即/定时，cancel-only 校验） | label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker | 发布设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-1 offline implemented: verifyDouyinSchedule 只读校验并恢复「立即发布」；待 r20-01 live 验收 |
+| `schedule_at` | 定时发布（立即/定时，真填写） | label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker | 发布设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | fill+readback，停在确认前 |
 | `paid_switch` | 付费开关 | checkbox (semi-switch) | 发布设置区（门控隐藏） | `fields.paid_switch` | 🚫 | —（只读告警） | R16-A | 红线 forbidden_write（付费开关绝不开启） |
 | `hotspot` | 关联热点 | search picker | 扩展信息 | `fields.hotspot` | 🚫 | — | R10 | 红线 forbidden_write（业务/营销关联） |
 | `official_activity` | 官方活动报名 | tag list | 活动区 | `fields.official_activity` | 🚫 | — | R10 | 红线 forbidden_write（活动报名） |
@@ -193,7 +193,7 @@
 | `hide_location` | 位置（不显示位置 / 真实位置搜索） | .post-position-wrap + input[placeholder="搜索附近位置"] | 设置区 | `fields.hide_location / fields.location` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-2: 保留 hide_location=true 并新增显式 fields.location 搜索回读（关闭点空白描述区，禁二次点触发器）；待 r20-05 live 验收 |
 | `link` | 链接（选择链接） | .post-link-wrap + .link-list-options | 设置区 | `fields.link` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-2: 先关位置浮层再选 公众号文章/红包封面/表情，回读 .choosen-link-wrap；待 r20-05 live 验收 |
 | `activity` | 活动（参与平台活动） | .post-activity-wrap + input[placeholder="搜索活动"] | 设置区 | `fields.activity` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-2: 显式搜索匹配，未命中诚实报 activity_not_found 并点空白描述区关闭 |
-| `schedule_at` | 定时发表（不定时/定时，cancel-only 校验） | .post-time-wrap label.weui-desktop-form__check-label | 设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-2: verifyShipinhaoSchedule 只读校验并切回「不定时」（Escape 无效）；待 r20-05 live 验收 |
+| `schedule_at` | 定时发表（不定时/定时，真填写 + 回读，停在确认前） | .post-time-wrap label.weui-desktop-form__check-label | 设置区 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | fill+readback，停在确认前 |
 | `topics_mentions` | #话题 / @视频号 | .post-desc-box div.input-editor + span.hl.topic | 描述区下方 | `fields.tags` | ✅ | ✅ 严格 skip-unset | Wave 4P-3 | Wave 5A-2: 插入 #<tag> 并回读 span.hl.topic[data-type=topic] chip；待 r20-05 live 验收 |
 | `reprint_auth` | 转载设置（授权可转载/不可转载） | 隐藏 dialog radio (auth-settings-dialog) | 设置区 | — | ❌ | — | Wave 4P-3 | Wave 4P-3 实测：未上传态表单无转载授权控件（仅 CSS 残留 .auth-settings-dialog-content）；视频标注「内容为转载」非同一功能 |
 | `commerce_ext` | 关联扩展（带货/小游戏/小程序等 7 项） | search ×7 | 扩展区 | — | 🚫 | — | R10 | 商业/带货类，策略排除 |
@@ -201,7 +201,7 @@
 
 ### 2.7 `toutiao.article`（今日头条长文）
 
-> 驱动：`platforms/toutiao-article.mjs`｜入口：`https://mp.toutiao.com/profile_v4/graphic/publish`｜统计：总 12｜✅ 8｜❌ 0｜⚠️ 1｜🚫 3｜❓ 0
+> 驱动：`platforms/toutiao-article.mjs`｜入口：`https://mp.toutiao.com/profile_v4/graphic/publish`｜统计：总 12｜✅ 9｜❌ 0｜⚠️ 0｜🚫 3｜❓ 0
 
 | ID | 控件名称 | 类型 | 页面位置 | 契约字段 | 状态 | 未填跳过 | 验证轮次 | 备注 |
 |---|---|---|---|---|---|---|---|---|
@@ -212,7 +212,7 @@
 | `location` | 添加位置（城市下拉） | byte-select | 发文设置区 | `fields.location` | ✅ | ✅ 零触碰 | R9 | 已 live 验收（round1/R9） |
 | `crosspost_weitoutiao` | 同步发微头条（联动） | checkbox | 发文设置区 | `fields.crosspost_weitoutiao` | ✅ | ✅ 零触碰（默认保关） | R9 | 已 live 验收（默认关闭防越权联发） |
 | `declarations` | 作品声明（7 项全枚举） | span.byte-checkbox-group.group ×7 | 发文设置区 | `fields.declarations / ai_generated` | ✅ | ✅ 显式值优先（OP_STATELESS=1 禁用隐式 AI 兜底） | R17 | 已 live 验收（r17-06 20/20）；7/7 全枚举（含 引用AI(3)，共享 setToutiaoDeclarations，精确 input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked 回读） |
-| `schedule_at` | 定时发布（面板只读校验） | button + .common-timing-picker | 底部按钮旁 | `fields.schedule_at` | ⚠️ | ✅ 零触碰 | R9 | 仅支持只读校验，不设未来时间 |
+| `schedule_at` | 定时发布（真填写 + 回读，停在确认前） | button + .common-timing-picker | 底部按钮旁 | `fields.schedule_at` | ✅ | ✅ 零触碰 | pk27-live | fill+readback，停在确认前 |
 | `collection` | 添加至合集 | button (.collection-form-item .collection-b) + .byte-modal-wrapper | 发文设置区（滚到底部懒挂载） | `fields.collection` | ✅ | ✅ 严格 skip-unset | Wave 4P-4 | Wave 5B: 滚底触发懒挂载 → 弹窗匹配已有合集；未命中诚实报 collection_not_found 并取消关窗；待 r21-02 live 验收 |
 | `original_first` | 声明首发（头条首发） | checkbox (.exclusive-checkbox-wraper) | 发文设置区 | `fields.original_first` | 🚫 | —（只读不改） | R17-B | 红线 forbidden_write（72h 激励承诺声明） |
 | `ad_enabled` | 投放广告（投放/不投放） | radio | 发文设置区 | `fields.ad_enabled` | 🚫 | —（只读不改） | R17-B | 红线 forbidden_write（商业广告开关） |
@@ -250,7 +250,7 @@
 | `tags` | 话题（上限 10） | arco-input-tag (hash-tag-editor) | 基本信息 | `fields.tags` | ✅ | ✅ 严格 skip-unset | R18 | Wave 4L-3 live-verified (r19-03 22/22 PASS, 30.1s); insertText + Enter with readback |
 | `collection` | 合集 | .video-form-item.form-item-collection（「选择合集」） | 高级设置 | `fields.collection` | ✅ | ✅ 严格 skip-unset | Wave 4P-4 | Wave 5B: 显式匹配已有合集，未命中诚实报 collection_not_found 并取消关窗 |
 | `expand_link` | 扩展链接 | link picker | 扩展链接区 | `fields.expand_link` | ❌ | — | R12 | R12 探明入口；未实现 |
-| `schedule_at` | 定时发布（只读取消校验） | .action-footer-btn.timer + .byte-modal.common-timing-picker.video-publish-timer-picker | 底部栏 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | R18 | Wave 4L-3 live-verified (r19-03 22/22 PASS, 30.1s); opens picker, verifies controls, clicks 取消 only, never confirm |
+| `schedule_at` | 定时发布（真填写 + 回读，停在确认前） | .action-footer-btn.timer + .byte-modal.common-timing-picker.video-publish-timer-picker | 底部栏 | `fields.schedule_at` | ✅ | ✅ 严格 skip-unset | pk27-live | fill+readback，停在确认前 |
 | `generate_article` | 视频生成图文 | checkbox (label.byte-checkbox) | 视频生成图文区 | `fields.generate_article` | 🚫 | —（只读告警） | R12 | 红线 forbidden_write（激励类，只读防意外勾选） |
 | `publish_btn` | 存草稿 / 发布按钮 | action button | 底部栏 | — | 🚫 | — | R14-B | 红线#1 永不点击发布 |
 
