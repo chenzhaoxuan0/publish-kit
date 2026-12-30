@@ -77,8 +77,8 @@ DOM 取证（`w2/bilibili-article-probe*.json`）确认真实结构：
 
 ## 6. 提交
 
-- 外层 operation 仓（本分支 `chenzhaoxuan0/pk27-schedule-b`，**不 push**）：上轮 `13a1360` → `b2ed1ca` → `4c41974` → `1683cb1` → `26c5b7c` → `3aebb55` → `d849123` → `4a698c5` → `b7b2e42`；本轮见 §7。
-- 嵌套仓 `06_tools/publish-kit`（分支 `pk27-schedule-b`）：`0003586` → `7c25dea`；本轮见 §7。
+- 外层 operation 仓（本分支 `chenzhaoxuan0/pk27-schedule-b`，**不 push**）：上轮 `13a1360` → `b2ed1ca` → `4c41974` → `1683cb1` → `26c5b7c` → `3aebb55` → `d849123` → `4a698c5` → `b7b2e42`；**本轮** `91255c7`（B站视频定时真填写 + 知乎判据改真实状态承载）→ `aea6c25`（知乎/B站定时回读单测适配真实 DOM）→ `c4d41ad`（schema：bilibili.video 分钟粒度 5 分钟 + wechat.newspic absent）。
+- 嵌套仓 `06_tools/publish-kit`（分支 `pk27-schedule-b`）：上轮 `0003586` → `7c25dea`；**本轮** `a05abb3`（代码 + schema 导出）→ `d1280b1`（live 证据 + w2-SUMMARY + NOTES）。
 
 ## 7. 开放问题 / 环境限制（如实记录）
 
