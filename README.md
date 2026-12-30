@@ -1,5 +1,7 @@
 # publish-kit
 
+致力于在低成本 computer use 和各社交媒体平台的 CLI 出来之前做最低成本的多平台分发方案。
+
 [![Version](https://img.shields.io/badge/version-2.6.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
