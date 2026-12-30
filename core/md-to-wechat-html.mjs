@@ -54,7 +54,7 @@ export const CONVERT_PS1 = path.join(TOOLS, 'convert-to-jpeg.ps1');
 /** 微信 draft/add 正文硬上限（官方口径 2 万字符；与 lib/longform.mjs 同值） */
 export const WECHAT_CONTENT_MAX = 20000;
 
-/** 微信正文图（media/uploadimg）1MB 硬线，转码时留出余量 */
+/** 微信正文图转码安全目标线（900KB），低于 API 硬上限 1MB（1048576 B，见 lib/wechat-api.mjs CONTENT_IMAGE_MAX_BYTES），预留约 148KB 余量 */
 export const WECHAT_CONTENT_IMAGE_MAX = 900000;
 
 /** 强调色默认值：默认品牌识别色 */

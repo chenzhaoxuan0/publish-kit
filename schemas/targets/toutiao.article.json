@@ -23,7 +23,9 @@
     "title_max": 30,
     "body_min_bytes": 500,
     "forbid_url": false,
-    "forbid_contact": false
+    "forbid_contact": false,
+    "title_min": 2,
+    "title_unit": "code_points"
   },
   "assets": {
     "cover": {
@@ -46,7 +48,12 @@
         "jpg",
         "jpeg"
       ],
-      "note": "Wave 5B (Wave 4P-4 probed): 3 images for cover_mode=triple uploaded across 3 x .article-cover-add slots."
+      "note": "Wave 5B (Wave 4P-4 probed): 3 images for cover_mode=triple uploaded across 3 x .article-cover-add slots.",
+      "required_when": {
+        "field": "cover_mode",
+        "equals": "triple"
+      },
+      "required_tier": "conditional"
     },
     "inline_images": {
       "status": "optional",
@@ -59,6 +66,72 @@
         "webp"
       ],
       "note": "正文 GIF 实测保留动画（平台自动转存 CDN，约 10s）—— 驱动等待转存完成再回读，不断言 src 含原文件名。"
+    },
+    "cover_spec": {
+      "mode": "switchable",
+      "modes": [
+        "single",
+        "triple",
+        "none"
+      ],
+      "slots": [
+        {
+          "slot_id": "single_cover",
+          "key": "cover",
+          "aliases": [],
+          "label": "单图封面",
+          "required_tier": "conditional",
+          "required_when": {
+            "field": "cover_mode",
+            "equals": "single"
+          },
+          "supported_aspects": [
+            "16:9",
+            "4:3"
+          ],
+          "recommended_aspect": null,
+          "recommended_px": "1080x608",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "pending_live_verify",
+          "note": "待实机核验：驱动注释建议 1080×608（≈16:9），历史实测曾用 2880×2160（4:3）；拒 webp。"
+        },
+        {
+          "slot_id": "triple_covers",
+          "key": "covers",
+          "aliases": [],
+          "label": "三图封面（3 张）",
+          "required_tier": "conditional",
+          "required_when": {
+            "field": "cover_mode",
+            "equals": "triple"
+          },
+          "min_count": 3,
+          "max_count": 3,
+          "supported_aspects": [
+            "16:9",
+            "4:3"
+          ],
+          "recommended_aspect": null,
+          "recommended_px": "1080x608",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "pending_live_verify",
+          "note": "cover_mode=\"triple\" 时必须提供恰好 3 张封面；比例待实机核验（16:9 vs 4:3）。"
+        }
+      ]
     }
   },
   "fields": {
@@ -67,22 +140,29 @@
       "type": "string",
       "max_len": 30,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "min_len": 2,
+      "overflow_behavior": "reject",
+      "source_evidence": "platform_ui_hint",
+      "required_tier": "schema"
     },
     "body_file": {
       "status": "required",
       "type": "path",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema"
     },
     "crosspost_weitoutiao": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "declarations": {
       "status": "optional",
@@ -97,7 +177,8 @@
         "健康医疗分享，仅供参考"
       ],
       "readback": true,
-      "note": "R17-B 7/7 全枚举（input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked）。"
+      "note": "R17-B 7/7 全枚举（input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked）。",
+      "required_tier": "optional"
     },
     "cover_mode": {
       "status": "optional",
@@ -108,7 +189,8 @@
         "none"
       ],
       "readback": true,
-      "note": "展示封面 radio 单图/三图/无封面，页面三个默认都未选（R10 实测，不选=平台保持默认）。single 必须配 cover 资产（单图未传图会被平台封面校验拦）；none 最稳且与 cover 资产互斥。R11 已支持驱动写入+回读。"
+      "note": "展示封面 radio 单图/三图/无封面，页面三个默认都未选（R10 实测，不选=平台保持默认）。single 必须配 cover 资产（单图未传图会被平台封面校验拦）；none 最稳且与 cover 资产互斥。R11 已支持驱动写入+回读。",
+      "required_tier": "optional"
     },
     "original_first": {
       "status": "forbidden_write",
@@ -123,18 +205,21 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5B (Wave 4P-4/4P-5 probed): scrolls to bottom for lazy-mounted .collection-form-item .collection-b -> .byte-modal-wrapper; honest collection_not_found + cancel on miss. Strict skip-unset."
+      "note": "Wave 5B (Wave 4P-4/4P-5 probed): scrolls to bottom for lazy-mounted .collection-form-item .collection-b -> .byte-modal-wrapper; honest collection_not_found + cancel on miss. Strict skip-unset.",
+      "required_tier": "recommended_explicit"
     },
     "location": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     }
   },
   "page_controls": [
@@ -271,5 +356,12 @@
       "verified_round": "R15",
       "notes": "红线#1 永不点击发布"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "inline_images": {
+      "gif_behavior": "animated",
+      "source_evidence": "live_r10",
+      "note": "正文 GIF 保留动画。"
+    }
+  }
 }

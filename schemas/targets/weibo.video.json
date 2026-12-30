@@ -52,6 +52,35 @@
         "jpg",
         "jpeg"
       ]
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "video_cover",
+          "key": "cover_3x4",
+          "aliases": [
+            "cover"
+          ],
+          "label": "视频封面",
+          "required_tier": "runtime",
+          "supported_aspects": [
+            "3:4"
+          ],
+          "recommended_aspect": "3:4",
+          "recommended_px": "1080x1440",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "pending_live_verify",
+          "note": "驱动缺封面硬抛，期望竖版 3:4；待实机核验横屏视频上传 16:9 封面时的兼容性与裁切行为。"
+        }
+      ]
     }
   },
   "fields": {
@@ -61,24 +90,29 @@
       "max_len": 30,
       "unit": "code_points",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "required",
       "type": "path",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema"
     },
     "category": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "sub": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "source_type": {
       "status": "optional",
@@ -90,17 +124,20 @@
       "nullable": true,
       "readback": true,
       "page_required": true,
-      "note": "页面「类型 *」（原创/二创，两个 radio 默认都未选，R10 实测）。original→原创、recreate→二创。不填时发布按钮恒 disabled（必填），契约保持 optional 兼容既有 bundle，缺省由 validator 出 page_required 警告。"
+      "note": "页面「类型 *」（原创/二创，两个 radio 默认都未选，R10 实测）。original→原创、recreate→二创。不填时发布按钮恒 disabled（必填），契约保持 optional 兼容既有 bundle，缺省由 validator 出 page_required 警告。",
+      "required_tier": "page_form"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "ai_highlight": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "content_declaration": {
       "status": "optional",
@@ -115,26 +152,36 @@
       ],
       "readback": true,
       "page_required": true,
-      "note": "页面「内容声明 *」必填下拉 6 枚举（R10 实测）：none=我的内容无需声明 / ai=含AI生成内容 / reprint=内容为转载 / fiction=含虚构演绎内容 / personal_view=个人观点，仅供参考 / marketing=内容含营销信息。显式给值驱动代选并严格回读（R11-D2：确定后面板必须关闭 + 重开读单选态/触发器文案）；未给值时仅 config declareAi 默认走 ai。"
+      "note": "页面「内容声明 *」必填下拉 6 枚举（R10 实测）：none=我的内容无需声明 / ai=含AI生成内容 / reprint=内容为转载 / fiction=含虚构演绎内容 / personal_view=个人观点，仅供参考 / marketing=内容含营销信息。显式给值驱动代选并严格回读（R11-D2：确定后面板必须关闭 + 重开读单选态/触发器文案）；未给值时仅 config declareAi 默认走 ai。",
+      "required_tier": "page_form"
     },
     "reprint_source": {
       "status": "optional",
       "type": "string",
       "min_len": 2,
       "readback": true,
-      "note": "R11-D2（R11-01 实测）：content_declaration=reprint 时平台额外必填「转载来源」（面板内输入框，≥2 字，空着点「确定」会被 toast「转载来源最少要输入 2 个字」拦住、面板关不掉）。驱动只在显式给值时代填（面板内原生 setter + 回读一致）；缺省时 validator 出 warning、驱动不代填不硬闯（收起面板转人工）。"
+      "note": "R11-D2（R11-01 实测）：content_declaration=reprint 时平台额外必填「转载来源」（面板内输入框，≥2 字，空着点「确定」会被 toast「转载来源最少要输入 2 个字」拦住、面板关不掉）。驱动只在显式给值时代填（面板内原生 setter + 回读一致）；缺省时 validator 出 warning、驱动不代填不硬闯（收起面板转人工）。",
+      "required_tier": "conditional",
+      "required_when": {
+        "field": "content_declaration",
+        "equals": "reprint"
+      },
+      "unit": "code_points",
+      "overflow_behavior": "reject"
     },
     "allow_clip": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 页面「允许剪辑」switch, 默认开, read-first write; allow_clip=false confirms 「仍要关闭」 and waits for mask clear; strict skip-unset."
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 页面「允许剪辑」switch, 默认开, read-first write; allow_clip=false confirms 「仍要关闭」 and waits for mask clear; strict skip-unset.",
+      "required_tier": "optional"
     },
     "related_original": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 页面「关联原视频」switch, 默认关, read-first write; strict skip-unset."
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 页面「关联原视频」switch, 默认关, read-first write; strict skip-unset.",
+      "required_tier": "optional"
     },
     "visibility": {
       "status": "optional",
@@ -147,19 +194,22 @@
         "group"
       ],
       "readback": true,
-      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): public=公开 / fans=粉丝 / friends=好友圈 / self=仅自己可见 / group=群可见; strict skip-unset."
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): public=公开 / fans=粉丝 / friends=好友圈 / self=仅自己可见 / group=群可见; strict skip-unset.",
+      "required_tier": "optional"
     },
     "collection": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 合集 toggle + inline picker; missing option toggles OFF cleanly and reports collection_not_found; strict skip-unset."
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 合集 toggle + inline picker; missing option toggles OFF cleanly and reports collection_not_found; strict skip-unset.",
+      "required_tier": "recommended_explicit"
     },
     "subtitles": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 上传字幕 .srt via lazy input#uploadsrt; strict skip-unset."
+      "note": "Wave 4L-5 live-verified (r19-04 25/25 PASS, 52.0s): 上传字幕 .srt via lazy input#uploadsrt; strict skip-unset.",
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "unsupported",
@@ -336,5 +386,17 @@
       "verified_round": "R15",
       "notes": "红线#1 永不点击发布"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "video": {
+      "formats": [
+        "mp4",
+        "mov"
+      ],
+      "recommended_max_mb": 35,
+      "cdp_warn_mb": 48,
+      "source_evidence": "schema_verified",
+      "note": "超过 48MB 提醒易静默失败。"
+    }
+  }
 }

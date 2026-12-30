@@ -51,6 +51,35 @@
         "jpg",
         "jpeg"
       ]
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "video_cover",
+          "key": "cover_3x4",
+          "aliases": [
+            "cover"
+          ],
+          "label": "视频封面",
+          "required_tier": "optional",
+          "supported_aspects": [
+            "3:4"
+          ],
+          "recommended_aspect": "3:4",
+          "recommended_px": "1080x1440",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "manual_reference",
+          "note": "人工备料目标（零自动化/零 HTTP），常用竖版 3:4。"
+        }
+      ]
     }
   },
   "fields": {
@@ -60,20 +89,30 @@
       "max_len": 20,
       "unit": "code_points",
       "nullable": true,
-      "readback": false
+      "readback": false,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "required",
       "type": "path",
       "max_len": 1000,
       "unit": "code_points",
-      "readback": false
+      "readback": false,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "tags": {
       "status": "optional",
       "type": "string[]",
       "max_items": 10,
-      "readback": false
+      "readback": false,
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": false
+      }
     }
   },
   "page_controls": [
@@ -198,5 +237,14 @@
       "verified_round": "policy",
       "notes": "红线#1 & #5 双重禁止"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "video": {
+      "formats": [
+        "mp4",
+        "mov"
+      ],
+      "source_evidence": "manual_reference"
+    }
+  }
 }

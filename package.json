@@ -10,6 +10,8 @@
     "test": "node tests/run-all.mjs",
     "check:matrix": "node core/gen-capability-matrix.mjs --check",
     "check:readme": "node core/gen-capability-matrix.mjs --check-readme README.md",
+    "gen:prep": "node core/gen-capability-matrix.mjs --update-prep skills/publish-kit/references/upstream-prep.md",
+    "check:prep": "node core/gen-capability-matrix.mjs --check-prep skills/publish-kit/references/upstream-prep.md",
     "check:secrets": "node core/lib/secret-scanner.mjs --dir .",
     "install-skill": "node bin/install-skill.mjs"
   },

@@ -26,6 +26,7 @@ export const TOOLS_DIR = path.resolve(LIB_DIR, '..');
 export const WORKSPACE = path.resolve(TOOLS_DIR, '..');
 export const BATCH_IMAGES_PS1 = path.join(TOOLS_DIR, 'batch-images.ps1');
 export const LONGFORM_MEDIA_REL = 'media-longform';
+/** 微信正文图转码安全目标线（900KB），低于 API 硬上限 1MB（1048576 B，见 lib/wechat-api.mjs CONTENT_IMAGE_MAX_BYTES） */
 export const WECHAT_CONTENT_IMAGE_MAX = 900000;
 
 export const BODY_CONVERTERS = {

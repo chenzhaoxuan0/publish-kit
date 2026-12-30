@@ -49,6 +49,10 @@
         "pdf"
       ],
       "note": "Wave 5B (Wave 4P-4 probed): .syl-toolbar-tool.weitoutiao-import-plugin -> input[type=file] or filechooser."
+    },
+    "cover_spec": {
+      "mode": "none",
+      "slots": []
     }
   },
   "fields": {
@@ -56,13 +60,15 @@
       "status": "required",
       "type": "path",
       "readback": true,
-      "note": "ProseMirror 正文编辑器（.syl-editor .ProseMirror）；v2/stateless 可用内联 fields.body 替代。"
+      "note": "ProseMirror 正文编辑器（.syl-editor .ProseMirror）；v2/stateless 可用内联 fields.body 替代。",
+      "required_tier": "schema"
     },
     "location": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "添加位置（byte-select）；R12 实测操作前须先关闭「我知道了」引导 popover。"
+      "note": "添加位置（byte-select）；R12 实测操作前须先关闭「我知道了」引导 popover。",
+      "required_tier": "optional"
     },
     "declarations": {
       "status": "optional",
@@ -77,19 +83,27 @@
         "健康医疗分享，仅供参考"
       ],
       "readback": true,
-      "note": "R12/R17-B 实探 7 项作品声明全等（input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked）。"
+      "note": "R12/R17-B 实探 7 项作品声明全等（input[value]: 4/1/5/3/6/7/8 + byte-checkbox-checked）。",
+      "required_tier": "optional"
     },
     "topics": {
       "status": "optional",
       "type": "string[]",
       "readback": true,
-      "note": "工具条「话题」入口，仅在显式提供时处理。"
+      "note": "工具条「话题」入口，仅在显式提供时处理。",
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": false
+      }
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "向后兼容捷径：未提供 declarations 时 true 等价勾选「引用AI」。"
+      "note": "向后兼容捷径：未提供 declarations 时 true 等价勾选「引用AI」。",
+      "required_tier": "recommended_explicit"
     },
     "original_first": {
       "status": "forbidden_write",
@@ -210,5 +224,12 @@
       "verified_round": "R12",
       "notes": "红线#1 永不点击发布"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "images": {
+      "max_count": 9,
+      "gif_behavior": "animated",
+      "source_evidence": "schema_verified"
+    }
+  }
 }

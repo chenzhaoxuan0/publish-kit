@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 06_tools/lib/init-publish.mjs — Zero-friction minimal v2 single-file publish.json starter generator
 //
+// Pure SSOT-driven (zero hardcoded per-target branches).
 // Usage:
 //   node 06_tools/lib/init-publish.mjs --targets weibo.post,x.post [--out publish.json]
 //   (also exported to publish-kit as `publish-kit init --targets <csv> [--out <file>]`)
@@ -8,8 +9,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadTargetSpecs, DEFAULT_SCHEMAS_DIR } from './schema-loader.mjs';
-import { primaryCoverRoles } from './registry.mjs';
+import { loadTargetSpecs, getCoverSpec, isAssetSlotKey, DEFAULT_SCHEMAS_DIR } from './schema-loader.mjs';
+
+function defaultCoverPath(slot) {
+  if (!slot) return '';
+  if (slot.key === 'cover' && slot.recommended_aspect === '16:9') {
+    return 'media/cover-16x9.png';
+  }
+  return `media/${slot.key}.png`;
+}
+
+function effectiveCoverTier(slot, spec) {
+  const tr = spec?.default_transport === 'auto-degrade'
+    ? spec.transports?.[0]
+    : (spec?.default_transport || spec?.transports?.[0] || '');
+  if (
+    tr &&
+    slot?.required_tier_by_transport &&
+    Object.hasOwn(slot.required_tier_by_transport, tr)
+  ) {
+    return slot.required_tier_by_transport[tr];
+  }
+  return slot?.required_tier || 'optional';
+}
 
 export function buildMinimalV2PublishJson(targetIds, { schemasDir = DEFAULT_SCHEMAS_DIR } = {}) {
   const specs = loadTargetSpecs({ schemasDir });
@@ -33,31 +55,54 @@ export function buildMinimalV2PublishJson(targetIds, { schemasDir = DEFAULT_SCHE
     const fSpec = spec.fields || {};
     const aSpec = spec.assets || {};
 
-    if (fSpec.title?.status === 'required' || (spec.line === 'longform' && fSpec.title) || tid === 'youtube.video') {
+    // Title / short_title driven by SSOT required_tier & line
+    if (
+      fSpec.title?.required_tier === 'schema' ||
+      fSpec.title?.required_tier === 'runtime' ||
+      (spec.line === 'longform' && fSpec.title && fSpec.title.status !== 'unsupported')
+    ) {
       const maxLen = fSpec.title?.max_len || 30;
       fields.title = 'Sample Title'.slice(0, maxLen);
     }
-    if (tid === 'shipinhao.video') fields.short_title = 'Sample Title';
-    if (tid === 'bilibili.video') {
-      fields.title = 'Sample Title';
+    if (fSpec.short_title?.required_tier === 'schema' || fSpec.short_title?.required_tier === 'runtime') {
+      const maxLen = fSpec.short_title?.max_len || 16;
+      fields.short_title = 'Sample Title'.slice(0, maxLen);
+    }
+
+    // Runtime/schema required tags
+    if (fSpec.tags?.required_tier === 'schema' || fSpec.tags?.required_tier === 'runtime') {
       fields.tags = ['Sample'];
     }
+
+    // Body
     if (fSpec.body || fSpec.body_file) {
       fields.body =
         spec.line === 'longform'
           ? 'Sample draft content for stateless preview. '.repeat(20).trim()
           : 'Sample post text for stateless review.';
     }
-    if (aSpec.images?.status === 'required') {
-      assets.images = ['media/img-01.png'];
-    }
-    if (aSpec.video?.status === 'required') {
-      assets.video = 'media/clip.mp4';
-    }
-    const [cover] = primaryCoverRoles(spec.legacy_slot, tid === 'wechat.article' ? 'api' : spec.default_transport);
-    if (cover) assets[cover] = tid === 'zhihu.video' ? 'media/cover-16x9.png' : 'media/' + cover + '.png';
-    if (tid === 'youtube.video') {
+
+    // Safe private default whenever a target exposes a privacy enum with 'private'
+    if (fSpec.privacy_status?.enum?.includes('private')) {
       fields.privacy_status = 'private';
+    }
+
+    // Schema-required assets
+    for (const [ak, av] of Object.entries(aSpec)) {
+      if (!isAssetSlotKey(ak) || av?.status !== 'required') continue;
+      if (ak === 'images') assets.images = ['media/img-01.png'];
+      else if (ak === 'video') assets.video = 'media/clip.mp4';
+      else assets[ak] = av.type === 'string[]' ? [`media/${ak}-01.${av.formats?.[0] || 'png'}`] : `media/${ak}.${av.formats?.[0] || 'png'}`;
+    }
+
+    // Runtime-required primary cover slot from SSOT assets.cover_spec
+    const cs = getCoverSpec(spec);
+    const runtimeCover = (cs?.slots || []).find((sl) => {
+      const tier = effectiveCoverTier(sl, spec);
+      return tier === 'runtime' || tier === 'schema';
+    });
+    if (runtimeCover && isAssetSlotKey(runtimeCover.key) && aSpec[runtimeCover.key]) {
+      assets[runtimeCover.key] = defaultCoverPath(runtimeCover);
     }
 
     const entry = { enabled: true, fields };

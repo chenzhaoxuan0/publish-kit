@@ -45,6 +45,35 @@
       "formats": [
         "json"
       ]
+    },
+    "cover_spec": {
+      "mode": "follow_images",
+      "slots": [
+        {
+          "slot_id": "card_cover",
+          "key": "cards",
+          "aliases": [],
+          "label": "卡片首图",
+          "required_tier": "optional",
+          "supported_aspects": [
+            "9:16",
+            "3:4"
+          ],
+          "recommended_aspect": "9:16",
+          "recommended_px": "1080x1920",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "webp"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "manual_reference",
+          "note": "人工备料目标（零自动化/零 HTTP），卡片序列常用 9:16（居中 3:4 安全区）。"
+        }
+      ]
     }
   },
   "fields": {
@@ -54,20 +83,30 @@
       "max_len": 20,
       "unit": "code_points",
       "nullable": true,
-      "readback": false
+      "readback": false,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "optional",
       "type": "path",
       "max_len": 1000,
       "unit": "code_points",
-      "readback": false
+      "readback": false,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "tags": {
       "status": "optional",
       "type": "string[]",
       "max_items": 10,
-      "readback": false
+      "readback": false,
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": false
+      }
     }
   },
   "page_controls": [
@@ -126,5 +165,17 @@
       "verified_round": "policy",
       "notes": "红线#1 & #5"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "cards": {
+      "max_count": 18,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp"
+      ],
+      "source_evidence": "manual_reference"
+    }
+  }
 }

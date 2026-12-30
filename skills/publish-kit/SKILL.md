@@ -12,6 +12,17 @@ description: |
 > **One `publish.json` v2: set fields are applied; unset fields are skipped untouched.**  
 > **单份 `publish.json` v2：有的就操作，没有的就跳过。** 默认 `--stateless`（无需 `config.yaml` 与 `assets.json`，支持内联 `fields.body`），**绝不点击发布**。
 
+## Step 0 上游备料前置（`prep` / `spec` / `count`）
+
+先求解最小封面集与字数/格式红线再创作或出图，全 22 目标备料速查见 `references/upstream-prep.md`：
+
+```bash
+node bin/publish-kit.mjs prep --targets bilibili.video,douyin.video,shipinhao.video --mode recommended --format md
+node bin/publish-kit.mjs prep --targets bilibili.video,douyin.video,shipinhao.video --emit-bundle publish.json --json
+node bin/publish-kit.mjs spec zhihu.video --json
+node bin/publish-kit.mjs count --target x.post --file copy/x.txt --json
+```
+
 ## 60-Second Workflow / 标准闭环（1–2 轮即停）
 
 ```bash

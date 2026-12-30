@@ -3,6 +3,9 @@
 //
 // Commands:
 //   init     --targets <csv> [--out <file>] [--json]
+//   spec     <target|csv> [--json]
+//   prep     --targets <csv> [--mode min|recommended|full] [--override <path>] [--emit-bundle <path>] [--format json|md] [--json]
+//   count    --target <id> (--file <path> | --text <str>) [--field title|body|digest] [--json]
 //   validate <publish.json|dir> [--targets a,b] [--mode review|draft|auto] [--browser ego-lite|chrome] [--chrome-profile <abs>] [--no-stateless] [--json]
 //   submit   <publish.json|dir> [--targets a,b] [--mode review|draft|auto] [--browser ego-lite|chrome] [--chrome-profile <abs>] [--dry-run] [--check-only] [--no-stateless] [--json]
 //   schema   list [--json]
@@ -22,10 +25,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
 import { inspectTargets } from '../core/lib/target-doctor.mjs';
 import { submitBundle, validateBundlePlan } from '../core/lib/publish-engine.mjs';
 import { listTargets, getTargetSpec } from '../core/lib/schema-loader.mjs';
 import { writeMinimalV2PublishJson } from '../core/lib/init-publish.mjs';
+import {
+  buildTargetSpec,
+  planPrep,
+  countTextForTarget,
+  formatPrepMarkdown,
+} from '../core/lib/prep-planner.mjs';
 import { defaultUserDataDir, envFilePath as cfgEnvFilePath, loadOutOfRepoEnvFile, paths as cfgPaths } from '../lib/config.mjs';
 import { probeYoutubeCredentials } from '../platforms/youtube-video.mjs';
 import { probeXCredentials } from '../platforms/x-post.mjs';
@@ -42,6 +52,9 @@ Usage:
 
 Commands:
   init --targets <csv> Generate a v2 starter and list required files (--out <file>)
+  spec <target|csv>    Print compact upstream prep spec for one or more targets
+  prep --targets <csv> Plan minimal cover set, char limits, and optional starter (--mode min|recommended|full, --override, --emit-bundle, --format json|md)
+  count --target <id>  Count text length by SSOT unit and forbidden chars (--file <path> | --text <str>, --field title|body|digest)
   validate <path>      Check target requirements and routes offline (--targets csv, --mode review|draft|auto, --no-stateless)
   submit <path>        Use --dry-run for an offline preview or --check-only for preflight. Real review may upload or save drafts.
   schema list          List all 22 SSOT target schemas (19 auto + 3 manual)
@@ -81,6 +94,40 @@ Options:
 For youtube.video supply media/clip.mp4. For weibo.post supply media/img-01.png.
 Paths are relative to the generated JSON file. Check required_files before validate.`;
 
+const SPEC_HELP = `publish-kit spec — Print compact upstream prep specification from SSOT
+
+Usage:
+  publish-kit spec <target|csv> [--json]
+
+Examples:
+  publish-kit spec zhihu.video --json
+  publish-kit spec bilibili.video,douyin.video,shipinhao.video --json`;
+
+const PREP_HELP = `publish-kit prep — Compute minimal cover set, char limits, media rules, and optional v2 starter
+
+Usage:
+  publish-kit prep --targets <csv> [--mode min|recommended|full] [--override <path>] [--emit-bundle <path>] [--format json|md] [--json]
+
+Options:
+  --targets <csv>      Comma-separated target IDs (required)
+  --mode <mode>        min | recommended (default) | full
+  --override <path>    JSON/YAML narrowing-only override file (relaxing hard limits fails)
+  --emit-bundle <path> Write v2 publish.json skeleton wired to shared cover paths
+  --format <json|md>   Output format (default: md for text, json when --json is set)
+  --json               Print structured JSON output`;
+
+const COUNT_HELP = `publish-kit count — Count text length in target SSOT unit and detect forbidden characters
+
+Usage:
+  publish-kit count --target <id> (--file <path> | --text <str>) [--field title|body|digest] [--json]
+
+Options:
+  --target <id>        Target ID (required)
+  --file <path>        UTF-8 text file to measure (mutually exclusive with --text)
+  --text <str>         Inline text to measure (mutually exclusive with --file)
+  --field <name>       title | body (default) | digest | short_title
+  --json               Print structured JSON output (exit 0 COUNT_OK, 11 COUNT_EXCEEDED, 2 INVALID_ARGS)`;
+
 function parseFlags(argv, command) {
   const pos = [];
   const flags = {};
@@ -100,16 +147,28 @@ function parseFlags(argv, command) {
       } else {
         flags['probe-api'] = 'youtube,x';
       }
-    } else if (['--targets', '--mode', '--out', '--browser', '--chrome-profile'].includes(a)) {
+    } else if (a === '--text') {
+      const v = argv[++i];
+      if (v === undefined) return { error: 'Missing value for --text' };
+      flags.text = v;
+    } else if (['--targets', '--mode', '--out', '--browser', '--chrome-profile', '--override', '--emit-bundle', '--format', '--target', '--file', '--field'].includes(a)) {
       const v = argv[++i];
       if (!v || v.startsWith('--')) {
-        if (a === '--mode') return { error: 'Missing --mode value. Chrome browser targets require --mode review.' };
+        if (a === '--mode') {
+          return {
+            error:
+              command === 'prep'
+                ? 'Missing --mode value (expected: min | recommended | full).'
+                : 'Missing --mode value. Chrome browser targets require --mode review.',
+          };
+        }
         if (a === '--chrome-profile') return { error: '--chrome-profile requires a dedicated absolute path.' };
         return { error: `Missing value for ${a}` };
       }
       if (a === '--targets' && v.split(',').some((s) => !s.trim())) return { error: 'Invalid --targets' };
       if (a === '--browser' && !['ego-lite', 'chrome'].includes(v)) return { error: 'Invalid --browser' };
-      flags[a.slice(2)] = v;
+      if (a === '--format' && !['json', 'md'].includes(v.toLowerCase())) return { error: 'Invalid --format (expected: json | md)' };
+      flags[a.slice(2)] = a === '--format' ? v.toLowerCase() : v;
     } else if (a.startsWith('--')) {
       return { error: `Unknown flag: ${a}` };
     } else {
@@ -164,6 +223,188 @@ async function main() {
 
   if (cmd === 'install-skill') {
     process.exit(runInstallSkill(rest));
+  }
+
+  if (cmd === 'spec') {
+    const { pos, flags, error } = parseFlags(rest, cmd);
+    if (error) {
+      out(rest.includes('--json'), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error }, `ERROR: ${error}`);
+      process.exit(2);
+    }
+    if (flags.help) {
+      out(Boolean(flags.json), { ok: true, exitCode: 0, help: SPEC_HELP }, SPEC_HELP);
+      process.exit(0);
+    }
+    if (pos.length !== 1) {
+      const msg = 'Expected <target|csv>';
+      out(Boolean(flags.json), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}\n\n${SPEC_HELP}`);
+      process.exit(2);
+    }
+    const ids = [...new Set(pos[0].split(',').map((s) => s.trim()).filter(Boolean))];
+    if (!ids.length) {
+      const msg = 'Expected non-empty <target|csv>';
+      out(Boolean(flags.json), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}`);
+      process.exit(2);
+    }
+    const specs = ids.map((id) => ({ id, res: buildTargetSpec(id) }));
+    const unknown = specs.filter((x) => !x.res.ok).map((x) => x.id);
+    if (unknown.length) {
+      const msg = `未知目标：${unknown.join(', ')}`;
+      out(Boolean(flags.json), { ok: false, code: 'UNKNOWN_TARGET', exitCode: 2, error: msg, unknown_targets: unknown }, `ERROR: ${msg}`);
+      process.exit(2);
+    }
+    const formatSpecText = (sp) => {
+      const cov = (sp.cover_spec?.slots || [])
+        .map((sl) => `${sl.key}:${(sl.supported_aspects || []).join('/')}(${sl.required_tier})`)
+        .join('; ') || sp.cover_spec?.mode || 'none';
+      const tLim = sp.limits?.title_max ? `<= ${sp.limits.title_max} (${sp.limits.title_unit || 'code_points'})` : 'none';
+      const bLim = sp.limits?.body_max ? `<= ${sp.limits.body_max} (${sp.limits.body_unit || 'code_points'})` : 'none';
+      return [
+        `${sp.target} (${sp.label}) [${sp.line} / ${sp.automation} / ${sp.default_transport}]`,
+        `  title_limit: ${tLim} | body_limit: ${bLim} | covers: ${cov}`,
+        `  required_schema: ${(sp.fields_by_tier?.required_schema || []).map((x) => x.field || x.asset).join(', ') || '—'}`,
+        `  required_runtime: ${(sp.fields_by_tier?.required_runtime || []).map((x) => x.field || x.asset).join(', ') || '—'}`,
+        `  pending_live_verify: ${sp.pending_live_verify?.length || 0}`,
+      ].join('\n');
+    };
+    if (specs.length === 1) {
+      const single = specs[0].res;
+      out(Boolean(flags.json), { ...single, exitCode: 0 }, formatSpecText(single));
+      process.exit(0);
+    }
+    const list = specs.map((x) => x.res);
+    const payload = {
+      ok: true,
+      code: 'SPEC_OK',
+      exitCode: 0,
+      count: list.length,
+      targets: Object.fromEntries(list.map((s) => [s.target, s])),
+      specs: list,
+    };
+    out(Boolean(flags.json), payload, list.map(formatSpecText).join('\n\n'));
+    process.exit(0);
+  }
+
+  if (cmd === 'prep') {
+    const { pos, flags, error } = parseFlags(rest, cmd);
+    if (error || pos.length > 0) {
+      const msg = error || `Unexpected positional argument: ${pos.join(' ')}`;
+      out(rest.includes('--json'), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}`);
+      process.exit(2);
+    }
+    if (flags.help) {
+      out(Boolean(flags.json), { ok: true, exitCode: 0, help: PREP_HELP }, PREP_HELP);
+      process.exit(0);
+    }
+    if (!flags.targets) {
+      const msg = 'Missing required --targets <csv>';
+      out(Boolean(flags.json), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}\n\n${PREP_HELP}`);
+      process.exit(2);
+    }
+    let overrideObj = null;
+    if (flags.override) {
+      const ovPath = path.resolve(flags.override);
+      if (!fs.existsSync(ovPath)) {
+        const msg = `Override file not found: ${flags.override}`;
+        out(Boolean(flags.json), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}`);
+        process.exit(2);
+      }
+      try {
+        overrideObj = YAML.parse(fs.readFileSync(ovPath, 'utf8'));
+        if (!overrideObj || typeof overrideObj !== 'object' || Array.isArray(overrideObj)) {
+          throw new Error('Override file must parse to an object');
+        }
+      } catch (e) {
+        const msg = `Failed to parse --override file: ${e.message}`;
+        out(Boolean(flags.json), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}`);
+        process.exit(2);
+      }
+    }
+    try {
+      const plan = planPrep({
+        targets: flags.targets,
+        mode: flags.mode || 'recommended',
+        override: overrideObj,
+        emitBundle: flags['emit-bundle'] || null,
+      });
+      const jsonMode = Boolean(flags.json) || flags.format === 'json';
+      const wantMd = flags.format === 'md' || !jsonMode;
+      const md = wantMd ? formatPrepMarkdown(plan) : null;
+      if (jsonMode) {
+        const payload = { ...plan, exitCode: 0, ...(flags.format === 'md' ? { markdown: md } : {}) };
+        console.log(JSON.stringify(payload));
+      } else {
+        console.log(md);
+      }
+      process.exit(0);
+    } catch (e) {
+      const code = e?.code || 'INVALID_ARGS';
+      const payload = {
+        ok: false,
+        code,
+        exitCode: 2,
+        error: e.message,
+        ...(e.unknown_targets ? { unknown_targets: e.unknown_targets } : {}),
+      };
+      out(Boolean(flags.json) || flags.format === 'json', payload, `ERROR: ${e.message}`);
+      process.exit(2);
+    }
+  }
+
+  if (cmd === 'count') {
+    const { pos, flags, error } = parseFlags(rest, cmd);
+    if (error || pos.length > 0) {
+      const msg = error || `Unexpected positional argument: ${pos.join(' ')}`;
+      out(rest.includes('--json'), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}`);
+      process.exit(2);
+    }
+    if (flags.help) {
+      out(Boolean(flags.json), { ok: true, exitCode: 0, help: COUNT_HELP }, COUNT_HELP);
+      process.exit(0);
+    }
+    if (!flags.target) {
+      const msg = 'Missing required --target <id>';
+      out(Boolean(flags.json), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}\n\n${COUNT_HELP}`);
+      process.exit(2);
+    }
+    const hasFile = typeof flags.file === 'string';
+    const hasText = typeof flags.text === 'string';
+    if (hasFile === hasText) {
+      const msg = 'Provide exactly one of --file <path> or --text <str>';
+      out(Boolean(flags.json), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}`);
+      process.exit(2);
+    }
+    let text = flags.text ?? '';
+    if (hasFile) {
+      const fp = path.resolve(flags.file);
+      if (!fs.existsSync(fp)) {
+        const msg = `Input file not found: ${flags.file}`;
+        out(Boolean(flags.json), { ok: false, code: 'INVALID_ARGS', exitCode: 2, error: msg }, `ERROR: ${msg}`);
+        process.exit(2);
+      }
+      text = fs.readFileSync(fp, 'utf8');
+    }
+    const res = countTextForTarget({
+      targetId: flags.target,
+      field: flags.field || 'body',
+      text,
+    });
+    const exitCode = res.code === 'UNKNOWN_TARGET' ? 2 : res.ok ? 0 : 11;
+    const summaryParts = [
+      `${res.code}`,
+      `${res.target || flags.target}.${res.field || flags.field || 'body'}`,
+      res.code === 'UNKNOWN_TARGET'
+        ? res.error
+        : `${res.current}${res.max !== null ? `/${res.max}` : ''} ${res.unit}`,
+    ];
+    if (res.advisory_bytes_exceeded) {
+      summaryParts.push(`advisory_bytes=${res.current_bytes}>${res.advisory_max_bytes}`);
+    }
+    if (res.forbidden_chars_found?.length) {
+      summaryParts.push(`forbidden=${res.forbidden_chars_found.join('')}`);
+    }
+    out(Boolean(flags.json), { ...res, exitCode }, summaryParts.join(' · '));
+    process.exit(exitCode);
   }
 
   if (cmd === 'init') {

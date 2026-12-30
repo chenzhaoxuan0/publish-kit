@@ -9,6 +9,7 @@ const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(TESTS_DIR, '..');
 
 const SUITES = [
+  'core/tests/v26-prep-and-ssot.test.mjs',
   'core/tests/asset-isolation.test.mjs',
   'core/tests/attempt-receipts-transport.test.mjs',
   'core/tests/chrome-contract.test.mjs',
@@ -23,6 +24,7 @@ const SUITES = [
   'tests/zhihu-video.test.mjs',
   'tests/scaffold-target.test.mjs',
   'tests/init-and-api-channels.test.mjs',
+  'tests/v26-cli-prep-and-skill.test.mjs',
 ];
 
 let failed = 0;

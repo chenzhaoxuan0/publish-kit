@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { loadTargetSpecs, legacySlotToTarget, DEFAULT_SCHEMAS_DIR } from './schema-loader.mjs';
+import { loadTargetSpecs, legacySlotToTarget, DEFAULT_SCHEMAS_DIR, isAssetSlotKey } from './schema-loader.mjs';
+import { measureText, findForbiddenChars, unitLabel } from './text-counter.mjs';
 import { scanForbidden } from '../../lib/preflight.mjs';
 import { isRetired } from '../../lib/platforms.mjs';
 import { isNoHttp } from './url-guard.mjs';
@@ -19,13 +20,15 @@ export { sha256File };
 
 export const TIER_COPY_MAX_BYTES = 64 * 1024 * 1024; // 64MB threshold (§3.5)
 
-// 公众号正文插图单张硬限（lib/wechat-api.mjs CONTENT_IMAGE_MAX_BYTES，API 转存超过即硬失败）。
-// R11 校验前移：在 op validate 就拦下，省掉「API 转存跑到第 k 张才炸」的白跑（R10 code-audit P1-B）。
+// 公众号正文插图单张 API 硬上限（lib/wechat-api.mjs CONTENT_IMAGE_MAX_BYTES = 1MB；
+// 转换脚本 md-to-wechat-html.mjs / materialize.mjs 的 900KB 为安全目标线）。
+// 优先读 schema.media_behaviors.inline_images.{max_bytes,max_width}，常量仅作兜底。
 export const WECHAT_CONTENT_IMAGE_MAX_BYTES = 1024 * 1024;
+export const WECHAT_CONTENT_IMAGE_TRANSCODE_TARGET_BYTES = 900000;
 
-// 知乎正文图宽度上限：平台等比缩到 1440（高不缩），超宽给 warning（平台会改尺寸，交接前知情）。
+// 知乎正文图宽度上限兜底（优先读 schema.media_behaviors.inline_images.max_width = 1440）。
 const ZHIHU_INLINE_WIDTH_MAX = 1440;
-// 公众号正文图宽度上限：平台等比缩到 2560（高不缩）。
+// 公众号正文图宽度上限兜底（优先读 schema.media_behaviors.inline_images.max_width = 2560）。
 const WECHAT_INLINE_WIDTH_MAX = 2560;
 
 const TOP_LEVEL_KEYS = new Set([
@@ -245,7 +248,8 @@ function validateProseContent({
     entries.push({ target: targetId, field_path: fieldPath });
     bodyHashTargets.set(bodyHash, entries);
   }
-  const bodyChars = charLen(bodyText.trim());
+  const bodyUnit = fSpec?.unit || 'code_points';
+  const bodyMeasured = measureText(bodyText.trim(), bodyUnit);
   const visibleChars = visibleTextCharLen(bodyText);
   if (targetId === 'xiaohongshu.note' && bodyText.split(/\r?\n/).some(isXhsProductionNote)) {
     tIssues.push({
@@ -255,15 +259,16 @@ function validateProseContent({
       severity: 'error',
     });
   }
-  if (fSpec?.max_len && bodyChars > fSpec.max_len) {
+  if (fSpec?.max_len && bodyMeasured > fSpec.max_len) {
+    const isWarn = fSpec.overflow_behavior === 'warn_only';
     tIssues.push({
       target: targetId,
       field_path: fieldPath,
-      rule: 'max_length',
-      actual: bodyChars,
-      expected: `<= ${fSpec.max_len}`,
-      fix_hint: `Shorten ${sourceLabel} to <= ${fSpec.max_len} characters.`,
-      severity: 'error',
+      rule: isWarn ? 'max_length_advisory' : 'max_length',
+      actual: bodyMeasured,
+      expected: `<= ${fSpec.max_len} ${bodyUnit}`,
+      fix_hint: `Shorten ${sourceLabel} to <= ${fSpec.max_len} ${unitLabel(bodyUnit)}.`,
+      severity: isWarn ? 'warning' : 'error',
     });
   }
   const sourceCharMin = Number(sourcePlatform?.chars?.min);
@@ -430,18 +435,45 @@ function judgeInlineFormatBehavior({ targetId, spec, assetKey, files }) {
   const isImageList = assetKey === 'inline_images' || assetKey === 'images';
   if (!isImageList) return issues;
 
+  const imgBehavior = spec?.media_behaviors?.[assetKey] || {};
+  const maxBytesBehavior = Number.isFinite(imgBehavior.max_bytes)
+    ? imgBehavior.max_bytes
+    : (targetId === 'wechat.article' && assetKey === 'inline_images' ? WECHAT_CONTENT_IMAGE_MAX_BYTES : null);
+  const maxWidthBehavior = Number.isFinite(imgBehavior.max_width)
+    ? imgBehavior.max_width
+    : (targetId === 'zhihu.article' && assetKey === 'inline_images'
+        ? ZHIHU_INLINE_WIDTH_MAX
+        : targetId === 'wechat.article' && assetKey === 'inline_images'
+          ? WECHAT_INLINE_WIDTH_MAX
+          : null);
+
+  if (imgBehavior.mixed_png_gif_behavior === 'rejected') {
+    const exts = new Set(files.map((f) => path.extname(f.path || '').replace(/^\./, '').toLowerCase()));
+    if (exts.has('png') && exts.has('gif')) {
+      issues.push({
+        target: targetId,
+        field_path: `targets.${targetId}.assets.${assetKey}`,
+        rule: 'mixed_png_gif_rejected',
+        actual: [...exts],
+        expected: 'avoid mixing PNG and GIF inline images in the same article',
+        fix_hint: '实测该平台编辑器拒收 PNG+GIF 混排，请统一转为 PNG 或拆开核验。',
+        severity: 'warning',
+      });
+    }
+  }
+
   for (const f of files) {
     const ext = path.extname(f.path || '').replace(/^\./, '').toLowerCase();
     // ── 公众号正文图：静态 webp 拒收 / 动图 webp 静帧 / 单张 ≤1MB（R11-N2 + #8 #9 + P1-B）──
     if (targetId === 'wechat.article' && assetKey === 'inline_images') {
-      if (f.bytes > WECHAT_CONTENT_IMAGE_MAX_BYTES) {
+      if (maxBytesBehavior && f.bytes > maxBytesBehavior) {
         issues.push({
           target: targetId,
           field_path: `targets.${targetId}.assets.${assetKey}`,
           rule: 'wechat_content_image_too_large',
-          actual: { path: f.path, bytes: f.bytes, max_bytes: WECHAT_CONTENT_IMAGE_MAX_BYTES },
-          expected: `<= ${WECHAT_CONTENT_IMAGE_MAX_BYTES} bytes per inline image`,
-          fix_hint: '公众号正文插图单张上限 1MB（API 转存硬限 CONTENT_IMAGE_MAX_BYTES），超限在转存时才炸 —— 请压到 1MB 内或转 PNG/JPG（保留源图，由制作侧另出交付副本）。',
+          actual: { path: f.path, bytes: f.bytes, max_bytes: maxBytesBehavior },
+          expected: `<= ${maxBytesBehavior} bytes per inline image`,
+          fix_hint: '公众号正文插图单张 API 硬上限 1MB（1,048,576 B；转码安全目标线 900KB），超限在转存时才炸 —— 请压到 1MB 内或转 PNG/JPG（保留源图，由制作侧另出交付副本）。',
           severity: 'error',
         });
       }
@@ -510,14 +542,14 @@ function judgeInlineFormatBehavior({ targetId, spec, assetKey, files }) {
         });
       }
       const probe = probeMediaFile(f.abs);
-      if (probe.width && probe.width > ZHIHU_INLINE_WIDTH_MAX) {
+      if (maxWidthBehavior && probe.width && probe.width > maxWidthBehavior) {
         issues.push({
           target: targetId,
           field_path: `targets.${targetId}.assets.${assetKey}`,
           rule: 'platform_downscales_width',
-          actual: { path: f.path, width: probe.width, max_width: ZHIHU_INLINE_WIDTH_MAX },
-          expected: `width <= ${ZHIHU_INLINE_WIDTH_MAX} (platform scales down proportionally; height untouched)`,
-          fix_hint: '知乎正文宽度上限 1440（R10 实测等比缩放）—— 超宽图会被平台缩，需保像素请先自行缩图。',
+          actual: { path: f.path, width: probe.width, max_width: maxWidthBehavior },
+          expected: `width <= ${maxWidthBehavior} (platform scales down proportionally; height untouched)`,
+          fix_hint: `知乎正文宽度上限 ${maxWidthBehavior}（R10 实测等比缩放）—— 超宽图会被平台缩，需保像素请先自行缩图。`,
           severity: 'warning',
         });
       }
@@ -525,14 +557,14 @@ function judgeInlineFormatBehavior({ targetId, spec, assetKey, files }) {
     // ── 公众号正文宽 >2560 平台等比缩（高不缩）──
     if (targetId === 'wechat.article' && assetKey === 'inline_images' && ext !== 'webp') {
       const probe = probeMediaFile(f.abs);
-      if (probe.width && probe.width > WECHAT_INLINE_WIDTH_MAX) {
+      if (maxWidthBehavior && probe.width && probe.width > maxWidthBehavior) {
         issues.push({
           target: targetId,
           field_path: `targets.${targetId}.assets.${assetKey}`,
           rule: 'platform_downscales_width',
-          actual: { path: f.path, width: probe.width, max_width: WECHAT_INLINE_WIDTH_MAX },
-          expected: `width <= ${WECHAT_INLINE_WIDTH_MAX} (platform scales down proportionally; height untouched)`,
-          fix_hint: '公众号正文宽度上限 2560（R10 实测等比缩放）—— 超宽图会被平台缩，需保像素请先自行缩图。',
+          actual: { path: f.path, width: probe.width, max_width: maxWidthBehavior },
+          expected: `width <= ${maxWidthBehavior} (platform scales down proportionally; height untouched)`,
+          fix_hint: `公众号正文宽度上限 ${maxWidthBehavior}（R10 实测等比缩放）—— 超宽图会被平台缩，需保像素请先自行缩图。`,
           severity: 'warning',
         });
       }
@@ -1083,6 +1115,7 @@ export function validateBundle(
       }
     }
     for (const [ak, specAsset] of Object.entries(spec.assets || {})) {
+      if (!isAssetSlotKey(ak)) continue;
       const val = declaredAssets[ak];
       // Empty optional albums are omitted for text-only and video-only posts.
       if (specAsset.status === 'optional' && specAsset.type === 'string[]' && Array.isArray(val) && !val.length) continue;
@@ -1153,6 +1186,17 @@ export function validateBundle(
           actual: { count: list.length, min: sourceMin, max: sourceMax },
           expected: `${sourceMin === null ? '' : `>= ${sourceMin}`}${sourceMin !== null && sourceMax !== null ? ' and ' : ''}${sourceMax === null ? '' : `<= ${sourceMax}`} item(s) per source specification`,
           fix_hint: `按 sources.yaml 中 ${spec.platform} 的图集规格调整 "${ak}" 数量；schema 上限只表示平台能力。`,
+          severity: 'warning',
+        });
+      }
+      if (val !== undefined && specAsset.alias_warning) {
+        tIssues.push({
+          target: targetId,
+          field_path: `targets.${targetId}.assets.${ak}`,
+          rule: 'legacy_asset_alias',
+          actual: ak,
+          expected: specAsset.legacy_alias_of || 'canonical cover key',
+          fix_hint: specAsset.alias_warning,
           severity: 'warning',
         });
       }
@@ -1233,6 +1277,17 @@ export function validateBundle(
             severity: 'error',
           });
         }
+        if (Number.isFinite(specAsset.max_bytes) && specAsset.max_bytes > 0 && fileRecord.bytes > specAsset.max_bytes) {
+          tIssues.push({
+            target: targetId,
+            field_path: `targets.${targetId}.assets.${ak}`,
+            rule: 'max_bytes',
+            actual: fileRecord.bytes,
+            expected: `<= ${specAsset.max_bytes} bytes`,
+            fix_hint: `File "${sRes.rel}" (${fileRecord.bytes} bytes) exceeds platform maximum of ${specAsset.max_bytes} bytes.`,
+            severity: 'error',
+          });
+        }
         resolvedList.push(fileRecord);
       }
       const allowsImageFiles = Array.isArray(specAsset.formats) &&
@@ -1275,13 +1330,13 @@ export function validateBundle(
 
     // Check unknown asset keys
     for (const ak of Object.keys(declaredAssets)) {
-      if (!spec.assets || !spec.assets[ak]) {
+      if (!isAssetSlotKey(ak) || !spec.assets || !spec.assets[ak]) {
         tIssues.push({
           target: targetId,
           field_path: `targets.${targetId}.assets.${ak}`,
           rule: 'unknown_asset_slot',
           actual: ak,
-          expected: Object.keys(spec.assets || {}).join(' | '),
+          expected: Object.keys(spec.assets || {}).filter(isAssetSlotKey).join(' | '),
           fix_hint: `Remove unknown asset key "${ak}".`,
           severity: 'error',
         });
@@ -1562,6 +1617,20 @@ export function validateBundle(
             severity: 'error',
           });
         }
+        if (fSpec.no_spaces_severity === 'warning' || fSpec.tags_format?.no_spaces) {
+          const spaced = chosen.filter((x) => /\s/.test(x));
+          if (spaced.length) {
+            tIssues.push({
+              target: targetId,
+              field_path: `targets.${targetId}.fields.${fk}`,
+              rule: 'tags_contain_spaces',
+              actual: spaced,
+              expected: 'tags without whitespace (spaces split chips on Bilibili/Douyin)',
+              fix_hint: `标签含空格可能在平台输入框中被拆分成多个 chip 或丢失：${spaced.join(', ')}。建议移除空格。`,
+              severity: 'warning',
+            });
+          }
+        }
         const sourceFieldLimit = sourcePlatform?.field_limits?.[fk];
         const sourceFieldMin = Number.isFinite(sourceFieldLimit?.min_items)
           ? sourceFieldLimit.min_items : null;
@@ -1608,30 +1677,43 @@ export function validateBundle(
         });
         continue;
       }
-      // 长度口径按字段 spec 的 unit：code_points（默认，emoji=1）/ utf16_units（JS String.length，
-      // 与抖音等平台输入框的真实计数一致 —— R9 D-15a 实测：抖音长文标题按 UTF-16 单元截到 30）。
-      const fieldLen = (s) => (fSpec.unit === 'utf16_units' ? String(s || '').length : charLen(s));
-      if (typeof chosen === 'string' && fSpec.max_len && fieldLen(chosen) > fSpec.max_len) {
+      // 长度口径按字段 spec 的 unit（code_points / utf16_units / utf8_bytes / x_weighted）
+      const fUnit = fSpec.unit || 'code_points';
+      const fLen = typeof chosen === 'string' ? measureText(chosen, fUnit) : 0;
+      if (typeof chosen === 'string' && Number.isFinite(fSpec.min_len) && fSpec.min_len > 0 && fLen < fSpec.min_len) {
         tIssues.push({
           target: targetId,
           field_path: `targets.${targetId}.fields.${fk}`,
-          rule: 'max_length',
-          actual: fieldLen(chosen),
-          expected: `<= ${fSpec.max_len} ${fSpec.unit || 'code_points'}`,
-          fix_hint: `Shorten "${fk}" to <= ${fSpec.max_len} ${fSpec.unit === 'utf16_units' ? 'UTF-16 units' : 'code points'}.`,
+          rule: 'min_length',
+          actual: fLen,
+          expected: `>= ${fSpec.min_len} ${fUnit}`,
+          fix_hint: `Lengthen "${fk}" to >= ${fSpec.min_len} ${unitLabel(fUnit)}.`,
           severity: 'error',
         });
       }
-      if (typeof chosen === 'string' && spec.limits?.title_bad_chars && fk === 'short_title') {
-        const re = new RegExp(spec.limits.title_bad_chars);
-        if (re.test(chosen)) {
+      if (typeof chosen === 'string' && fSpec.max_len && fLen > fSpec.max_len) {
+        const isWarn = fSpec.overflow_behavior === 'warn_only';
+        tIssues.push({
+          target: targetId,
+          field_path: `targets.${targetId}.fields.${fk}`,
+          rule: isWarn ? 'max_length_advisory' : 'max_length',
+          actual: fLen,
+          expected: `<= ${fSpec.max_len} ${fUnit}`,
+          fix_hint: `Shorten "${fk}" to <= ${fSpec.max_len} ${unitLabel(fUnit)}.`,
+          severity: isWarn ? 'warning' : 'error',
+        });
+      }
+      const badPattern = fSpec.pattern_forbidden || (spec.limits?.title_bad_chars && fk === 'short_title' ? spec.limits.title_bad_chars : null);
+      if (typeof chosen === 'string' && badPattern) {
+        const badFound = findForbiddenChars(chosen, badPattern);
+        if (badFound.length) {
           tIssues.push({
             target: targetId,
             field_path: `targets.${targetId}.fields.${fk}`,
             rule: 'disallowed_characters',
-            actual: chosen,
-            expected: `no matches of ${spec.limits.title_bad_chars}`,
-            fix_hint: 'Remove disallowed punctuation (-, #, comma) from short_title.',
+            actual: badFound,
+            expected: `no matches of ${badPattern}`,
+            fix_hint: `Remove disallowed characters (${badFound.join(', ')}) from ${fk}.`,
             severity: 'error',
           });
         }
@@ -1772,6 +1854,29 @@ export function validateBundle(
           fix_hint: `Target ${targetId} does not support common.${ck}.`,
           severity: 'warning',
         });
+      }
+    }
+
+    // Conditional asset required_when checks (e.g., toutiao.article cover_mode === "triple" -> covers[3])
+    for (const [ak, specAsset] of Object.entries(spec.assets || {})) {
+      if (!isAssetSlotKey(ak) || !specAsset?.required_when) continue;
+      const cond = specAsset.required_when;
+      if (cond.field && mergedFields[cond.field] === cond.equals) {
+        const val = resolvedAssets[ak];
+        const count = Array.isArray(val) ? val.length : val ? 1 : 0;
+        const needMin = Number(specAsset.min || 1);
+        const needMax = Number.isFinite(specAsset.max) ? specAsset.max : Infinity;
+        if (count < needMin || count > needMax) {
+          tIssues.push({
+            target: targetId,
+            field_path: `targets.${targetId}.assets.${ak}`,
+            rule: 'conditional_asset_requirement',
+            actual: count,
+            expected: needMin === needMax ? `${needMin} item(s) when ${cond.field}=${cond.equals}` : `>= ${needMin} item(s) when ${cond.field}=${cond.equals}`,
+            fix_hint: `当 ${cond.field}="${cond.equals}" 时，必须提供 "${ak}"（${needMin === needMax ? `恰好 ${needMin} 项` : `至少 ${needMin} 项`}）。`,
+            severity: 'error',
+          });
+        }
       }
     }
 

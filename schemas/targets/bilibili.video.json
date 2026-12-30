@@ -63,6 +63,57 @@
         "jpg",
         "jpeg"
       ]
+    },
+    "cover_spec": {
+      "mode": "multi_slot",
+      "slots": [
+        {
+          "slot_id": "home_feed",
+          "key": "cover_4x3",
+          "aliases": [
+            "cover"
+          ],
+          "label": "首页推荐封面",
+          "required_tier": "runtime",
+          "supported_aspects": [
+            "4:3"
+          ],
+          "recommended_aspect": "4:3",
+          "recommended_px": "1200x900",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "pending_live_verify",
+          "note": "驱动缺主封面硬抛。待实机核验 B站上传页当前是否新增/推荐 16:10 或竖版封面槽位。"
+        },
+        {
+          "slot_id": "space_page",
+          "key": "cover_16x9",
+          "aliases": [],
+          "label": "个人空间封面",
+          "required_tier": "optional",
+          "supported_aspects": [
+            "16:9"
+          ],
+          "recommended_aspect": "16:9",
+          "recommended_px": "1920x1080",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "verified",
+          "note": "双槽上传前需取消双比例同步改动勾选；仅提供主图时走单槽上传。"
+        }
+      ]
     }
   },
   "fields": {
@@ -71,32 +122,45 @@
       "type": "string",
       "max_len": 80,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "runtime",
+      "overflow_behavior": "platform_truncate"
     },
     "body_file": {
       "status": "required",
       "type": "path",
       "max_len": 2000,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "category": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "tags": {
       "status": "optional",
       "type": "string[]",
       "max_items": 10,
-      "readback": true
+      "readback": true,
+      "required_tier": "runtime",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": true
+      },
+      "no_spaces_severity": "warning"
     },
     "collection": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "source_type": {
       "status": "optional",
@@ -107,20 +171,23 @@
       ],
       "nullable": true,
       "readback": true,
-      "note": "D-13a（P0 修订 2026-12-26）：R9 两轮 + R15（r15-01）连续 3 次 live 实证当前 B 站投稿页「更多设置」已无「转载/自制」来源入口 —— 控件不存在（非改版临时），驱动无从填写。status 维持 optional（传值仍会过校验，驱动侧如实 unverified/跳过），待平台恢复入口后再升 supported；不放宽、不猜入口。"
+      "note": "D-13a（P0 修订 2026-12-26）：R9 两轮 + R15（r15-01）连续 3 次 live 实证当前 B 站投稿页「更多设置」已无「转载/自制」来源入口 —— 控件不存在（非改版临时），驱动无从填写。status 维持 optional（传值仍会过校验，驱动侧如实 unverified/跳过），待平台恢复入口后再升 supported；不放宽、不猜入口。",
+      "required_tier": "optional"
     },
     "source_url": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "D-13a（P0 修订 2026-12-26）：依附 source_type 的转载来源链接，R9×2 + R15 连续 3 次 live 实证投稿页已无来源行，入口缺失，本字段当前无可写控件（见 source_type.note）。"
+      "note": "D-13a（P0 修订 2026-12-26）：依附 source_type 的转载来源链接，R9×2 + R15 连续 3 次 live 实证投稿页已无来源行，入口缺失，本字段当前无可写控件（见 source_type.note）。",
+      "required_tier": "optional"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Legacy compatibility field; prefer content_declaration."
+      "note": "Legacy compatibility field; prefer content_declaration.",
+      "required_tier": "recommended_explicit"
     },
     "content_declaration": {
       "status": "optional",
@@ -133,14 +200,16 @@
         "reprint"
       ],
       "readback": true,
-      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): none=内容无需标注 / ai=含AI生成内容 / fiction=含虚构演绎内容 / personal_view=个人观点，仅供参考 / reprint=内容为转载。HARD BLOCK: 内容含营销信息 and 内容为自制：未经作者允许，禁止转载 are forbidden_write, never writable. Strict skip-unset."
+      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): none=内容无需标注 / ai=含AI生成内容 / fiction=含虚构演绎内容 / personal_view=个人观点，仅供参考 / reprint=内容为转载。HARD BLOCK: 内容含营销信息 and 内容为自制：未经作者允许，禁止转载 are forbidden_write, never writable. Strict skip-unset.",
+      "required_tier": "recommended_explicit"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): read-only cancel-only verify (toggle ON, verify timezone/dates, toggle back OFF); strict skip-unset."
+      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): read-only cancel-only verify (toggle ON, verify timezone/dates, toggle back OFF); strict skip-unset.",
+      "required_tier": "optional"
     },
     "dynamic_text": {
       "status": "unsupported",
@@ -150,13 +219,15 @@
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): .srt upload via 更多设置 · 上传字幕; strict skip-unset."
+      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): .srt upload via 更多设置 · 上传字幕; strict skip-unset.",
+      "required_tier": "optional"
     },
     "watermark": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "更多设置·添加水印 checkbox「开启」，页面默认**开**（R10 实测）。驱动先读状态，仅在需要变更时点击；默认开 → true 即免点（禁止盲点默认已开的开关）。"
+      "note": "更多设置·添加水印 checkbox「开启」，页面默认**开**（R10 实测）。驱动先读状态，仅在需要变更时点击；默认开 → true 即免点（禁止盲点默认已开的开关）。",
+      "required_tier": "optional"
     },
     "video_visibility": {
       "status": "optional",
@@ -166,44 +237,53 @@
         "self"
       ],
       "readback": true,
-      "note": "更多设置·可见范围 radio：public=公开可见（默认）/ self=仅自己可见（提示将不支持分享、商业推广和充电设置）。"
+      "note": "更多设置·可见范围 radio：public=公开可见（默认）/ self=仅自己可见（提示将不支持分享、商业推广和充电设置）。",
+      "required_tier": "optional"
     },
     "recreate_allowed": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "更多设置·二创设置「允许二创」checkbox，页面默认**开**。先读状态再按需点击。"
+      "note": "更多设置·二创设置「允许二创」checkbox，页面默认**开**。先读状态再按需点击。",
+      "required_tier": "optional"
     },
     "close_danmaku": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "更多设置·互动设置「关闭弹幕」checkbox，页面默认**未勾**（false=弹幕开）。视频线特有字段，保留页面语义（checked=关）。"
+      "note": "更多设置·互动设置「关闭弹幕」checkbox，页面默认**未勾**（false=弹幕开）。视频线特有字段，保留页面语义（checked=关）。",
+      "required_tier": "optional"
     },
     "comment_enabled": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "更多设置·互动设置「关闭评论」checkbox，页面默认**未勾**。语义与专栏 comment_enabled 对齐（true=允许评论=checkbox 未勾）。"
+      "note": "更多设置·互动设置「关闭评论」checkbox，页面默认**未勾**。语义与专栏 comment_enabled 对齐（true=允许评论=checkbox 未勾）。",
+      "required_tier": "optional"
     },
     "featured_comment": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "更多设置·互动设置「开启精选评论」checkbox，页面默认**未勾**。与专栏 featured_comment 同名同义。"
+      "note": "更多设置·互动设置「开启精选评论」checkbox，页面默认**未勾**。与专栏 featured_comment 同名同义。",
+      "required_tier": "optional"
     },
     "hide_in_space": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "更多设置·互动管理「在个人空间-投稿中隐藏」switch，页面默认**关**。"
+      "note": "更多设置·互动管理「在个人空间-投稿中隐藏」switch，页面默认**关**。",
+      "required_tier": "optional"
     },
     "fans_dynamic": {
       "status": "optional",
       "type": "string",
       "max_len": 233,
       "readback": true,
-      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): 更多设置·互动管理「粉丝动态」文本框 (≤233字), clears prefill + insertText; strict skip-unset."
+      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): 更多设置·互动管理「粉丝动态」文本框 (≤233字), clears prefill + insertText; strict skip-unset.",
+      "required_tier": "optional",
+      "unit": "code_points",
+      "overflow_behavior": "reject"
     },
     "commercial_promotion": {
       "status": "forbidden_write",
@@ -527,5 +607,15 @@
       "verified_round": "R15",
       "notes": "红线#1 永不点击投稿"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "video": {
+      "formats": [
+        "mp4",
+        "mov",
+        "mkv"
+      ],
+      "source_evidence": "schema_verified"
+    }
+  }
 }

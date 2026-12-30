@@ -44,6 +44,34 @@
         "jpeg",
         "webp"
       ]
+    },
+    "cover_spec": {
+      "mode": "follow_images",
+      "slots": [
+        {
+          "slot_id": "poster_cover",
+          "key": "cover",
+          "aliases": [],
+          "label": "图文封面（默认首图）",
+          "required_tier": "optional",
+          "supported_aspects": [
+            "3:4"
+          ],
+          "recommended_aspect": "3:4",
+          "recommended_px": "1080x1440",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "webp"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "pending_live_verify",
+          "note": "默认取图集首图；独立编辑封面路由 /publish/poster/；建议宽高比 ≤1:2，待实机核验独立比例约束。"
+        }
+      ]
     }
   },
   "fields": {
@@ -54,7 +82,11 @@
       "unit": "code_points",
       "nullable": true,
       "readback": true,
-      "note": "图文线字段映射（R10 实测，勿与视频线混用）：title = 「作品描述 0/20」（输入框 placeholder 添加作品标题）；body_file = 「作品简介 0/1000」。视频线是 作品描述 0/30 + 作品简介 0/1000。"
+      "note": "图文线字段映射（R10 实测，勿与视频线混用）：title = 「作品描述 0/20」（输入框 placeholder 添加作品标题）；body_file = 「作品简介 0/1000」。视频线是 作品描述 0/30 + 作品简介 0/1000。 待实机核验：Schema 记 20 字，驱动 douyin.mjs 记 TITLE_MAX=30，需核验图文页真实计数器上限。",
+      "verified_status": "pending_live_verify",
+      "source_evidence": "pending_live_verify",
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "required",
@@ -62,43 +94,57 @@
       "max_len": 900,
       "unit": "code_points",
       "readback": true,
-      "note": "页面「作品简介」contenteditable 0/1000（schema 900 为来源稿上限，平台容量 1000）。"
+      "note": "页面「作品简介」contenteditable 0/1000（schema 900 为来源稿上限，平台容量 1000）。",
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "tags": {
       "status": "optional",
       "type": "string[]",
       "max_items": 5,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": true
+      },
+      "no_spaces_severity": "warning"
     },
     "collection": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "music": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "same_publish": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "发布设置·同时发布 radio：false=不同时发布（页面默认）。true 需选目标，驱动只支持 false 的默认态回读，给 true 如实 unverified。"
+      "note": "发布设置·同时发布 radio：false=不同时发布（页面默认）。true 需选目标，驱动只支持 false 的默认态回读，给 true 如实 unverified。",
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): readonly_verify runs cancel-only verifyDouyinSchedule (restores 立即发布); real future timestamps stay blocked per WP0 safety. Strict skip-unset."
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): readonly_verify runs cancel-only verifyDouyinSchedule (restores 立即发布); real future timestamps stay blocked per WP0 safety. Strict skip-unset.",
+      "required_tier": "optional"
     },
     "cover": {
       "status": "optional",
@@ -109,7 +155,8 @@
         "readonly_verify"
       ],
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): standalone route /creator-micro/content/publish/poster/ via .mycard-info-text-span-Z8KqXI + .cover-cutter-PjZ5Ul; confirms button.submit-eXWVUP or cancels button.normal-XC0CLh and verifies return with grid>=1. Strict skip-unset."
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): standalone route /creator-micro/content/publish/poster/ via .mycard-info-text-span-Z8KqXI + .cover-cutter-PjZ5Ul; confirms button.submit-eXWVUP or cancels button.normal-XC0CLh and verifies return with grid>=1. Strict skip-unset.",
+      "required_tier": "optional"
     },
     "visibility": {
       "status": "optional",
@@ -120,20 +167,23 @@
         "self"
       ],
       "readback": true,
-      "note": "发布设置·谁可以看 radio：public=公开（页面默认）/ friends=好友可见 / self=仅自己可见。与 douyin.video 逐类名同构（R16-A 探针 §2：radio-d4zkru/radio-native-p6VBGt/radio-icon-WXNIAD）。回读判据=隐藏 input.checked property（类标记/HTML checked attribute 恒定不可信）。"
+      "note": "发布设置·谁可以看 radio：public=公开（页面默认）/ friends=好友可见 / self=仅自己可见。与 douyin.video 逐类名同构（R16-A 探针 §2：radio-d4zkru/radio-native-p6VBGt/radio-icon-WXNIAD）。回读判据=隐藏 input.checked property（类标记/HTML checked attribute 恒定不可信）。",
+      "required_tier": "optional"
     },
     "allow_download": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "发布设置·保存权限 radio：true=允许（页面默认，value=1）/ false=不允许（value=0）。与 douyin.video.allow_download 同口径（R16-A 探针 §2）。"
+      "note": "发布设置·保存权限 radio：true=允许（页面默认，value=1）/ false=不允许（value=0）。与 douyin.video.allow_download 同口径（R16-A 探针 §2）。",
+      "required_tier": "optional"
     },
     "location": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "扩展信息·位置：Semi Select 与视频线同构，placeholder=「输入相关位置，让更多人看到你的作品」（视频线=「输入地理位置」）。显式给值才动；选不中候选如实 unverified，不猜（R16-A 探针 §3）。"
+      "note": "扩展信息·位置：Semi Select 与视频线同构，placeholder=「输入相关位置，让更多人看到你的作品」（视频线=「输入地理位置」）。显式给值才动；选不中候选如实 unverified，不猜（R16-A 探针 §3）。",
+      "required_tier": "optional"
     },
     "activity": {
       "status": "unsupported",
@@ -357,5 +407,15 @@
       "verified_round": "R11",
       "notes": "红线#1 永不点击发布"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "images": {
+      "max_count": 35,
+      "max_bytes_note": "50MB",
+      "gif_behavior": "rejected",
+      "recommended_aspect_max_ratio": "1:2",
+      "source_evidence": "live_r10",
+      "note": "明确拒收 GIF；建议单图宽高比 ≤1:2。"
+    }
+  }
 }

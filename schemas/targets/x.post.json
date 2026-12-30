@@ -27,7 +27,8 @@
     "images_min": 0,
     "images_max": 4,
     "forbid_url": false,
-    "forbid_contact": false
+    "forbid_contact": false,
+    "body_unit": "x_weighted"
   },
   "assets": {
     "images": {
@@ -50,6 +51,10 @@
         "mp4",
         "mov"
       ]
+    },
+    "cover_spec": {
+      "mode": "none",
+      "slots": []
     }
   },
   "fields": {
@@ -57,27 +62,35 @@
       "status": "optional",
       "type": "path",
       "max_len": 280,
-      "unit": "code_points",
-      "readback": true
+      "unit": "x_weighted",
+      "readback": true,
+      "overflow_behavior": "reject",
+      "source_evidence": "live_r10",
+      "required_tier": "optional"
     },
     "body": {
       "status": "optional",
       "type": "string",
       "max_len": 280,
-      "unit": "code_points",
-      "readback": true
+      "unit": "x_weighted",
+      "readback": true,
+      "overflow_behavior": "reject",
+      "source_evidence": "live_r10",
+      "required_tier": "optional"
     },
     "thread": {
       "status": "optional",
       "type": "string[]",
       "readback": true,
-      "note": "Chained replies posted sequentially using reply.in_reply_to_tweet_id."
+      "note": "Chained replies posted sequentially using reply.in_reply_to_tweet_id.",
+      "required_tier": "optional"
     },
     "alt_texts": {
       "status": "optional",
       "type": "string[]",
       "readback": true,
-      "note": "Per-media alt text attached via media metadata endpoint."
+      "note": "Per-media alt text attached via media metadata endpoint.",
+      "required_tier": "optional"
     },
     "reply_settings": {
       "status": "optional",
@@ -88,33 +101,39 @@
         "mentionedUsers",
         "subscribers"
       ],
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "poll": {
       "status": "optional",
       "type": "object",
       "readback": true,
-      "note": "{ options: string[2..4], duration_minutes: number (5..10080) }"
+      "note": "{ options: string[2..4], duration_minutes: number (5..10080) }",
+      "required_tier": "optional"
     },
     "quote_tweet_id": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "in_reply_to_tweet_id": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "community_id": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "for_super_followers_only": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "transport": {
       "status": "optional",
@@ -123,14 +142,16 @@
         "browser",
         "api"
       ],
-      "note": "默认 browser（EgoLite 零 API 成本填单停在发帖前）；配置 X 凭据或设 api/X_TRANSPORT=api 时切官方 X API v2（付费）。"
+      "note": "默认 browser（EgoLite 零 API 成本填单停在发帖前）；配置 X 凭据或设 api/X_TRANSPORT=api 时切官方 X API v2（付费）。",
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "浏览器通道 review 模式仅做 cancel-only 安排表校验（严格经 button[data-testid=app-bar-close] 安全关闭，绝不点击确认按钮；Wave 8X-5/8X-6 真机实证）；X API v2 无原生定时端点。"
+      "note": "浏览器通道 review 模式仅做 cancel-only 安排表校验（严格经 button[data-testid=app-bar-close] 安全关闭，绝不点击确认按钮；Wave 8X-5/8X-6 真机实证）；X API v2 无原生定时端点。",
+      "required_tier": "optional"
     }
   },
   "page_controls": [
@@ -228,5 +249,26 @@
       "verified_round": "Wave 8X-5/8X-6",
       "notes": "浏览器默认严格限定 dialog 触发安排表并以 button[data-testid=app-bar-close] 安全取消关闭（真机 scheduleCancelled=true，绝不点 scheduledConfirmationPrimaryAction / tweetButton）；X API v2 无原生草稿箱与定时端点，review 硬拦并输出 API_DRY_RUN_READY 计划"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "images": {
+      "max_count": 4,
+      "gif_behavior": "animated",
+      "exclusive_with": [
+        "video"
+      ],
+      "source_evidence": "schema_verified"
+    },
+    "video": {
+      "max_count": 1,
+      "formats": [
+        "mp4",
+        "mov"
+      ],
+      "exclusive_with": [
+        "images"
+      ],
+      "source_evidence": "schema_verified"
+    }
+  }
 }

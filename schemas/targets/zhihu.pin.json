@@ -24,7 +24,10 @@
     "images_min": 1,
     "images_max": 9,
     "forbid_url": false,
-    "forbid_contact": false
+    "forbid_contact": false,
+    "body_max": 1800,
+    "body_unit": "code_points",
+    "body_overflow_behavior": "warn_only"
   },
   "assets": {
     "images": {
@@ -38,6 +41,10 @@
         "jpeg",
         "webp"
       ]
+    },
+    "cover_spec": {
+      "mode": "follow_images",
+      "slots": []
     }
   },
   "fields": {
@@ -45,19 +52,26 @@
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "body_file": {
       "status": "required",
       "type": "path",
-      "readback": true
+      "readback": true,
+      "max_len": 1800,
+      "unit": "code_points",
+      "overflow_behavior": "warn_only",
+      "source_evidence": "platform_ui_hint",
+      "required_tier": "schema"
     },
     "circle": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 4A offline implemented (R17-B div.css-uvu9rq → div.RingSetting-submenuBox), strict skip-unset, pending live verify."
+      "note": "Wave 4A offline implemented (R17-B div.css-uvu9rq → div.RingSetting-submenuBox), strict skip-unset, pending live verify.",
+      "required_tier": "optional"
     },
     "topics": {
       "status": "unsupported",
@@ -74,14 +88,16 @@
         "none"
       ],
       "readback": true,
-      "note": "Wave 4L-3 live-verified (仅显示我筛选后的评论, R17-B button[aria-label=发布设置] → css-1qzaon3 → css-1w0tj8x ×5), strict skip-unset."
+      "note": "Wave 4L-3 live-verified (仅显示我筛选后的评论, R17-B button[aria-label=发布设置] → css-1qzaon3 → css-1w0tj8x ×5), strict skip-unset.",
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 4L-4 live-verified (r18-01 20/20 PASS, 26.4s) read-only verify via shared verifySchedule (cancel-only, never confirm), strict skip-unset."
+      "note": "Wave 4L-4 live-verified (r18-01 20/20 PASS, 26.4s) read-only verify via shared verifySchedule (cancel-only, never confirm), strict skip-unset.",
+      "required_tier": "optional"
     }
   },
   "page_controls": [
@@ -209,5 +225,15 @@
       "verified_round": "R17-B",
       "notes": "红线#1（auto_publish 例外仅限受管源声明，--mode review 永不点）"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "images": {
+      "max_count": 9,
+      "reencode_px": "1440x1920",
+      "gif_behavior": "unverified",
+      "verified_status": "pending_live_verify",
+      "source_evidence": "pending_live_verify",
+      "note": "知乎重编码为 1440×1920（3:4）；GIF 动画留存待实机核验。"
+    }
+  }
 }

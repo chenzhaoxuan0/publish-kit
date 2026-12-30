@@ -172,6 +172,7 @@ export function scanDirectory(rootDir, { skipDirs = DEFAULT_SKIP_DIRS } = {}) {
   const walk = (dir) => {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const ent of entries) {
+      if (ent.name === '.git' && skipDirs.has('.git')) continue;
       if (ent.isDirectory()) {
         if (skipDirs.has(ent.name)) continue;
         const absSub = path.join(dir, ent.name);

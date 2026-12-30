@@ -5,6 +5,9 @@
 | 命令 | 说明 |
 |---|---|
 | `init --targets <csv> [--out <file>] [--json]` | 只生成 JSON 模板。按 `required_files` 提供真实素材后再校验 |
+| `spec <target\|csv> [--json]` | 输出精简上游备料视图（`cover_spec`、`limits`、`fields_by_tier`、`pending_live_verify`） |
+| `prep --targets <csv> [--mode min\|recommended\|full] [--override <path>] [--emit-bundle <path>] [--format json\|md] [--json]` | 计算跨平台标题/正文交集、Greedy Set Cover 最小封面集合与可选 `publish.json` v2 骨架 |
+| `count --target <id> (--file <path> \| --text <str>) [--field title\|body\|digest] [--json]` | 按 SSOT 真实计量单位（`code_points` / `utf16_units` / `utf8_bytes` / `x_weighted`）统计字数并检出禁用字符 |
 | `validate <publish.json\|dir> [--targets a,b] [--mode review\|draft\|auto] [--browser ego-lite\|chrome] [--chrome-profile <abs>] [--no-stateless] [--json]` | 校验单文件 `publish.json` v2（默认 `--stateless`） |
 | `submit <publish.json\|dir> [--targets a,b] [--mode review\|draft\|auto] [--browser ego-lite\|chrome] [--chrome-profile <abs>] [--dry-run] [--check-only] [--no-stateless] [--json]` | 执行填单或官方 API 分发（默认 `--stateless`，零 `config.yaml`、停在发布按钮前） |
 | `schema list [--json]` | 列出 22 个 SSOT 目标（19 自动 + 3 人工） |
@@ -38,11 +41,58 @@ PowerShell 中先执行 `$dir = Join-Path $env:LOCALAPPDATA 'publish-kit\chrome-
 
 校验和预演只要有目标阻断就返回 11。预演中 `PARTIAL_PLAN_BLOCKED` 表示部分阻断，`PLAN_BLOCKED` 表示全部阻断。实际执行时全阻断返回 11，部分驱动成功并有目标被阻断则返回 20（`PARTIAL_BLOCKED_AND_COMPLETED`）。仅人工备料并有阻断时为 11。查看 `targets`、`blocked_slots` 和 `receipt_paths`，勿重跑已触达的目标。
 
+## 上游备料前置命令（`spec` / `prep` / `count`）
+
+全部 100% 离线只读（仅 `--emit-bundle` 写入指定骨架文件），严格从 `schemas/targets/*.json` 派生。全 22 目标比例与踩坑速查见 `references/upstream-prep.md`。
+
+### `spec <target|csv> [--json]`
+
+- 支持单目标（`zhihu.video`）或逗号分隔多目标（`zhihu.video,bilibili.video`）。
+- 退出码：`0`（`SPEC_OK`）；`2`（`INVALID_ARGS` 或 `UNKNOWN_TARGET`）。
+- 单目标返回结构：`{ ok, code: "SPEC_OK", exitCode: 0, target, platform, format, line, label, automation, default_transport, transports, limits, cover_spec, media_behaviors, tags_format, fields_by_tier, pending_live_verify }`。
+- 多目标返回结构：`{ ok, code: "SPEC_OK", exitCode: 0, count, targets: { [id]: spec }, specs: [...] }`。
+
+```bash
+node bin/publish-kit.mjs spec zhihu.video --json
+node bin/publish-kit.mjs spec bilibili.video,zhihu.video --json
+```
+
+### `prep --targets <csv> [--mode min|recommended|full] [--override <path>] [--emit-bundle <path>] [--format json|md] [--json]`
+
+- `--mode`：
+  - `min`：仅包含 `schema` / `runtime` / `page_form` 硬必填封面槽位。
+  - `recommended`（默认）：涵盖常用推荐封面并求最小比例并集（`Greedy Set Cover`）。
+  - `full`：每个槽位单独列出一张专用封面。
+- `--override <path>`：可选 JSON/YAML 业务收窄覆盖文件。**只允许收窄**（如降低 `images_max` / `title_max`），任何放宽平台硬上下限（`title_max` 变大、`title_min` 变小等）均抛出 `OVERRIDE_RELAX_FORBIDDEN`（exit `2`）。
+- `--emit-bundle <path>`：按求解结果生成已挂载共享封面路径（如 `covers/cover-16x9.png`）的 `publish.json` v2 骨架。
+- `--format <json|md>`：默认文本输出 Markdown，加 `--json` 或 `--format json` 输出 JSON；同时传 `--format md --json` 时 JSON 中附带 `markdown` 字段。
+- 返回结构：`{ ok, code: "PREP_OK", exitCode: 0, mode, targets, skipped_targets, title_rule, body_rule, covers: { mode, count, files, slot_assignments }, media_intersection, fields_by_tier, tags_formats, pending_live_verify, emit_bundle? }`。
+
+```bash
+node bin/publish-kit.mjs prep --targets bilibili.video,douyin.video,shipinhao.video,zhihu.video,weibo.video --mode min --format md
+node bin/publish-kit.mjs prep --targets zhihu.video,bilibili.video --mode recommended --emit-bundle ./publish.json --json
+```
+
+### `count --target <id> (--file <path> | --text <str>) [--field title|body|digest] [--json]`
+
+- `--file <path>` 与 `--text <str>` 二选一互斥；`--field` 默认 `body`（支持 `title`、`short_title`、`body`、`body_file`、`digest`、`lead`）。
+- 按目标真实单位计量：`x.post` 为 `x_weighted`（CJK/宽字符×2）；`douyin.article` 标题为 `utf16_units`；`wechat.newspic` 附带 `utf8_bytes` 参考上限 `2678`（超参考线仍 `ok: true` 但置 `advisory_bytes_exceeded: true`）；`shipinhao.video` 短标题检出 `[-#，,]` 禁用字符。
+- 退出码：`0`（`COUNT_OK`，`ok: true`）；`11`（`COUNT_EXCEEDED`，`ok: false`：超出硬上限、低于下限或命中 `pattern_forbidden`）；`2`（`INVALID_ARGS` 或 `UNKNOWN_TARGET`）。
+- 返回结构：`{ ok, code: "COUNT_OK"|"COUNT_EXCEEDED", exitCode, target, field, unit, unit_label, current, min, max, remaining, current_bytes, advisory_max_bytes, advisory_bytes_exceeded, forbidden_chars_found, overflow_behavior }`。
+
+```bash
+node bin/publish-kit.mjs count --target x.post --text "中文测试" --json
+node bin/publish-kit.mjs count --target shipinhao.video --field short_title --text "测试#标题" --json
+node bin/publish-kit.mjs count --target wechat.newspic --file ./body.txt --json
+```
+
 ## npm scripts
 
 - `npm test`：运行 `tests/run-all.mjs` 全量跨平台离线测试
 - `npm run check:matrix`：运行 `core/gen-capability-matrix.mjs --check`
 - `npm run check:readme`：运行 `core/gen-capability-matrix.mjs --check-readme README.md`
+- `npm run gen:prep`：运行 `core/gen-capability-matrix.mjs --update-prep skills/publish-kit/references/upstream-prep.md`
+- `npm run check:prep`：运行 `core/gen-capability-matrix.mjs --check-prep skills/publish-kit/references/upstream-prep.md`
 - `npm run check:secrets`：运行 `core/lib/secret-scanner.mjs --dir .`
 - `npm run install-skill`：运行 `bin/install-skill.mjs`
 

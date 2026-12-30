@@ -47,6 +47,34 @@
         "gif",
         "webp"
       ]
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "article_cover",
+          "key": "cover",
+          "aliases": [],
+          "label": "专栏封面",
+          "required_tier": "optional",
+          "supported_aspects": [
+            "16:9"
+          ],
+          "recommended_aspect": "16:9",
+          "recommended_px": "1146x717",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "webp"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "pending_live_verify",
+          "note": "实测回读 300×169（≈16:9）；待实机核验官方推荐比例及分辨率提示。"
+        }
+      ]
     }
   },
   "fields": {
@@ -55,24 +83,30 @@
       "type": "string",
       "max_len": 50,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "required",
       "type": "path",
       "max_len": 100000,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "original": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "visibility": {
       "status": "optional",
@@ -81,36 +115,47 @@
         "all",
         "self"
       ],
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "comment_enabled": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "featured_comment": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "topics": {
       "status": "optional",
       "type": "string[]",
       "max_items": 10,
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): button.vui_button.topic-button -> .topic-dialog search + .topic-item-name + blank-outside close (Escape unsupported); strict skip-unset."
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): button.vui_button.topic-button -> .topic-dialog search + .topic-item-name + blank-outside close (Escape unsupported); strict skip-unset.",
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": true
+      }
     },
     "anthology": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): button.vui_button.collection-button -> .collection-dialog exact match .collection-name[title]; NEVER auto-creates anthology (honest anthology_not_found + .vui_dialog--close); strict skip-unset."
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): button.vui_button.collection-button -> .collection-dialog exact match .collection-name[title]; NEVER auto-creates anthology (honest anthology_not_found + .vui_dialog--close); strict skip-unset.",
+      "required_tier": "optional"
     }
   },
   "page_controls": [
@@ -270,5 +315,13 @@
       "verified_round": "R11",
       "notes": "红线#1 永不点击发布"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "inline_images": {
+      "gif_behavior": "unverified",
+      "verified_status": "pending_live_verify",
+      "source_evidence": "pending_live_verify",
+      "note": "两段式通路支持带 GIF 粘贴，但 CDN 转存后动画是否保留待实机复验。"
+    }
+  }
 }

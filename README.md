@@ -120,6 +120,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 - `wechat.article` 依据正文长度和网页专属字段分流。`wechat.newspic` 的可选网页补项可能需要 EgoLite。
 - `x.post` 默认使用浏览器。显式选择 X API v2 或配置相应凭据时，review 只生成请求预览。可用 `fields.transport="browser"` 锁定网页通道。
 - 默认浏览器为 `ego-lite`。Chrome 是可选的人工交接通道，须显式指定 `--mode review`，不支持 `--mode draft`，不会自动发布。
+- 上游备料前置（v2.6 SSOT）：支持 `spec`（精简目标规格）、`prep`（多目标最小封面集合 Set Cover + `--override` + `--emit-bundle`）、`count`（按 `code_points` / `utf16_units` / `utf8_bytes` / `x_weighted` 精准计量）。
 
 | Target | 默认通道 | 历史耗时参考 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 控件覆盖率 |
 |---|---|---:|---:|---:|---:|---:|---|

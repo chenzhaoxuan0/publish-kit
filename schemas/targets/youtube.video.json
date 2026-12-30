@@ -45,7 +45,9 @@
         "png"
       ],
       "aspect": "16:9",
-      "note": "thumbnails.set: <=2MB, recommended 1280x720 (16:9)."
+      "note": "thumbnails.set: <=2MB, recommended 1280x720 (16:9).",
+      "max_bytes": 2097152,
+      "source_evidence": "schema_verified"
     },
     "subtitles": {
       "status": "optional",
@@ -56,6 +58,33 @@
         "sbv"
       ],
       "note": "captions.insert: uploaded with subtitles_language and subtitles_name when provided."
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "thumbnail",
+          "key": "cover",
+          "aliases": [],
+          "label": "视频缩略图",
+          "required_tier": "optional",
+          "supported_aspects": [
+            "16:9"
+          ],
+          "recommended_aspect": "16:9",
+          "recommended_px": "1280x720",
+          "min_px": null,
+          "formats": [
+            "jpg",
+            "jpeg",
+            "png"
+          ],
+          "max_bytes": 2097152,
+          "aspect_check_severity": "error",
+          "verified_status": "verified",
+          "note": "YouTube Data API v3 thumbnails.set 硬上限 2MB（2,097,152 B），推荐 1280×720（16:9）。"
+        }
+      ]
     }
   },
   "fields": {
@@ -64,31 +93,48 @@
       "type": "string",
       "max_len": 100,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "optional",
       "type": "path",
       "max_len": 5000,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "body": {
       "status": "optional",
       "type": "string",
       "max_len": 5000,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "tags": {
       "status": "optional",
       "type": "string[]",
-      "readback": true
+      "readback": true,
+      "total_chars_max": 500,
+      "verified_status": "pending_live_verify",
+      "source_evidence": "pending_live_verify",
+      "note": "待实机核验：YouTube tags 总字符数上限 500 chars。",
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": false
+      }
     },
     "category_id": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "privacy_status": {
       "status": "optional",
@@ -99,35 +145,41 @@
         "public"
       ],
       "readback": true,
-      "note": "In --mode review (default), driver forces status.privacyStatus='private' regardless of requested value."
+      "note": "In --mode review (default), driver forces status.privacyStatus='private' regardless of requested value.",
+      "required_tier": "optional"
     },
     "publish_at": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "ISO-8601 timestamp; YouTube API requires privacyStatus='private' for scheduled publishing."
+      "note": "ISO-8601 timestamp; YouTube API requires privacyStatus='private' for scheduled publishing.",
+      "required_tier": "optional"
     },
     "made_for_kids": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Maps to status.selfDeclaredMadeForKids."
+      "note": "Maps to status.selfDeclaredMadeForKids.",
+      "required_tier": "optional"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Maps to status.containsSyntheticMedia."
+      "note": "Maps to status.containsSyntheticMedia.",
+      "required_tier": "recommended_explicit"
     },
     "default_language": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "default_audio_language": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "license": {
       "status": "optional",
@@ -136,38 +188,45 @@
         "youtube",
         "creativeCommon"
       ],
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "embeddable": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "public_stats_viewable": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "notify_subscribers": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "playlist_id": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "Triggers playlistItems.insert when provided."
+      "note": "Triggers playlistItems.insert when provided.",
+      "required_tier": "optional"
     },
     "subtitles_language": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "subtitles_name": {
       "status": "optional",
       "type": "string",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     }
   },
   "page_controls": [
@@ -337,5 +396,25 @@
       "verified_round": "Wave 6A",
       "notes": "指定 playlist_id 时加入播放列表（不猜业务列表）"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "video": {
+      "formats": [
+        "mp4",
+        "mov",
+        "mkv",
+        "webm"
+      ],
+      "source_evidence": "schema_verified"
+    },
+    "cover": {
+      "max_bytes": 2097152,
+      "formats": [
+        "jpg",
+        "jpeg",
+        "png"
+      ],
+      "source_evidence": "schema_verified"
+    }
+  }
 }

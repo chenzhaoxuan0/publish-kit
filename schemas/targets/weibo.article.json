@@ -48,6 +48,34 @@
         "gif",
         "webp"
       ]
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "article_cover",
+          "key": "cover",
+          "aliases": [],
+          "label": "头条文章封面",
+          "required_tier": "optional",
+          "supported_aspects": [
+            "16:9"
+          ],
+          "recommended_aspect": "16:9",
+          "recommended_px": "1920x1080",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "webp"
+          ],
+          "max_bytes": 20971520,
+          "aspect_check_severity": "none",
+          "verified_status": "pending_live_verify",
+          "note": "待实机核验：驱动注释写 JPG/GIF/PNG ≤20MB 建议 16:9，Schema 当前列 png/jpg/jpeg/webp，需核验真实格式接收矩阵。"
+        }
+      ]
     }
   },
   "fields": {
@@ -56,7 +84,9 @@
       "type": "string",
       "max_len": 32,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "lead": {
       "status": "optional",
@@ -64,7 +94,9 @@
       "max_len": 44,
       "unit": "code_points",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "digest": {
       "status": "optional",
@@ -72,39 +104,47 @@
       "max_len": 44,
       "unit": "code_points",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "required",
       "type": "path",
       "max_len": 90000,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "R17-B O-1 结论：当前编辑器与发布设置区已无声明入口（平台下线）；未显式传值时不再兜底探测或误告警。"
+      "note": "R17-B O-1 结论：当前编辑器与发布设置区已无声明入口（平台下线）；未显式传值时不再兜底探测或误告警。",
+      "required_tier": "recommended_explicit"
     },
     "column": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 4A offline implemented (R17-B div.column-add → div.n-dialog), explicit only, strict skip-unset, pending live verify."
+      "note": "Wave 4A offline implemented (R17-B div.column-add → div.n-dialog), explicit only, strict skip-unset, pending live verify.",
+      "required_tier": "optional"
     },
     "fans_only_read": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 4A offline implemented (R17-B div.n-checkbox[role=checkbox] read-first via aria-checked), strict skip-unset, pending live verify."
+      "note": "Wave 4A offline implemented (R17-B div.n-checkbox[role=checkbox] read-first via aria-checked), strict skip-unset, pending live verify.",
+      "required_tier": "optional"
     },
     "recommend_article": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 4A offline implemented (R17-B 设置推荐文章 → div.n-dialog 开启/关闭), strict skip-unset, pending live verify."
+      "note": "Wave 4A offline implemented (R17-B 设置推荐文章 → div.n-dialog 开启/关闭), strict skip-unset, pending live verify.",
+      "required_tier": "optional"
     },
     "linked_weibo_text": {
       "status": "unsupported",
@@ -236,5 +276,14 @@
       "verified_round": "R17-B",
       "notes": "红线#1 停「下一步」前永不发布"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "inline_images": {
+      "mixed_png_gif_behavior": "rejected",
+      "gif_behavior": "unverified",
+      "verified_status": "pending_live_verify",
+      "source_evidence": "pending_live_verify",
+      "note": "实测编辑器拒收 PNG+GIF 混排；正文与封面真实接收矩阵待实机核验。"
+    }
+  }
 }

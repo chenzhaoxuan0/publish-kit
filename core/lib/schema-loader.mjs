@@ -128,6 +128,16 @@ export function legacySlotToTarget(slotKey, line = '', opts = {}) {
   return map[k] || '';
 }
 
+export function isAssetSlotKey(key) {
+  return Boolean(key) && key !== 'cover_spec';
+}
+
+export function getCoverSpec(spec) {
+  return spec?.assets?.cover_spec && typeof spec.assets.cover_spec === 'object'
+    ? spec.assets.cover_spec
+    : null;
+}
+
 export function deriveRegistryOverlay(opts = {}) {
   const specs = loadTargetSpecs(opts);
   const overlay = {};
@@ -140,7 +150,11 @@ export function deriveRegistryOverlay(opts = {}) {
         else if (!k.endsWith('_unit')) limits[k] = v;
       }
     }
-    overlay[s.legacy_slot] = {
+    const coverSpec = getCoverSpec(s);
+    const runtimeCoverSlot = (coverSpec?.slots || []).find(
+      (sl) => sl && sl.required_tier === 'runtime'
+    );
+    const entry = {
       key: s.legacy_slot,
       target: s.target,
       contentType: s.content_type || (s.line === 'longform' ? 'longform' : s.line === 'video' ? 'video' : 'image-text'),
@@ -157,6 +171,13 @@ export function deriveRegistryOverlay(opts = {}) {
       measuredVideo: s.line === 'video' ? (s.measured ?? null) : null,
       url: s.url || '',
     };
+    if (coverSpec) {
+      entry.coverSpec = coverSpec;
+    }
+    if (runtimeCoverSlot) {
+      entry.requiresCover = true;
+    }
+    overlay[s.legacy_slot] = entry;
   }
   return overlay;
 }
@@ -166,7 +187,7 @@ export function buildTemplateForTargets(targetSpecs) {
   for (const spec of targetSpecs) {
     const assets = {};
     for (const [ak, av] of Object.entries(spec.assets || {})) {
-      if (av.status === 'unsupported') continue;
+      if (!isAssetSlotKey(ak) || av.status === 'unsupported') continue;
       const dir = ak.startsWith('cover') ? 'covers' : 'media';
       const ext = av.formats?.[0] || (ak === 'cards_manifest' ? 'json' : 'png');
       const file = `${PRODUCER_ASSET_DIR}/${dir}/${ak}${av.type === 'string[]' ? '-01' : ''}.${ext}`;

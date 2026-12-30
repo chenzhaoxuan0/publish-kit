@@ -25,7 +25,10 @@
     "body_min_bytes": 500,
     "digest_max": 30,
     "forbid_url": false,
-    "forbid_contact": true
+    "forbid_contact": true,
+    "title_unit": "utf16_units",
+    "digest_unit": "utf16_units",
+    "body_unit": "code_points"
   },
   "assets": {
     "cover": {
@@ -58,6 +61,61 @@
         "jpeg",
         "webp"
       ]
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "article_cover",
+          "key": "cover",
+          "aliases": [],
+          "label": "文章封面（竖版）",
+          "required_tier": "page_form",
+          "supported_aspects": [
+            "3:4"
+          ],
+          "recommended_aspect": "3:4",
+          "recommended_px": "1080x1440",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "webp"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "verified",
+          "note": "页面标 * 必填（驱动缺省可交人工）。实测竖版 3:4（1080×1440），避开 >4MB 大图防前端卡死。"
+        },
+        {
+          "slot_id": "header_image",
+          "key": "header_image",
+          "aliases": [],
+          "label": "可选头图",
+          "required_tier": "conditional",
+          "required_when": {
+            "field": "has_header_image",
+            "equals": true
+          },
+          "supported_aspects": [
+            "16:9"
+          ],
+          "recommended_aspect": "16:9",
+          "recommended_px": null,
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg",
+            "webp"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "verified",
+          "note": "仅当 has_header_image=true 时使用；未提供则保持平台默认。"
+        }
+      ]
     }
   },
   "fields": {
@@ -66,7 +124,9 @@
       "type": "string",
       "max_len": 30,
       "unit": "utf16_units",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "digest": {
       "status": "optional",
@@ -74,44 +134,62 @@
       "max_len": 30,
       "unit": "utf16_units",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "required",
       "type": "path",
       "max_len": 20000,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "has_header_image": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): label.headCoverRadio-mYC0dF (有文章头图/无文章头图), readback semi-radio-checked; strict skip-unset."
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): label.headCoverRadio-mYC0dF (有文章头图/无文章头图), readback semi-radio-checked; strict skip-unset.",
+      "required_tier": "optional"
     },
     "header_image": {
       "status": "optional",
       "type": "path",
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): optional header image file uploaded via .uploadButton-B4xMQ2 filechooser when has_header_image=true; strict skip-unset."
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): optional header image file uploaded via .uploadButton-B4xMQ2 filechooser when has_header_image=true; strict skip-unset.",
+      "required_tier": "conditional",
+      "required_when": {
+        "field": "has_header_image",
+        "equals": true
+      }
     },
     "topics": {
       "status": "optional",
       "type": "string[]",
       "max_items": 5,
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): .topicSelector-MJsOhh -> .semi-modal search + .dropdownItem-_cx8EN + confirmButton-Q09IWd (close via .closeIcon-P7ZKlp, Escape unsupported); strict skip-unset."
+      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): .topicSelector-MJsOhh -> .semi-modal search + .dropdownItem-_cx8EN + confirmButton-Q09IWd (close via .closeIcon-P7ZKlp, Escape unsupported); strict skip-unset.",
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": true
+      }
     },
     "music": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "visibility": {
       "status": "optional",
@@ -121,14 +199,16 @@
         "friends",
         "self"
       ],
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-1 reconciled to unified cancel-only verifyDouyinArticleSchedule contract in review mode (restores 立即发布, zero schedule mutation leak); strict skip-unset."
+      "note": "Wave 5A-1 reconciled to unified cancel-only verifyDouyinArticleSchedule contract in review mode (restores 立即发布, zero schedule mutation leak); strict skip-unset.",
+      "required_tier": "optional"
     },
     "auto_confirm_cover_crop": {
       "status": "unsupported",
@@ -271,5 +351,12 @@
       "verified_round": "R11",
       "notes": "红线#1 永不点击发布"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "inline_images": {
+      "gif_behavior": "downgraded_static",
+      "source_evidence": "live_r10",
+      "note": "抖音长文 CDN 一律将正文 GIF 转为静态 JPEG（帧差 0）。"
+    }
+  }
 }

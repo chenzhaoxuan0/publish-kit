@@ -50,7 +50,38 @@
         "bmp"
       ],
       "delivery": "native_upload",
-      "note": "按正文出现顺序一一对应。正文 input 收 gif/webp/bmp（R10 实测）。实测口径：GIF 保留动画；bmp 被平台转 jpg（validator warning）；宽 >1440 平台等比缩到 1440（validator warning）；高不缩。"
+      "note": "按正文出现顺序一一对应。正文 input 收 gif/webp/bmp（R10 实测）。实测口径：GIF 保留动画；bmp 被平台转 jpg（validator warning）；宽 >1440 平台等比缩到 1440（validator warning）；高不缩。",
+      "required_when": {
+        "body_has_images": true
+      },
+      "required_tier": "conditional"
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "article_cover",
+          "key": "cover",
+          "aliases": [],
+          "label": "专栏文章封面",
+          "required_tier": "optional",
+          "supported_aspects": [
+            "16:9"
+          ],
+          "recommended_aspect": "16:9",
+          "recommended_px": "1920x1080",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "error",
+          "verified_status": "verified",
+          "note": "强制横版 16:9（容差 ±0.03），仅支持 png/jpg/jpeg（拒 webp/gif）。"
+        }
+      ]
     }
   },
   "fields": {
@@ -59,18 +90,22 @@
       "type": "string",
       "max_len": 100,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "required",
       "type": "path",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Legacy compatibility field; prefer content_declaration."
+      "note": "Legacy compatibility field; prefer content_declaration.",
+      "required_tier": "recommended_explicit"
     },
     "content_declaration": {
       "status": "optional",
@@ -84,13 +119,15 @@
         "none"
       ],
       "readback": true,
-      "note": "Wave 4L-5 live-verified (r19-01 content_declaration PASS): 包含剧透 / 包含医疗建议 / 虚构创作 / 包含理财内容 / 包含 AI 辅助创作 作者对内容负责 / 无声明; strict skip-unset."
+      "note": "Wave 4L-5 live-verified (r19-01 content_declaration PASS): 包含剧透 / 包含医疗建议 / 虚构创作 / 包含理财内容 / 包含 AI 辅助创作 作者对内容负责 / 无声明; strict skip-unset.",
+      "required_tier": "recommended_explicit"
     },
     "reward_setting": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 4L-6 live-verified (r19-01 22/24 PASS): 送礼物设置, read-first default off; want=true confirms .RewardForm-rewardModal via button.RewardForm-rewardSubmit, want=false flips directly; strict skip-unset."
+      "note": "Wave 4L-6 live-verified (r19-01 22/24 PASS): 送礼物设置, read-first default off; want=true confirms .RewardForm-rewardModal via button.RewardForm-rewardSubmit, want=false flips directly; strict skip-unset.",
+      "required_tier": "optional"
     },
     "content_source": {
       "status": "optional",
@@ -102,37 +139,55 @@
         "print"
       ],
       "readback": true,
-      "note": "Wave 4C-5 offline fixed (Wave 4P-2 probed): 官方网站 / 新闻报道 / 电视媒体 / 纸质媒体 via portal listbox; pre-confirm guard checks zero remaining '*' required fields; strict skip-unset; ready for r19-01 live re-verification."
+      "note": "Wave 4C-5 offline fixed (Wave 4P-2 probed): 官方网站 / 新闻报道 / 电视媒体 / 纸质媒体 via portal listbox; pre-confirm guard checks zero remaining '*' required fields; strict skip-unset; ready for r19-01 live re-verification.",
+      "required_tier": "optional"
     },
     "self_shot": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 4C-5 offline fixed (Wave 4P-2 probed): optional 自行拍摄 inside 添加内容来源 modal; requires content_source. When true, requires self_shot_date, self_shot_province, and self_shot_city (never fabricated; missing meta aborts cleanly via 取消添加)."
+      "note": "Wave 4C-5 offline fixed (Wave 4P-2 probed): optional 自行拍摄 inside 添加内容来源 modal; requires content_source. When true, requires self_shot_date, self_shot_province, and self_shot_city (never fabricated; missing meta aborts cleanly via 取消添加).",
+      "required_tier": "optional"
     },
     "self_shot_date": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "Optional shooting date for self_shot=true ('today' or 'YYYY-MM-DD'); selected via Calendar portal td.Calendar-day inside 添加内容来源 modal. Strictly skip-unset."
+      "note": "Optional shooting date for self_shot=true ('today' or 'YYYY-MM-DD'); selected via Calendar portal td.Calendar-day inside 添加内容来源 modal. Strictly skip-unset.",
+      "required_tier": "conditional",
+      "required_when": {
+        "field": "self_shot",
+        "equals": true
+      }
     },
     "self_shot_province": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "Optional province for self_shot=true (e.g. '北京', '广东'/'广东省'); selected via portal combobox inside 添加内容来源 modal before city. Strictly skip-unset."
+      "note": "Optional province for self_shot=true (e.g. '北京', '广东'/'广东省'); selected via portal combobox inside 添加内容来源 modal before city. Strictly skip-unset.",
+      "required_tier": "conditional",
+      "required_when": {
+        "field": "self_shot",
+        "equals": true
+      }
     },
     "self_shot_city": {
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "Optional city for self_shot=true (e.g. '北京', '广州'/'广州市'); selected strictly after self_shot_province via portal combobox inside 添加内容来源 modal. Strictly skip-unset."
+      "note": "Optional city for self_shot=true (e.g. '北京', '广州'/'广州市'); selected strictly after self_shot_province via portal combobox inside 添加内容来源 modal. Strictly skip-unset.",
+      "required_tier": "conditional",
+      "required_when": {
+        "field": "self_shot",
+        "equals": true
+      }
     },
     "question_submit": {
       "status": "optional",
       "type": "string",
       "readback": false,
-      "note": "R18-probed dynamic 投稿至问题 picker; not automated, explicit value reports unverified, unset is zero-touch skip."
+      "note": "R18-probed dynamic 投稿至问题 picker; not automated, explicit value reports unverified, unset is zero-touch skip.",
+      "required_tier": "optional"
     },
     "column": {
       "status": "unsupported",
@@ -142,14 +197,21 @@
       "status": "optional",
       "type": "string[]",
       "readback": false,
-      "note": "R18-probed dynamic 文章话题 picker; not automated, explicit value reports unverified, unset is zero-touch skip."
+      "note": "R18-probed dynamic 文章话题 picker; not automated, explicit value reports unverified, unset is zero-touch skip.",
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": false
+      }
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 4L-5 live-verified (r19-01 schedule_at PASS; R18-02 18/18 PASS) read-only verify via shared verifySchedule (cancel-only, never confirm), strict skip-unset."
+      "note": "Wave 4L-5 live-verified (r19-01 schedule_at PASS; R18-02 18/18 PASS) read-only verify via shared verifySchedule (cancel-only, never confirm), strict skip-unset.",
+      "required_tier": "optional"
     },
     "reprint_policy": {
       "status": "unsupported",
@@ -354,5 +416,15 @@
       "verified_round": "R17-B",
       "notes": "红线#1 永不点击发布"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "inline_images": {
+      "max_width": 1440,
+      "gif_behavior": "animated",
+      "bmp_behavior": "converted_jpg",
+      "delivery": "native_upload",
+      "source_evidence": "live_r10",
+      "note": "正文图须交同序等量本地副本（native_upload）；GIF 保留动画；BMP 转 JPG；宽 >1440 等比缩放。"
+    }
+  }
 }

@@ -23,7 +23,10 @@
   "limits": {
     "title_max": 16,
     "forbid_url": false,
-    "forbid_contact": true
+    "forbid_contact": true,
+    "body_max": 1000,
+    "body_unit": "code_points",
+    "title_unit": "code_points"
   },
   "assets": {
     "video": {
@@ -51,6 +54,35 @@
         "jpg",
         "jpeg"
       ]
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "profile_cover",
+          "key": "cover_3x4",
+          "aliases": [
+            "cover"
+          ],
+          "label": "竖版封面",
+          "required_tier": "runtime",
+          "supported_aspects": [
+            "3:4"
+          ],
+          "recommended_aspect": "3:4",
+          "recommended_px": "1080x1440",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "none",
+          "verified_status": "pending_live_verify",
+          "note": "驱动缺封面硬抛。待实机核验：是否存在独立的 4:3 分享卡片封面槽位及官方体积/分辨率限制。"
+        }
+      ]
     }
   },
   "fields": {
@@ -60,7 +92,10 @@
       "max_len": 16,
       "unit": "code_points",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "pattern_forbidden": "[-#，,]",
+      "overflow_behavior": "reject",
+      "required_tier": "runtime"
     },
     "title": {
       "status": "optional",
@@ -68,67 +103,89 @@
       "max_len": 16,
       "unit": "code_points",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "pattern_forbidden": "[-#，,]",
+      "overflow_behavior": "reject",
+      "required_tier": "optional"
     },
     "body_file": {
       "status": "required",
       "type": "path",
-      "readback": true
+      "readback": true,
+      "max_len": 1000,
+      "unit": "code_points",
+      "overflow_behavior": "reject",
+      "source_evidence": "platform_ui_hint",
+      "required_tier": "schema"
     },
     "collection": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "hide_location": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "location": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): .post-position-wrap real POI/city search (ignored when hide_location=true); closes cleanly via blank .post-desc-box click. Strict skip-unset."
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): .post-position-wrap real POI/city search (ignored when hide_location=true); closes cleanly via blank .post-desc-box click. Strict skip-unset.",
+      "required_tier": "optional"
     },
     "tags": {
       "status": "optional",
       "type": "string[]",
       "readback": true,
-      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): #话题 in .post-desc-box > div.input-editor with span.hl.topic[data-type=topic] chip readback. Strict skip-unset."
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): #话题 in .post-desc-box > div.input-editor with span.hl.topic[data-type=topic] chip readback. Strict skip-unset.",
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": false
+      }
     },
     "original": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "link": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): closes location overlay first, opens .link-display-wrap, selects 公众号文章 / 红包封面 / 表情 (or wechat_article / red_envelope / sticker), reads back .choosen-link-wrap. Strict skip-unset."
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): closes location overlay first, opens .link-display-wrap, selects 公众号文章 / 红包封面 / 表情 (or wechat_article / red_envelope / sticker), reads back .choosen-link-wrap. Strict skip-unset.",
+      "required_tier": "optional"
     },
     "activity": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): .post-activity-wrap search & select; reports honest activity_not_found and closes via blank .post-desc-box when absent. Strict skip-unset."
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): .post-activity-wrap search & select; reports honest activity_not_found and closes via blank .post-desc-box when absent. Strict skip-unset.",
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): cancel-only verifyShipinhaoSchedule inside wujie-app.shadowRoot (label value=1 -> picker panel -> restore value=0 不定时, Escape unsupported). Strict skip-unset."
+      "note": "Wave 5A-2 offline implemented (Wave 4P-3 probed): cancel-only verifyShipinhaoSchedule inside wujie-app.shadowRoot (label value=1 -> picker panel -> restore value=0 不定时, Escape unsupported). Strict skip-unset.",
+      "required_tier": "optional"
     }
   },
   "page_controls": [
@@ -302,5 +359,16 @@
       "verified_round": "R11",
       "notes": "红线#1 永不点击发表"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "video": {
+      "formats": [
+        "mp4",
+        "mov"
+      ],
+      "max_bytes_note": "20GB",
+      "max_duration_s_note": "28800s",
+      "source_evidence": "platform_ui_hint"
+    }
+  }
 }

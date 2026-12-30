@@ -610,7 +610,7 @@ export function applySchemaOverlay(schemasDir) {
   const overlay = deriveRegistryOverlay(schemasDir ? { schemasDir } : undefined);
   for (const [slotKey, ov] of Object.entries(overlay)) {
     const existing = REGISTRY[slotKey] || {};
-    REGISTRY[slotKey] = {
+    const merged = {
       ...existing,
       ...ov,
       limits: { ...(existing.limits || {}), ...(ov.limits || {}) },
@@ -618,6 +618,9 @@ export function applySchemaOverlay(schemasDir) {
       spaceSuffix: existing.spaceSuffix ?? (ov.kind === 'video' ? '-video' : ''),
       ledgerLabel: existing.ledgerLabel || ov.label,
     };
+    // SSOT convergence: requiresCover is derived solely from target cover_spec
+    if (!ov.requiresCover) delete merged.requiresCover;
+    REGISTRY[slotKey] = merged;
   }
   return REGISTRY;
 }
@@ -676,12 +679,24 @@ export function isApiTransport(key, line, bodyLen) {
 }
 
 // The first role is the primary driver input. A secondary cover cannot replace it.
+// Derived from SSOT assets.cover_spec (required_tier / required_tier_by_transport).
 export function primaryCoverRoles(slot, transport) {
-  if (slot === 'wechat-article' && transport === 'api') return ['cover'];
-  // Zhihu's historical cover_3x4 key actually requires landscape 16:9.
-  if (slot === 'zhihu-video') return ['cover', 'cover_3x4'];
-  if (!REGISTRY[slot]?.requiresCover) return [];
-  return [slot === 'bilibili' ? 'cover_4x3' : 'cover_3x4', 'cover'];
+  const spec = REGISTRY[slot];
+  const slots = spec?.coverSpec?.slots || [];
+  if (!slots.length) return [];
+  const effectiveTier = (sl) => {
+    if (transport && sl.required_tier_by_transport && Object.hasOwn(sl.required_tier_by_transport, transport)) {
+      return sl.required_tier_by_transport[transport];
+    }
+    return sl.required_tier;
+  };
+  const required = slots.find((sl) => effectiveTier(sl) === 'runtime' || effectiveTier(sl) === 'schema');
+  if (!required) return [];
+  return [
+    required.key,
+    ...(required.aliases || []),
+    ...(required.legacy_aliases || []),
+  ].filter(Boolean);
 }
 
 /** Return true if key belongs to a longform / card-pack channel. */

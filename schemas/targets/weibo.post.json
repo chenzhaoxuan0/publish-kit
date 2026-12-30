@@ -40,13 +40,18 @@
         "gif"
       ],
       "note": "R11-D11：formats 增补 gif —— R10 实测（gif-format-report.md）微博写作框（九宫格）接收 .gif 且保留动画，旧白名单把合法通路拒在 op validate（R11-12 实测 VALIDATE_FAILED unsupported_format）。"
+    },
+    "cover_spec": {
+      "mode": "follow_images",
+      "slots": []
     }
   },
   "fields": {
     "body_file": {
       "status": "required",
       "type": "path",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema"
     },
     "content_declaration": {
       "status": "optional",
@@ -59,12 +64,14 @@
         "fiction"
       ],
       "readback": true,
-      "note": "R17-B 5/5 全枚举：无 / 内容为自主创作 / 内容为转载 / 内容由AI生成 / 内容为虚构演绎（选中类 _btnActive_hs3mk_23）。"
+      "note": "R17-B 5/5 全枚举：无 / 内容为自主创作 / 内容为转载 / 内容由AI生成 / 内容为虚构演绎（选中类 _btnActive_hs3mk_23）。",
+      "required_tier": "recommended_explicit"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "title": {
       "status": "unsupported",
@@ -81,7 +88,8 @@
         "group"
       ],
       "readback": true,
-      "note": "R17-B 5/5 全枚举：公开 / 粉丝 / 好友圈 / 仅自己可见 / 群可见（选中类 woo-pop-item-cur）。"
+      "note": "R17-B 5/5 全枚举：公开 / 粉丝 / 好友圈 / 仅自己可见 / 群可见（选中类 woo-pop-item-cur）。",
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "unsupported",
@@ -91,21 +99,29 @@
       "status": "optional",
       "type": "string[]",
       "readback": true,
-      "note": "Wave 5B (Wave 4P-4 probed): inline #<topic> in textarea._input_1rz8r_8 triggering _title_tmqhb_18 / _item_tmqhb_19 suggestions with #<topic># readback. Strict skip-unset."
+      "note": "Wave 5B (Wave 4P-4 probed): inline #<topic> in textarea._input_1rz8r_8 triggering _title_tmqhb_18 / _item_tmqhb_19 suggestions with #<topic># readback. Strict skip-unset.",
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "wrapped_hash",
+        "example": "#话题#",
+        "no_spaces": false
+      }
     },
     "location": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5B (Wave 4P-4 probed): 更多 -> woo-pop-item-main「地点」-> div.woo-pop-main -> 搜索添加相关地点; honest location_not_found + clean close on miss. Strict skip-unset."
+      "note": "Wave 5B (Wave 4P-4 probed): 更多 -> woo-pop-item-main「地点」-> div.woo-pop-main -> 搜索添加相关地点; honest location_not_found + clean close on miss. Strict skip-unset.",
+      "required_tier": "optional"
     },
     "super_topic": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5B (Wave 4P-5 B2 probed): 更多 -> woo-pop-item-main「超话」-> full-body .woo-modal-wrap (z=9999) -> input[placeholder=搜索超话] -> woo-checkbox-input -> 完成 (never 发送). Strict skip-unset."
+      "note": "Wave 5B (Wave 4P-5 B2 probed): 更多 -> woo-pop-item-main「超话」-> full-body .woo-modal-wrap (z=9999) -> input[placeholder=搜索超话] -> woo-checkbox-input -> 完成 (never 发送). Strict skip-unset.",
+      "required_tier": "optional"
     },
     "poll": {
       "status": "unsupported",
@@ -215,5 +231,12 @@
       "verified_round": "R17-B",
       "notes": "红线#1 永不点击发送（安全距离 >40px 护栏）"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "images": {
+      "max_count": 18,
+      "gif_behavior": "animated",
+      "source_evidence": "schema_verified"
+    }
+  }
 }

@@ -16,6 +16,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkDesensitization } from './lib/secret-scanner.mjs';
 
+const isAssetSlotKey = (k) => Boolean(k) && k !== 'cover_spec';
+const getCoverSpec = (s) =>
+  s?.assets?.cover_spec && typeof s.assets.cover_spec === 'object' ? s.assets.cover_spec : null;
+
 export { checkDesensitization };
 
 const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -107,7 +111,9 @@ export function validateTargetControls(spec) {
     if (c.status === 'supported' && String(c.field || '').trim()) {
       const refs = parseFieldRefs(c.field);
       const specFields = spec.fields || {};
-      const specAssets = spec.assets || {};
+      const specAssets = Object.fromEntries(
+        Object.entries(spec.assets || {}).filter(([k]) => isAssetSlotKey(k))
+      );
       if (!refs.length) continue;
       let anyValid = false;
       const problems = [];
@@ -385,6 +391,74 @@ export function generateMatrix({
   }
   lines.push('');
 
+  // Section 4: Upstream prep & cover ratio panorama (v2.6 SSOT)
+  const pendingItems = [];
+  lines.push('---');
+  lines.push('');
+  lines.push('## 第 4 部分：上游备料与封面比例全景表（SSOT v2.6）');
+  lines.push('');
+  lines.push('| Target ID | 形态 | 标题上限（单位） | 正文上限（单位） | 封面模式与比例 | 必填分级（Schema / 运行时 / 页面标星） |');
+  lines.push('|---|---|---|---|---|---|');
+  for (const s of allEntries) {
+    if (!s.fields && !s.assets) continue;
+    const tf = s.fields?.short_title || s.fields?.title;
+    const titleStr = tf && tf.status !== 'unsupported'
+      ? (tf.max_len ? `${tf.min_len ? `${tf.min_len}~` : '≤'}${tf.max_len} (\`${tf.unit || 'code_points'}\`)` : '无上限')
+      : '无独立标题';
+    const bf = s.fields?.body_file || s.fields?.body;
+    const bodyStr = bf?.max_len
+      ? `≤${bf.max_len} (\`${bf.unit || 'code_points'}\`${bf.advisory_max_bytes ? ` / 参考≤${bf.advisory_max_bytes}B` : ''})`
+      : '无上限';
+    const cs = getCoverSpec(s);
+    const coverParts = [];
+    for (const sl of cs?.slots || []) {
+      const ratios = (sl.supported_aspects || []).join('/');
+      const tierTag = sl.required_tier_by_transport
+        ? Object.entries(sl.required_tier_by_transport).map(([k, v]) => `${k}:${v}`).join(',')
+        : sl.required_tier;
+      const pv = sl.verified_status === 'pending_live_verify' ? ' [待核验]' : '';
+      coverParts.push(`\`${sl.key}\`: ${ratios || '—'} (${tierTag})${pv}`);
+      if (sl.verified_status === 'pending_live_verify') {
+        pendingItems.push({ target: s.target, scope: `cover_spec.${sl.slot_id || sl.key}`, detail: sl.note || `${sl.key} 待实机核验` });
+      }
+    }
+    const coverStr = coverParts.length ? coverParts.join('；') : (cs?.mode === 'follow_images' ? '随图集首图' : '无');
+    const reqBy = (tier) => Object.entries(s.fields || {}).filter(([, v]) => v?.required_tier === tier).map(([k]) => `\`${k}\``);
+    const assetReq = Object.entries(s.assets || {}).filter(([k, v]) => isAssetSlotKey(k) && v?.status === 'required').map(([k]) => `\`${k}\``);
+    const schemaReq = [...reqBy('schema'), ...assetReq].join(',') || '—';
+    const runReq = reqBy('runtime').join(',') || '—';
+    const pageReq = reqBy('page_form').join(',') || '—';
+    lines.push(`| \`${s.target}\` | \`${s.line || '—'}\` | ${titleStr} | ${bodyStr} | ${mdCell(coverStr)} | ${schemaReq} / ${runReq} / ${pageReq} |`);
+
+    for (const [fk, fv] of Object.entries(s.fields || {})) {
+      if (fv?.verified_status === 'pending_live_verify') {
+        pendingItems.push({ target: s.target, scope: `fields.${fk}`, detail: fv.note || `fields.${fk} 待实机核验` });
+      }
+    }
+    for (const [mk, mv] of Object.entries(s.media_behaviors || {})) {
+      if (mv?.verified_status === 'pending_live_verify') {
+        pendingItems.push({ target: s.target, scope: `media_behaviors.${mk}`, detail: mv.note || `media_behaviors.${mk} 待实机核验` });
+      }
+    }
+  }
+  lines.push('');
+
+  // Section 5: pending_live_verify consolidated table
+  lines.push('## 第 5 部分：待实机核验汇总表（`pending_live_verify`）');
+  lines.push('');
+  if (!pendingItems.length) {
+    lines.push('> 当前无待实机核验项。');
+  } else {
+    lines.push('| Target ID | 核验位置 | 说明 |');
+    lines.push('|---|---|---|');
+    for (const it of pendingItems) {
+      lines.push(`| \`${it.target}\` | \`${it.scope}\` | ${mdCell(it.detail)} |`);
+    }
+    lines.push('');
+    lines.push(`> 汇总：共 **${pendingItems.length}** 项待实机核验（离线阶段绝不猜测掩盖冲突，待集中只读上传页探针回填）。`);
+  }
+  lines.push('');
+
   const markdown = lines.join('\n');
   const leakHits = checkDesensitization(markdown);
 
@@ -395,11 +469,13 @@ export function generateMatrix({
     targetSpecs,
     autoSpecs,
     manualSpecs,
+    pendingItems,
     stats: {
       activeTargetCount: targetSpecs.length,
       autoTargetCount: autoSpecs.length,
       manualTargetCount: manualSpecs.length,
       plannedTargetCount: plannedTargets.length,
+      pendingVerifyCount: pendingItems.length,
       auto: autoSum,
       planned: plannedSum,
       manual: manualSum,
@@ -450,6 +526,7 @@ export function renderReadmeOverviewMarkdown(res) {
   lines.push('- `wechat.article` 依据正文长度和网页专属字段分流。`wechat.newspic` 的可选网页补项可能需要 EgoLite。');
   lines.push('- `x.post` 默认使用浏览器。显式选择 X API v2 或配置相应凭据时，review 只生成请求预览。可用 `fields.transport="browser"` 锁定网页通道。');
   lines.push('- 默认浏览器为 `ego-lite`。Chrome 是可选的人工交接通道，须显式指定 `--mode review`，不支持 `--mode draft`，不会自动发布。');
+  lines.push('- 上游备料前置（v2.6 SSOT）：支持 `spec`（精简目标规格）、`prep`（多目标最小封面集合 Set Cover + `--override` + `--emit-bundle`）、`count`（按 `code_points` / `utf16_units` / `utf8_bytes` / `x_weighted` 精准计量）。');
   lines.push('');
   lines.push('| Target | 默认通道 | 历史耗时参考 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 控件覆盖率 |');
   lines.push('|---|---|---:|---:|---:|---:|---:|---|');
@@ -484,6 +561,96 @@ export function applyReadmeOverviewBlock(readmeContent, blockMarkdown) {
   return { ok: true, content: next };
 }
 
+/**
+ * Deterministic generator for skills/publish-kit/references/upstream-prep.md.
+ * Zero sensitive strings allowed — verified by checkDesensitization().
+ */
+export function renderUpstreamPrepMarkdown(res) {
+  const { targetSpecs = [], pendingItems = [], stats } = res;
+  const sorted = [...targetSpecs].sort((a, b) => a.target.localeCompare(b.target));
+  const lines = [];
+  lines.push('# 上游备料参考（SSOT 自动生成）');
+  lines.push('');
+  lines.push('> **自动生成文件，请勿手工编辑。**');
+  lines.push(`> 单一事实源：\`schemas/targets/*.json\`（${stats.activeTargetCount} 个活跃目标）。重新生成：\`node core/gen-capability-matrix.mjs --update-prep skills/publish-kit/references/upstream-prep.md\`。`);
+  lines.push('');
+  lines.push('## 1. 三类内容备料速查卡');
+  lines.push('');
+  lines.push('### 图文 / 短帖（`image`）');
+  lines.push('- 通用母图集建议用 **PNG / JPG**、**禁用 GIF**（抖音图文拒收 GIF，公众号贴图拒 GIF/WebP）；需动效仅对支持平台单独派生。');
+  lines.push('- `wechat.newspic`：标题 ≤20 字，纯文本 ≤1265 `code_points`（字节参考线 2678 B）。');
+  lines.push('- `x.post`：正文按 **CJK×2 加权 ≤280**（`x_weighted`），图片（≤4）与视频（≤1）互斥。');
+  lines.push('- `weibo.post` 话题使用双井号 `#话题#`，其余平台使用单井号 `#话题`。');
+  lines.push('');
+  lines.push('### 视频（`video`）');
+  lines.push('- 先跑 `publish-kit prep --targets <csv> --mode recommended` 求解最小封面集合，避免冗余出图。');
+  lines.push('- `shipinhao.video`：短标题 ≤16 字，禁含 `-` / `#` / `，` / `,`；正文 ≤1000 字。');
+  lines.push('- `zhihu.video`：**强制横版 16:9**（兼容旧键 `cover_3x4` 仍要求 16:9）；视频 ≥100KB。');
+  lines.push('- `bilibili.video` / `douyin.video`：标签避免含空格（防拆 chip / 丢标签）。');
+  lines.push('- `youtube.video`：缩略图 16:9 且 **≤2MB（2,097,152 B）**。');
+  lines.push('');
+  lines.push('### 长文（`longform`）');
+  lines.push('- 通用母插图建议：**PNG / JPG**、宽 **≤1440px**、单张 API 硬上限 **≤1MB**（转码安全目标线 **900KB**），并按正文顺序附本地副本。');
+  lines.push('- `wechat.article`：API 草稿通道必填封面（3.35:1 拼图 = 左 1:1 + 右 2.35:1）；作者名 ≤8 字；拒静态 WebP。');
+  lines.push('- `zhihu.article`：封面强制横版 16:9（仅 PNG/JPG/JPEG）；正文含图须附同序等量本地图。');
+  lines.push('- `toutiao.article`：标题 `2~30` 字；`cover_mode="triple"` 时必须提供恰好 3 张封面。');
+  lines.push('- `weibo.article`：编辑器实测拒收 PNG+GIF 混排；导语 ≤44 字。');
+  lines.push('');
+  lines.push('## 2. 全 22 目标封面比例与最小必填总表');
+  lines.push('');
+  lines.push('| Target | 线别 | 通道 | 标题上限 | 正文上限 | 封面比例（模式/分级） | 最小必填 |');
+  lines.push('|---|---|---|---|---|---|---|');
+  for (const s of sorted) {
+    const tf = s.fields?.short_title || s.fields?.title;
+    const tStr = tf && tf.status !== 'unsupported'
+      ? (tf.max_len ? `${tf.min_len ? `${tf.min_len}~` : '≤'}${tf.max_len} (${tf.unit || 'code_points'})` : '无上限')
+      : '无';
+    const bf = s.fields?.body_file || s.fields?.body;
+    const bStr = bf?.max_len ? `≤${bf.max_len} (${bf.unit || 'code_points'})` : '无上限';
+    const cs = getCoverSpec(s);
+    const cStr = (cs?.slots || []).length
+      ? cs.slots.map((sl) => `${sl.key}:${(sl.supported_aspects || []).join('/')}(${sl.required_tier})`).join('; ')
+      : (cs?.mode === 'follow_images' ? '随图集首图' : '无');
+    const reqs = [
+      ...Object.entries(s.assets || {}).filter(([k, v]) => isAssetSlotKey(k) && v?.status === 'required').map(([k]) => `\`${k}\``),
+      ...Object.entries(s.fields || {}).filter(([, v]) => ['schema', 'runtime'].includes(v?.required_tier)).map(([k]) => `\`${k}\``),
+    ];
+    lines.push(`| \`${s.target}\` | \`${s.line}\` | \`${s.automation}\` | ${tStr} | ${bStr} | ${mdCell(cStr)} | ${reqs.join(', ') || '—'} |`);
+  }
+  lines.push('');
+  lines.push('## 3. 高频踩坑 Top 6');
+  lines.push('');
+  lines.push('1. **知乎视频封面强制 16:9**：历史键名 `cover_3x4` 与实际要求相反，竖版 3:4 会卡死弹窗；请改用 `assets.cover` 横版 16:9。');
+  lines.push('2. **公众号 API 封面 + ≤1MB + 禁静态 WebP**：`wechat.article` API 草稿必填封面；插图 API 硬限 1MB（安全转码目标 900KB）；拒收静态 WebP，动效请用 GIF。');
+  lines.push('3. **X 平台 CJK×2 加权计量**：中文字符按 2 计，141 个中文字符即超 280 上限（用 `publish-kit count --target x.post` 预检）。');
+  lines.push('4. **视频号短标题 ≤16 且禁标点**：禁止 `-`、`#`、`，`、`,`，超限或含禁用符号硬拦。');
+  lines.push('5. **抖音图文禁 GIF / 标签忌空格**：B站与抖音标签含空格易被拆分或丢失。');
+  lines.push('6. **小红书零自动化**：`xiaohongshu.*` 永久禁止浏览器自动化与 HTTP 探活，仅输出本地人工备料。');
+  lines.push('');
+  lines.push('## 4. 通用内容项目 5 行对接片段');
+  lines.push('');
+  lines.push('```bash');
+  lines.push('# 1. 生成多目标合并备料单与最小封面集合');
+  lines.push('publish-kit prep --targets bilibili.video,douyin.video,shipinhao.video --mode recommended --format md');
+  lines.push('# 2. 生成已挂载共享封面路径的 v2 publish.json 骨架');
+  lines.push('publish-kit prep --targets bilibili.video,douyin.video,shipinhao.video --emit-bundle publish.json --json');
+  lines.push('# 3. 精确校验文案长度与禁止字符');
+  lines.push('publish-kit count --target x.post --file copy/x.txt --json');
+  lines.push('```');
+  lines.push('');
+  lines.push('## 5. 待实机核验清单（`pending_live_verify`）');
+  lines.push('');
+  if (!pendingItems.length) {
+    lines.push('当前无待实机核验项。');
+  } else {
+    for (const it of pendingItems) {
+      lines.push(`- \`${it.target}\`（\`${it.scope}\`）：${mdCell(it.detail)}`);
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
 const isMain = (() => {
   if (!process.argv[1]) return false;
   const a = path.resolve(process.argv[1]);
@@ -496,6 +663,8 @@ if (isMain) {
   const checkMode = args.includes('--check');
   const updIdx = args.indexOf('--update-readme');
   const chkIdx = args.indexOf('--check-readme');
+  const updPrepIdx = args.indexOf('--update-prep');
+  const chkPrepIdx = args.indexOf('--check-prep');
   const res = generateMatrix();
 
   if (res.contractErrors.length > 0) {
@@ -507,6 +676,35 @@ if (isMain) {
     console.error('✗ [DESENSITIZE_LEAK] 生成文档命中敏感字样门禁：');
     for (const h of res.leakHits) console.error(`  - ${h.rule}: ${h.sample}`);
     process.exit(1);
+  }
+
+  if (updPrepIdx !== -1 || chkPrepIdx !== -1) {
+    const rawTarget = args[updPrepIdx !== -1 ? updPrepIdx + 1 : chkPrepIdx + 1] || '';
+    const targetPath = path.resolve(rawTarget || path.join(WORKSPACE, 'skills', 'publish-kit', 'references', 'upstream-prep.md'));
+    const prepMd = renderUpstreamPrepMarkdown(res);
+    const prepLeaks = checkDesensitization(prepMd);
+    if (prepLeaks.length > 0) {
+      console.error('✗ [PREP_DESENSITIZE_LEAK] upstream-prep.md 命中敏感字样：');
+      for (const h of prepLeaks) console.error(`  - ${h.rule}: ${h.sample}`);
+      process.exit(1);
+    }
+    if (chkPrepIdx !== -1) {
+      if (!fs.existsSync(targetPath)) {
+        console.error(`✗ [PREP_DRIFT] 缺少 ${targetPath}`);
+        process.exit(1);
+      }
+      const cur = fs.readFileSync(targetPath, 'utf8');
+      if (cur !== prepMd) {
+        console.error(`✗ [PREP_DRIFT] ${targetPath} 与 SSOT 生成结果不一致`);
+        process.exit(1);
+      }
+      console.log(`✓ [PREP_OK] ${targetPath} 校验通过（${res.stats.activeTargetCount} 目标；待核验 ${res.stats.pendingVerifyCount}；脱敏 0 命中）`);
+      process.exit(0);
+    }
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, prepMd, 'utf8');
+    console.log(`✓ [PREP_UPDATED] ${targetPath} 已生成（${res.stats.activeTargetCount} 目标；待核验 ${res.stats.pendingVerifyCount}；脱敏 0 命中）`);
+    process.exit(0);
   }
 
   if (updIdx !== -1 || chkIdx !== -1) {

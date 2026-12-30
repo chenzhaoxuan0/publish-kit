@@ -372,7 +372,7 @@ function materializeCompiledDelivery({
             .filter(([, fieldSpec]) => fieldSpec?.status === 'required')
             .map(([field]) => field),
           ...Object.entries(targetSpec?.assets || {})
-            .filter(([, assetSpec]) => assetSpec?.status === 'required')
+            .filter(([field, assetSpec]) => field !== 'cover_spec' && assetSpec?.status === 'required')
             .map(([field]) => field),
         ];
         const providedFields = [

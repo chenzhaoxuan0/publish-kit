@@ -40,6 +40,10 @@
         "jpg",
         "jpeg"
       ]
+    },
+    "cover_spec": {
+      "mode": "follow_images",
+      "slots": []
     }
   },
   "fields": {
@@ -48,42 +52,53 @@
       "type": "string",
       "max_len": 20,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema",
+      "overflow_behavior": "reject"
     },
     "body_file": {
       "status": "required",
       "type": "path",
       "max_len": 1265,
       "unit": "code_points",
-      "readback": true
+      "readback": true,
+      "advisory_max_bytes": 2678,
+      "overflow_behavior": "reject",
+      "source_evidence": "schema_verified",
+      "required_tier": "schema"
     },
     "open_comment": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "only_fans_comment": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 5A-2: wired per-draft to official WeChat Draft API (only_fans_can_comment: 1|0, default 0). Browser account-level 留言 modal is strictly guarded. Strict skip-unset."
+      "note": "Wave 5A-2: wired per-draft to official WeChat Draft API (only_fans_can_comment: 1|0, default 0). Browser account-level 留言 modal is strictly guarded. Strict skip-unset.",
+      "required_tier": "optional"
     },
     "collection": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "claim_source": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "recommended_explicit"
     },
     "location": {
       "status": "unsupported",
@@ -93,7 +108,8 @@
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "Wave 5B (Wave 4P-4 probed): browser draft-settings supplement toggles .setting-group__switch.js_reward_open (read-first). Strict skip-unset."
+      "note": "Wave 5B (Wave 4P-4 probed): browser draft-settings supplement toggles .setting-group__switch.js_reward_open (read-first). Strict skip-unset.",
+      "required_tier": "optional"
     },
     "extended_link": {
       "status": "unsupported",
@@ -224,5 +240,19 @@
       "verified_round": "R9",
       "notes": "红线#1 仅推草稿箱，永不群发"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "images": {
+      "max_count": 20,
+      "formats": [
+        "png",
+        "jpg",
+        "jpeg"
+      ],
+      "gif_behavior": "rejected",
+      "static_webp_behavior": "rejected",
+      "source_evidence": "schema_verified",
+      "note": "贴图仅接受 PNG/JPG/JPEG，拒 GIF 与 WebP；首图即封面。"
+    }
+  }
 }

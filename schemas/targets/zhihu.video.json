@@ -44,7 +44,9 @@
         "jpeg"
       ],
       "aspect": "16:9",
-      "note": "R17C-D1 实证：知乎视频封面弹窗 .VideoCoverEditor-Modal 拒绝竖版（如 3:4）封面（永不挂载 ReactCrop/确认选择，仅剩关闭 ✕），必须横版 16:9（建议 1280×720）。"
+      "note": "R17C-D1 实证：知乎视频封面弹窗 .VideoCoverEditor-Modal 拒绝竖版（如 3:4）封面（永不挂载 ReactCrop/确认选择，仅剩关闭 ✕），必须横版 16:9（建议 1280×720）。",
+      "legacy_alias_of": "cover",
+      "alias_warning": "历史键名 cover_3x4 实际要求横版 16:9（竖版 3:4 会卡死知乎视频弹窗），请改用 assets.cover。"
     },
     "cover": {
       "status": "optional",
@@ -56,6 +58,37 @@
       ],
       "aspect": "16:9",
       "note": "R17C-D1 实证：知乎视频封面弹窗 .VideoCoverEditor-Modal 拒绝竖版（如 3:4）封面（永不挂载 ReactCrop/确认选择，仅剩关闭 ✕），必须横版 16:9（建议 1280×720）。"
+    },
+    "cover_spec": {
+      "mode": "single",
+      "slots": [
+        {
+          "slot_id": "video_cover",
+          "key": "cover",
+          "aliases": [],
+          "legacy_aliases": [
+            "cover_3x4"
+          ],
+          "alias_warning": "历史键名 cover_3x4 与实际要求相反，知乎视频弹窗强制横版 16:9（竖版 3:4 会卡死）。请改用 assets.cover。",
+          "label": "视频封面（强制横版）",
+          "required_tier": "runtime",
+          "supported_aspects": [
+            "16:9"
+          ],
+          "recommended_aspect": "16:9",
+          "recommended_px": "1280x720",
+          "min_px": null,
+          "formats": [
+            "png",
+            "jpg",
+            "jpeg"
+          ],
+          "max_bytes": null,
+          "aspect_check_severity": "error",
+          "verified_status": "verified",
+          "note": "驱动缺封面硬抛；弹窗强制横版 16:9，推荐 1280×720；兼容旧键 cover_3x4 但同样要求 16:9。"
+        }
+      ]
     }
   },
   "fields": {
@@ -63,23 +96,32 @@
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "body_file": {
       "status": "required",
       "type": "path",
-      "readback": true
+      "readback": true,
+      "required_tier": "schema"
     },
     "tags": {
       "status": "optional",
       "type": "string[]",
-      "readback": true
+      "readback": true,
+      "required_tier": "optional",
+      "tags_format": {
+        "style": "hash",
+        "example": "#话题",
+        "no_spaces": false
+      }
     },
     "field": {
       "status": "optional",
       "type": "string",
       "nullable": true,
-      "readback": true
+      "readback": true,
+      "required_tier": "optional"
     },
     "content_declaration": {
       "status": "optional",
@@ -93,19 +135,22 @@
         "personal_view"
       ],
       "readback": true,
-      "note": "R17 Item 2 视频标记 6 枚举全支持（.VideoUploadForm-videoTypeModalOption）：内容无需标注 / 含 AI 生成内容 / 含虚构演绎内容 / 内容含营销信息 / 内容为转载 / 个人观点仅供参考。"
+      "note": "R17 Item 2 视频标记 6 枚举全支持（.VideoUploadForm-videoTypeModalOption）：内容无需标注 / 含 AI 生成内容 / 含虚构演绎内容 / 内容含营销信息 / 内容为转载 / 个人观点仅供参考。",
+      "required_tier": "page_form"
     },
     "ai_generated": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "向后兼容：未提供 content_declaration 时，true 等价于 ai，false 等价于跳过/none。"
+      "note": "向后兼容：未提供 content_declaration 时，true 等价于 ai，false 等价于跳过/none。",
+      "required_tier": "recommended_explicit"
     },
     "original": {
       "status": "optional",
       "type": "boolean",
       "readback": true,
-      "note": "R17 Item 3 原创视频 checkbox（.VideoUploadForm-typeContainer input[type=checkbox]），平台默认 checked=true；严格 skip-unset。"
+      "note": "R17 Item 3 原创视频 checkbox（.VideoUploadForm-typeContainer input[type=checkbox]），平台默认 checked=true；严格 skip-unset。",
+      "required_tier": "page_form"
     },
     "comment_policy": {
       "status": "optional",
@@ -118,14 +163,16 @@
         "none"
       ],
       "readback": true,
-      "note": "R17 Item 1 评论权限 5 枚举全支持（.CommentSetting .css-1cm0pv2 → .CommentSetting-submenuBox）。"
+      "note": "R17 Item 1 评论权限 5 枚举全支持（.CommentSetting .css-1cm0pv2 → .CommentSetting-submenuBox）。",
+      "required_tier": "optional"
     },
     "schedule_at": {
       "status": "optional",
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "R17 Item 5 定时发布只读校验弹窗（验证 .ScheduledPublishModal-timePicker 存在后点「取消」，绝不点「确认」）。"
+      "note": "R17 Item 5 定时发布只读校验弹窗（验证 .ScheduledPublishModal-timePicker 存在后点「取消」，绝不点「确认」）。",
+      "required_tier": "optional"
     },
     "column": {
       "status": "unsupported",
@@ -265,5 +312,18 @@
       "verified_round": "Wave 4P-4",
       "notes": "红线#1 永不点击发布；R17 + Wave 4P-4（上传 probe-8s.mp4 挂出 VideoUploadForm 全扫）实证收录专栏/合集/字幕/水印/可见范围不存在（absent），skip-unset 获实证支持"
     }
-  ]
+  ],
+  "media_behaviors": {
+    "video": {
+      "formats": [
+        "mp4",
+        "mov"
+      ],
+      "min_bytes": 102400,
+      "max_bytes_note": "20GB",
+      "max_duration_s_note": "14400s",
+      "source_evidence": "schema_verified",
+      "note": "视频硬门槛 ≥100KB（102,400 B）。"
+    }
+  }
 }
