@@ -45,7 +45,8 @@
 - 能力矩阵：`--check`（22 活跃 + 0 待建；auto 194/237 = 81.9%；grand 299 控件；❌=29 ❓=0）、`--check-readme README.md`、`--check-prep upstream-prep.md`（22 目标、待核验 1）全绿。
 - 脱敏：`node core/lib/secret-scanner.mjs --dir .` 0 命中。
 - 离线测试：`npm test`（`node tests/run-all.mjs`）**16/16 套件通过，0 失败**；语法检查 113/113。
-- 外层 operation 集成套件（含 W1 6 套 + W2 8 套定时用例）：**__OP_SUITE__**。
+- 外层 operation 集成套件（含 W1 6 套 + W2 8 套定时用例）：**82/82 套件通过，0 失败**（445s）。
+- 脱敏复核：204 文件 0 命中。
 - `node bin/publish-kit.mjs --version` 输出 `publish-kit v2.7.0`。
 
 ## 安装方式
