@@ -44,6 +44,20 @@ bot 绝不点「发表」（单测哨兵：假 page 的「发表」按钮带 onC
 
 `06_tools/tests/schedule-fill-w1-shipinhao-video.test.mjs` —— 11 个。
 
-## 6. live 实测
+## 6. live 实测（2026-12-31 05:0x，ego lite review 模式）
 
-见 `w1-SUMMARY.md`。
+- 投递单：`live-shipinhao-video.json`（单目标，视频 `fixtures/probe-4s.mp4` + 3:4 封面 `fixtures/cover-3x4.png`）
+- `schedule_at` = `2026-12-31T20:00:00+08:00`
+- **回执**：`schedule_at` expected `2026-12-31 20:00` / **actual `2026-12-31 20:00`**（一致）→ `filled`，无 failed 字段
+- **页面实测**（DOM 快照，wujie shadowRoot 内，space 103）：
+
+  ```
+  定时发表 不定时 定时 发表时间 2026年 12月 … 29 30 1 2 … 31 1 2 … 9 时间 时 分 00 0…
+  radio 定时(value=1)   checked = true      ← 留在「定时」态
+  radio 不定时(value=0) checked = false
+  input[placeholder="请选择发表时间"] value = 2026-12-31 20:00  （可见）
+  ```
+
+- 终点：停在页面**「发表」按钮前**（橙色「发表」未被点击）
+- 收尾：抓完证据即关空间（不留「定时」稿）
+- ⚠ 本轮截图同样超时（环境级），证据用 DOM 快照 + 回执

@@ -38,6 +38,19 @@ bot 只把日/时/分选进定时控件并回读一致，弹窗留在页面上�
 
 `06_tools/tests/schedule-fill-w1-toutiao-article.test.mjs` —— 11 个。
 
-## 6. live 实测
+## 6. live 实测（2026-12-31 05:0x，ego lite review 模式）
 
-见 `w1-SUMMARY.md`。
+- 投递单：`live-toutiao-article.json`（单目标，长文 `fixtures/article.md` + 单封面 `fixtures/cover-4x3.png` → `cover_mode=single`）
+- `schedule_at` = `2026-12-31T20:00:00+08:00`
+- **回执**：`schedule_at` expected `2026-12-31 20:00` / **actual `2026-12-31 20:00`**（一致）→ `filled`，无 failed 字段
+- **页面实测**（DOM 快照，space 88）：
+
+  ```
+  定时发布 请选择当前时间后 2小时 至 7天 进行定时发布 12月31日 20 时 0 分 本文将于北京时间 2026-12-31 20:00 发布 取消预览并定时发布
+  span.publish-time = 2026-12-31 20:00   day=12月31日 hour=20 minute=0   弹窗可见=true
+  ```
+
+- 弹窗两个按钮是「取消 / **预览并定时发布**」—— 后者**未点**（红线），人工点它即完成「预览并定时发布」
+- 终点：仍停在定时弹窗里，页脚红色「预览并发布」入口未被点击
+- 收尾：抓完证据即关空间 → 不留定时稿
+- ⚠ 本轮截图同样超时（环境级），证据用 DOM 快照 + 回执

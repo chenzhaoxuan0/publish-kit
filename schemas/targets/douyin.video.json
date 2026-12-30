@@ -431,7 +431,7 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "pk27-offline",
+      "verified_round": "pk27-live",
       "notes": "fill+readback，停在确认前"
     },
     {

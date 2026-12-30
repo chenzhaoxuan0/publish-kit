@@ -49,6 +49,18 @@ bot 只把日/时/分**选进定时控件**并回读一致，弹窗留在页面�
 `06_tools/tests/schedule-fill-w1-toutiao-video.test.mjs` —— 11 个（三分支 / 窗口边界 min-1·min·max·max+1 /
 格式解析 / 真填写+回读 / 绝不点确认与发布 / 越界零点击 / 回读不一致 / 选项不存在 / 平台改版 / 驱动接线 / schema 落库）。
 
-## 6. live 实测
+## 6. live 实测（2026-12-31 05:0x，ego lite review 模式）
 
-见 `w1-SUMMARY.md`。
+- 投递单：`live-toutiao-video.json`（单目标，素材 `fixtures/probe-4s.mp4` + `fixtures/cover-16x9.png`）
+- `schedule_at` = `2026-12-31T20:00:00+08:00`（= 平台预填默认之外的自选时刻，窗口内）
+- **回执**：`schedule_at` expected `2026-12-31 20:00` / **actual `2026-12-31 20:00`**（一致）→ `filled`，无 failed 字段
+- **页面实测**（DOM 快照，space 102）：
+
+  ```
+  定时发布 请选择当前时间后 2小时 至 7天 进行定时发布 12月31日 20 时 0 分 本文将于北京时间 2026-12-31 20:00 发布 取消定时发布
+  span.timer-time = 2026-12-31 20:00   day=12月31日 hour=20 minute=0   弹窗可见=true
+  ```
+
+- 终点：仍停在**定时弹窗**里（页面底部红色「发布」按钮未被点击，driver 只交人工）
+- 收尾：抓完证据即 `task.finish({keep:[]})` 关空间 → **不留定时稿**
+- ⚠ 本轮**截图失败**：ego 的 `Page.captureScreenshot` 15s 超时（环境级问题，同期 `doctor` 的探活截图也超时）→ 证据用 DOM 快照 + 回执
