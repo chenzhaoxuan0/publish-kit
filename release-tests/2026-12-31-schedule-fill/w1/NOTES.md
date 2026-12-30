@@ -78,3 +78,60 @@
   已就地脱敏（`%USERPROFILE%` / `<brand>` / `<account-id>`）以便通过 secret-scanner 门禁。
 - 三个目标的 `page_controls[].schedule_at` 已改为 `verified_round: pk27-offline` /
   `notes: "fill+readback，停在确认前"`。
+
+
+---
+
+# W1 里程碑 2 · 头条×2 + 视频号「定时发布」真填写 + 6 目标 live 实测
+
+> 里程碑 1（抖音×3）见上文。里程碑 2 = 头条×2 + 视频号，**外加**把里程碑 1 的三个抖音目标一起做了 live 实测。
+> 汇总表见 `w1-SUMMARY.md`。
+
+## 1. 本轮做了什么
+
+| 目标 | 新增/改动 | operation | publish-kit |
+|---|---|---|---|
+| `toutiao.video` | `lib/toutiao-schedule.mjs` + 驱动三分支 + schema `schedule_window` | `09e5b83` | `fec23e7` |
+| `toutiao.article` | 同一 lib（`kind:'article'`）+ 驱动去掉「owner 决策项」拒绝分支 | `9948853` | `e8d5470` |
+| `shipinhao.video` | `lib/shipinhao-schedule.mjs` + 驱动三分支 + schema `schedule_window` | `6e5856c` | `76b74e1` |
+| 六目标 live | schema `verified_round` → `pk27-live` | `4925dae` | `351677f` |
+| 测试修正 | 过时断言 + 点击预算 175→184 | `90a9e9d` | — |
+| 矩阵 | 派生产物 | `12b0472` | `551f3e2` |
+
+共用层：`lib/douyin-schedule.mjs` 的 `classifyScheduleSpec` / `resolveScheduleAt`（守窗）直接复用；
+两个新 lib 只写「平台怎么填」。
+
+## 2. 窗口取证
+
+- 头条×2（视频 + 长文同款选择器）：页面文案原文「**请选择当前时间后 2小时 至 7天 进行定时发布**」
+  → `min_ahead_minutes: 120` / `max_ahead_minutes: 10080` / `evidence: page_copy`；
+  日期下拉实测恒 8 项（今天…+7 天）与文案互证。
+- 视频号：**没有页面文案** → `evidence: probed`。实测约束：日历禁用过去时刻（小时列禁 < 当前小时）、
+  平台预填默认 = 现在+2h 向上取整到整点、日历只能往后翻一个月（下个月整月可选 31/31）
+  → `min_ahead_minutes: 60`（实用下界，平台硬约束只是「不能选过去」）/ `max_ahead_minutes: 43200`（30 天）。
+
+## 3. 红线判定（重要）
+
+头条的「定时发布」弹窗里那个主按钮：
+- 长文 =「**预览并定时发布**」= 最终提交 → 绝不点；
+- 视频 =「**定时发布**」= 与红线同义的提交动词，证据不足以断定它只上时间 → **按红线不点**。
+
+→ bot 只把日/时/分选进定时控件 + 回读一致，弹窗留给人工点确认（与抖音口径一致：bot 设时间、人点最后的提交）。
+视频号没有确认按钮：bot 填完就是「定时」态，终点停在「发表」前。
+
+单测哨兵：假 page 给「弹窗主按钮 / 页面发布入口 / 发表」各挂 onClick 计数器，三条线断言恒为 0。
+
+## 4. live 实测（6/6 PASS）
+
+`submit --mode review` 单目标 publish.json → 回执里 `schedule_at` 的 `expected` 与 `actual` 全等
+（`2026-12-31 20:00`），页面侧再抓一次 DOM 快照对账；每个目标抓完即关空间（不留定时稿）。
+
+⚠ 本轮 **ego 截图接口 15s 超时**（环境级，连 `doctor` 探活截图也失败）→ 证据用 DOM 快照 + 回执 JSON。
+证据文件：`w1/toutiao-video.md` / `w1/toutiao-article.md` / `w1/shipinhao-video.md` / `w1/w1-SUMMARY.md`。
+
+## 5. 下一步（交 W2 / 主控）
+
+1. **README 覆盖率表**：sync 会自动重写（191/236），按红线未提交 → 集成时跑一次 sync。
+2. **头条视频弹窗主按钮**：若 owner 批准一次可撤回验证，可把视频线升级成「点了主按钮再回读页脚」。
+3. **点击预算 175→184**：理由写在测试注释里，后续迁到 clickVerified 就再调小。
+4. **截图**：本机 ego 截图超时，要图片证据需先修 ego。
