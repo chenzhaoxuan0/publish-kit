@@ -1,13 +1,13 @@
 ---
 name: publish-kit
 description: |
-  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.6.0, pure ESM).
+  Single-file publish.json v2 multi-platform form-filler & API publisher (publish-kit v2.7.0, pure ESM).
   22 active targets (19 auto + 3 manual), 190/236 (80.5%) coverage, ?=0 / 298 controls.
   Zero-browser official APIs (WeChat / YouTube / optional X v2) + browser fill (default EgoLite, optional Chrome review) stopping before Publish.
   Flash-first 1-2 turn JSON workflow: init -> validate -> submit --mode review -> report & stop.
 ---
 
-# publish-kit v2.6.0 (Flash-First Agent Skill)
+# publish-kit v2.7.0 (Flash-First Agent Skill)
 
 > **One `publish.json` v2: set fields are applied; unset fields are skipped untouched.**  
 > **单份 `publish.json` v2：有的就操作，没有的就跳过。** 默认 `--stateless`（无需 `config.yaml` 与 `assets.json`，支持内联 `fields.body`），**绝不点击发布**。
@@ -46,10 +46,35 @@ node bin/publish-kit.mjs submit <path/to/publish.json> --mode review --json
 node bin/publish-kit.mjs scaffold-target <platform>.<format> --dry-run --json
 ```
 
+## 定时发布（`fields.schedule_at`）· v2.7.0
+
+`fields.schedule_at` 三种值：
+
+- **具体时刻字符串**（`"2027-01-01T20:00:00+08:00"`，兼容 `"YYYY-MM-DD HH:MM"` 按 Asia/Shanghai 解释）→ **真填写**：切到平台定时控件、写入时刻、**回读核对**，**停在最终提交前**交人点。回执：`applied('schedule_at', …)` + `schedule_set: true`。
+- `true` / `"readonly_verify"` / `"verified_readonly"` → 旧版**只读校验**（只确认控件在位）。回执记 `verified_readonly`，**不是** `applied`，`schedule_set: false`。
+- `false` / 缺省 → 严格 skip-unset，零触碰。
+
+离线窗口门禁（`validate` / `doctor` / `submit --dry-run`）：`SCHEDULE_FORMAT_INVALID` / `SCHEDULE_TOO_SOON` / `SCHEDULE_TOO_FAR` / `SCHEDULE_UNSUPPORTED`，消息写明该平台窗口（见 `README.md` 的「全平台定时窗口表」）。
+
+已真填写：B站视频 / B站专栏（**须在 `visibility=self` 之前**）/ 知乎想法·专栏·视频 / X 浏览器安排表（composer 按钮变「Schedule」但**绝不点它**）/ YouTube（`schedule_at` 是 `publish_at` 的别名）。
+
+```json
+{
+  "schema_version": "2.0",
+  "targets": {
+    "zhihu.pin": {
+      "enabled": true,
+      "assets": { "images": ["media/img-01.png"] },
+      "fields": { "body": "正文……", "schedule_at": "2027-01-01T20:00:00+08:00" }
+    }
+  }
+}
+```
+
 ## Official API Zero-Browser Channels / 官方 API 通道
 
-- `youtube.video` (YouTube Data API v3, 14/14 supported controls, 5/5 fields checked in the latest private upload): video description uses **`fields.body`** (not `description`); `--mode review` **forces `privacyStatus: "private"`**; `captions.insert` uses RFC 2387 `multipart/related`; pre-network `invalid_client_secret_format` guard (exit `10`, zero echo); on restricted networks pass `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY=http://127.0.0.1:<port>`.
-- `x.post`: **zero-cost EgoLite browser default** (`x-post-browser.mjs`, v2.5.0 EgoLite 6/6 comparison and Chrome 159 handoff passed, stops before `tweetButton`, CJK×2 280 check; optional `fields.schedule_at` ISO-8601 performs **cancel-only** schedule-sheet verification in review mode and never confirms schedule or posts; requires user-supplied proxy for `x.com`). Optional paid **X API v2** (`x-post.mjs`) when X credentials are configured or `X_TRANSPORT=api` / `fields.transport: "api"` is set — `--mode review` still **hard-blocks live `POST /2/tweets`** (dry-run only). Supports OAuth 2.0 `X_ACCESS_TOKEN`, OAuth 2.0 refresh (`X_CLIENT_ID`+`X_REFRESH_TOKEN`+optional `X_CLIENT_SECRET`), and RFC 5849 OAuth 1.0a HMAC-SHA1 4-key signing (app-only `X_BEARER_TOKEN` is ignored).
+- `youtube.video` (YouTube Data API v3, 14/14 supported controls, 5/5 fields checked in the latest private upload): video description uses **`fields.body`** (not `description`); `--mode review` **forces `privacyStatus: "private"`**; `captions.insert` uses RFC 2387 `multipart/related`; `fields.schedule_at` is an **alias of `fields.publish_at`** (either one works, the API still sends `status.publishAt`, and setting it forces `privacyStatus: "private"`); pre-network `invalid_client_secret_format` guard (exit `10`, zero echo); on restricted networks pass `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY=http://127.0.0.1:<port>`.
+- `x.post`: **zero-cost EgoLite browser default** (`x-post-browser.mjs`, v2.5.0 EgoLite 6/6 comparison and Chrome 159 handoff passed, stops before `tweetButton`, CJK×2 280 check; optional `fields.schedule_at` ISO-8601 **真填写** the schedule sheet in review mode (v2.7.0: writes the chosen time back into the composer, readback verified, **never** clicks the final `Schedule`/`Post`); requires user-supplied proxy for `x.com`). Optional paid **X API v2** (`x-post.mjs`) when X credentials are configured or `X_TRANSPORT=api` / `fields.transport: "api"` is set — `--mode review` still **hard-blocks live `POST /2/tweets`** (dry-run only). Supports OAuth 2.0 `X_ACCESS_TOKEN`, OAuth 2.0 refresh (`X_CLIENT_ID`+`X_REFRESH_TOKEN`+optional `X_CLIENT_SECRET`), and RFC 5849 OAuth 1.0a HMAC-SHA1 4-key signing (app-only `X_BEARER_TOKEN` is ignored).
 - Read-only auth probe (optional; plain `doctor` stays 100% offline): `node bin/publish-kit.mjs doctor --probe-api [youtube|x] --json`.
 - Inspect `required_files` after init. Validate the actual file and inspect `targets`, `issues`, and `blocked_slots`. A mixed submit still runs eligible targets. Never retry touched slots.
 - `wechat.newspic` and API-routed `wechat.article` write drafts only. API articles need `assets.cover`. Long or browser-only articles require browser handoff. Never broadcast.

@@ -223,6 +223,10 @@
     "ad_back_transition": {
       "status": "forbidden_write",
       "reason": "页面「视频后贴广告过渡」默认未设置。广告类开关，只读禁止写入。"
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "定时发表位于 #js_send 发表流程内（红线#1 禁止点击发表），离线不可达；保持 unsupported，不探不点"
     }
   },
   "page_controls": [
@@ -436,7 +440,7 @@
       "status": "unsupported",
       "skip_unset": "—",
       "verified_round": "Wave 4P-3",
-      "notes": "Wave 4P-3 实测：位于 #js_send 发表流程内（红线禁止点击发表），保持未探测/不支持"
+      "notes": "v2.7.0：定时发表位于 #js_send 发表流程内（红线禁止点击发表）→ 保持 unsupported（schedule_support）"
     },
     {
       "id": "forward_shipinhao",
@@ -499,5 +503,9 @@
       "max_bytes": 10485760,
       "source_evidence": "platform_ui_hint"
     }
+  },
+  "schedule_support": {
+    "status": "unsupported",
+    "reason": "定时发表位于 #js_send 发表流程内（红线#1 禁止点击发表），离线不可达；保持 unsupported，不探不点"
   }
 }

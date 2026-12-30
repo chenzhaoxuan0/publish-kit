@@ -38,8 +38,9 @@ import { log, warn, humanDelay, pickFileWithRetry, slash, sleep } from '../lib/r
 import { abs } from '../lib/runtime.mjs';
 import * as cfg from '../lib/config.mjs';
 import { pasteHtml } from '../lib/paste-html.mjs';
-import { verifySchedule } from '../lib/form-controls.mjs';
+import { verifySchedule, fillZhihuSchedule } from '../lib/form-controls.mjs';
 import { clickVerified } from '../lib/click.mjs';
+import { parseScheduleAt, shanghaiParts } from '../core/lib/schedule-window.mjs';
 import { risk } from '../lib/slot-report.mjs';
 
 const zhaClickAt = (page, pt, label, step = 'declare', want = {}) =>
@@ -1853,16 +1854,39 @@ async function afterBody({ page, args, STEP, job, fieldsReport }) {
     fieldsReport.unverified('comment_policy', job?.field_sources?.comment_policy || 'args', String(wantArticleComment), 'platform_unavailable');
   }
 
-  // Wave 4A: 定时发布只读校验（R17-B：严格 skip-unset，绝不点「确认」）
-  if (!wantSchedule) {
+  // v2.7.0 定时发布：具体时刻 → 真填写（弹窗设日期时间 → 弹窗「确认」只应用到表单 → 回读 → 留在定时态）；
+  // true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（verified_readonly，不再算 applied）
+  const schedParsed = parseScheduleAt(wantSchedule);
+  const schedSrc = job?.field_sources?.schedule_at || 'args';
+  if (schedParsed.kind === 'unset') {
     if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
-  } else {
+  } else if (!schedParsed.ok) {
+    warn(STEP, `专栏定时发布格式非法（${schedParsed.code}）→ 不写定时`);
+    if (fieldsReport) fieldsReport.failed('schedule_at', schedSrc, String(wantSchedule), 'failed', schedParsed.code);
+  } else if (schedParsed.kind === 'verify') {
     const sr = await verifyZhihuArticleSchedule(page, { step: STEP });
     if (sr.ok) {
-      if (fieldsReport) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantSchedule), 'verified_readonly', sr.pickers);
+      if (fieldsReport) fieldsReport.verifiedReadonly('schedule_at', schedSrc, String(wantSchedule), sr.pickers);
     } else {
       warn(STEP, `专栏定时发布只读校验未完成（${sr.reason}）`);
-      if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantSchedule), sr.reason);
+      if (fieldsReport) fieldsReport.unverified('schedule_at', schedSrc, String(wantSchedule), sr.reason);
+    }
+  } else {
+    const fr = await fillZhihuSchedule(page, shanghaiParts(schedParsed.ms), {
+      step: STEP,
+      toggleSelector: 'div.css-1c0wm40 label.css-cebez9',
+      checkboxSelector: 'div.css-1c0wm40 input[type="checkbox"].css-1i5t6yb',
+      modalSelector: 'div.Modal-wrapper',
+      modalHeading: '开启定时发布',
+      cancelSelector: 'button.css-e7n7wj',
+      confirmSelector: 'button.css-14y7lrs',
+    });
+    if (fr.ok) {
+      log(STEP, `专栏定时发布已填入并回读：${fr.readback}（停在表单，交人工点发布）`);
+      if (fieldsReport) fieldsReport.applied('schedule_at', schedSrc, String(wantSchedule), fr.readback);
+    } else {
+      warn(STEP, `专栏定时发布填写失败（${fr.reason}）→ 交人工，不降级为立即发布`);
+      if (fieldsReport) fieldsReport.failed('schedule_at', schedSrc, String(wantSchedule), fr.reason || 'failed', fr.reason || 'schedule_fill_failed');
     }
   }
 }

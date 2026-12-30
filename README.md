@@ -115,9 +115,9 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 | 目标分组 | 控件覆盖率 | 默认行为 |
 |---|---|---|
-| 自动化目标 | **190/236 (80.5%)** | 实际通道由稿件和配置决定，请核对 `targets` |
+| 自动化目标 | **193/237 (81.4%)** | 实际通道由稿件和配置决定，请核对 `targets` |
 | 官方 API 组 | **35/43 (81.4%)** | 公众号写草稿，YouTube Data API v3 在 review 下上传私密视频 |
-| 浏览器组 | **155/193 (80.3%)** | 默认 EgoLite 填单，用户核对后决定是否发布 |
+| 浏览器组 | **158/194 (81.4%)** | 默认 EgoLite 填单，用户核对后决定是否发布 |
 
 - `wechat.article` 依据正文长度和网页专属字段分流。`wechat.newspic` 的可选网页补项可能需要 EgoLite。
 - `x.post` 默认使用浏览器。显式选择 X API v2 或配置相应凭据时，review 只生成请求预览。可用 `fields.transport="browser"` 锁定网页通道。
@@ -126,7 +126,7 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 
 | Target | 默认通道 | 历史耗时参考 | ✅ 支持 | ❌ 未支持 | ⚠️ 受限 | 🚫 红线 | 控件覆盖率 |
 |---|---|---:|---:|---:|---:|---:|---|
-| `bilibili.article`（B站专栏文章） | 默认 EgoLite | 125s | 11 | 0 | 2 | 1 | 11/13 (84.6%) |
+| `bilibili.article`（B站专栏文章） | 默认 EgoLite | 125s | 12 | 0 | 1 | 1 | 12/13 (92.3%) |
 | `bilibili.video`（B站） | 默认 EgoLite | 118s | 17 | 4 | 3 | 4 | 17/24 (70.8%) |
 | `douyin.article`（抖音长文） | 默认 EgoLite | 100s | 10 | 1 | 0 | 1 | 10/11 (90.9%) |
 | `douyin.image`（抖音） | 默认 EgoLite | 78s | 12 | 0 | 2 | 4 | 12/14 (85.7%) |
@@ -140,11 +140,11 @@ node bin/publish-kit.mjs install-skill --dir <custom>   # custom path (ZCode / M
 | `weibo.article`（微博长文） | 默认 EgoLite | 90s | 8 | 2 | 0 | 1 | 8/10 (80.0%) |
 | `weibo.post`（微博） | 默认 EgoLite | 28s | 7 | 1 | 0 | 1 | 7/8 (87.5%) |
 | `weibo.video`（微博） | 默认 EgoLite | 82s | 12 | 1 | 1 | 1 | 12/14 (85.7%) |
-| `x.post`（X） | 默认 EgoLite，可选 X API | 25s | 7 | 0 | 0 | 1 | 7/7 (100.0%) |
+| `x.post`（X） | 默认 EgoLite，可选 X API | 25s | 8 | 0 | 0 | 1 | 8/8 (100.0%) |
 | `youtube.video`（YouTube） | 官方 API | 12s | 14 | 0 | 0 | 0 | 14/14 (100.0%) |
 | `zhihu.article`（知乎专栏文章） | 默认 EgoLite | 90s | 9 | 5 | 2 | 1 | 9/16 (56.3%) |
 | `zhihu.pin`（知乎） | 默认 EgoLite | 26s | 6 | 4 | 0 | 1 | 6/10 (60.0%) |
-| `zhihu.video`（知乎） | 默认 EgoLite | 104s | 8 | 2 | 1 | 1 | 8/11 (72.7%) |
+| `zhihu.video`（知乎） | 默认 EgoLite | 104s | 9 | 2 | 0 | 1 | 9/11 (81.8%) |
 | `xiaohongshu.card_pack`（小红书卡片） | 人工备料（零自动化/零 HTTP） | — | 0 | 0 | 0 | 5 | — |
 | `xiaohongshu.note`（小红书） | 人工备料（零自动化/零 HTTP） | — | 0 | 0 | 0 | 11 | — |
 | `xiaohongshu.video`（小红书） | 人工备料（零自动化/零 HTTP） | — | 0 | 0 | 0 | 11 | — |
@@ -206,6 +206,75 @@ X_TRANSPORT=api node bin/publish-kit.mjs submit x-preview.json --mode review --d
 | `20` | `PARTIAL_BLOCKED_AND_COMPLETED` / `SLOT_FAILED` / `PARTIAL_FAILURE` | 实际执行时，有目标被阻断且其他驱动已成功处理，或发生执行错误。检查 `targets`、`blocked_slots`、`results` 与 `receipt_paths`，勿整批重试 |
 
 > 例外情况包括仅剩人工备料且有阻断（`PARTIAL_MANUAL_WITH_BLOCKED`，11），以及驱动失败均由登录或凭据问题引起（10）。按逐目标原因处理，已触达目标需要人工核对。
+
+## 定时发布（`fields.schedule_at`）
+
+v2.7.0 起，定时发布**不再只是「只读校验」**：review 模式会按你给的具体时刻**真填进表单**、回读核对，**停在最终提交前**交本人点。
+
+### 值格式与语义
+
+| `fields.schedule_at` | 语义 | 行为 |
+|---|---|---|
+| `"2027-01-01T20:00:00+08:00"` | **真填写** | ISO-8601 带显式时区；兼容 `"YYYY-MM-DD HH:MM"` / `"YYYY-MM-DDTHH:MM"`（按 Asia/Shanghai 解释） |
+| `true` / `"readonly_verify"` / `"verified_readonly"` | 旧版只读校验 | 只确认控件在位（开开关→核对→复原），**不改写页面上的值**，回执记 `verified_readonly`（**不是** `applied`） |
+| `false` / 缺省 | 跳过 | 严格 skip-unset，零触碰 |
+
+### 回执语义（v2.7.0 修正）
+
+- 真填写成功 → `applied('schedule_at', …)` + `schedule_set: true`（`actual` 是**页面回读到的真实值**）。
+- 只读校验 → `verified_readonly` 桶 + `schedule_set: false`。**旧版把只读校验记成 `applied(...,'verified_readonly')`，会被误读成「已定时」，v2.7.0 已改掉**，消费方（`cleanForAuto` / slot-report / 回执评估 / commit gate）同步修正。
+- 填写失败 → `failed` + `scheduleFailed: true`：**不降级为立即发布**。
+
+### 离线快速失败（`validate` / `doctor` / `submit --dry-run`）
+
+| 错误码 | 触发 | 说明 |
+|---|---|---|
+| `SCHEDULE_FORMAT_INVALID` | 值不是合法时刻 / 不是合法 token | 消息给出期望格式 |
+| `SCHEDULE_TOO_SOON` | 早于平台的最小提前量 | 消息写明该平台窗口（如「至少提前 30 分钟」） |
+| `SCHEDULE_TOO_FAR` | 晚于平台的最大提前量 | 消息写明该平台窗口（如「不晚于 48 小时」） |
+| `SCHEDULE_UNSUPPORTED` | 目标无定时能力 | 消息写明原因（页面无控件 / VIP 门控 / 策略禁止 / 未探测） |
+
+### 全平台定时窗口表
+
+| 目标 | 最小提前 | 最大提前 | 依据 | 状态 |
+|---|---:|---:|---|---|
+| `bilibili.video` | 5 分钟 | 15 天 | page_copy | ✅ 真填写（填入+回读，停在确认前） |
+| `bilibili.article` | 2 小时 | 7 天 | page_copy | ✅ 真填写（**须在 `visibility=self` 之前**） |
+| `zhihu.article` / `zhihu.pin` / `zhihu.video` | 30 分钟 | 48 小时 | page_copy | ✅ 真填写（弹窗设时刻 → 弹窗「确认」只写回表单） |
+| `x.post`（浏览器） | 5 分钟 | 1 年 | docs | ✅ 真填写（安排表；**最终发帖仍 🚫**） |
+| `youtube.video` | 15 分钟 | 1 年 | docs | ✅ API（`schedule_at` 是 `publish_at` 的别名；不真上传） |
+| `wechat.article` | — | — | — | ❌ unsupported（定时发表在 `#js_send` 发表流程内，红线后） |
+| `weibo.post` | — | — | — | ❌ unsupported（定时微博是 VIP 皇冠门控） |
+| `toutiao.post` | — | — | probed | ❌ absent（微头条入口页无定时控件） |
+| `weibo.article` | — | — | probed | ❌ absent（微博长文编辑器无定时控件） |
+| `weibo.video` | — | — | probed | ❌ absent（视频发布页需先上传才渲染设置区；微博定时为 VIP 门控） |
+| `wechat.newspic` | — | — | unprobed | ❓ unprobed（贴图编辑器入口未确认，见证据目录） |
+| `xiaohongshu.*` | — | — | — | 🚫 forbidden（红线：零自动化零 HTTP） |
+| `douyin.*` / `shipinhao.video` / `toutiao.article` / `toutiao.video` | — | — | — | ⏳ W1 并行实测中，窗口数值待回报；未实现前请勿设置 |
+
+> 窗口数值写在 SSOT（`schemas/targets/*.json` 的 `fields.schedule_at.schedule_window`），由 `lib/schedule-window.mjs` 统一消费；改动请改 schema，别改驱动。
+
+### 示例（`publish.json`）
+
+```json
+{
+  "schema_version": "2.0",
+  "targets": {
+    "zhihu.pin": {
+      "enabled": true,
+      "assets": { "images": ["media/img-01.png"] },
+      "fields": {
+        "body": "正文……",
+        "schedule_at": "2027-01-01T20:00:00+08:00"
+      }
+    }
+  }
+}
+```
+
+填写成功后的终点：**页面停在带定时时刻的表单上**（知乎开关保持开启并显示所选时刻；X 的 composer 按钮变「Schedule」但**绝不点它**；B站留在定时态），最终那一下由本人点。
+
+---
 
 ## 核心安全红线
 

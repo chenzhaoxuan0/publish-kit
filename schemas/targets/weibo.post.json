@@ -93,7 +93,7 @@
     },
     "schedule_at": {
       "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "reason": "定时微博是 VIP 皇冠门控（R17-B 只读确认入口存在，普通账号不可用，未点击）；不实现，保持 skip-unset"
     },
     "topics": {
       "status": "optional",
@@ -218,7 +218,7 @@
       "status": "unsupported",
       "skip_unset": "—",
       "verified_round": "R17-B",
-      "notes": "R17-B 确认存在 VIP 皇冠门控入口（普通账号不可用，未点击）"
+      "notes": "v2.7.0：定时微博 VIP 皇冠门控（R17-B 只读确认入口存在，普通账号不可用）→ 保持 unsupported（schedule_support）"
     },
     {
       "id": "publish_btn",
@@ -238,5 +238,9 @@
       "gif_behavior": "animated",
       "source_evidence": "schema_verified"
     }
+  },
+  "schedule_support": {
+    "status": "unsupported",
+    "reason": "定时微博是 VIP 皇冠门控（R17-B 只读确认入口存在，普通账号不可用，未点击）；不实现，保持 skip-unset"
   }
 }

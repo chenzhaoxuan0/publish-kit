@@ -96,6 +96,7 @@ import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledge
 import { commitPublish, commitEnabled, waitForCommitSlot } from '../lib/publish-commit.mjs';
 import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/driver-contract.mjs';
 import { clickVerified } from '../lib/click.mjs';
+import { parseScheduleAt, shanghaiParts } from '../core/lib/schedule-window.mjs';
 
 const STEP = 'bilibili';
 
@@ -663,17 +664,36 @@ const coverDialogOpen = (page) =>
     fieldsReport.skippedUnset('content_declaration', 'unset');
   }
 
-  // ── 10.2 定时发布只读校验（toggle ON → 核对 picker → 立刻还原 OFF，绝不设时间）──
-  const wantBiliSchedule = args.scheduleAt ?? job?.fields?.schedule_at;
-  if (wantBiliSchedule === undefined || wantBiliSchedule === null || String(wantBiliSchedule).trim() === '') {
+  // ── 10.2 定时发布（v2.7.0）─────────────────────────────────────────────
+  //   具体时刻 → 真填写：开定时开关 → 设日期/时/分 → 回读 → 留在定时态，交人工点「提交投稿」
+  //   true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（verified_readonly，不再算 applied）
+  let biliScheduleFailed = false;
+  const rawBiliSchedule = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
+  const schedParsed = parseScheduleAt(rawBiliSchedule);
+  const schedSrc = job?.field_sources?.schedule_at || 'args';
+  if (schedParsed.kind === 'unset') {
     fieldsReport.skippedUnset('schedule_at', 'unset');
-  } else {
+  } else if (!schedParsed.ok) {
+    warn(STEP, `B站定时发布格式非法（${schedParsed.code}）→ 不写定时`);
+    biliScheduleFailed = true;
+    fieldsReport.failed('schedule_at', schedSrc, String(rawBiliSchedule), 'failed', schedParsed.code);
+  } else if (schedParsed.kind === 'verify') {
     const sr = await verifyBilibiliVideoSchedule(page, { step: STEP });
     if (sr.ok) {
-      fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantBiliSchedule), 'verified_readonly', sr.dates?.join(' ') || '');
+      fieldsReport.verifiedReadonly('schedule_at', schedSrc, String(rawBiliSchedule), sr.dates?.join(' ') || '');
     } else {
       warn(STEP, `B站定时发布只读校验未完成（${sr.reason}）`);
-      fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(wantBiliSchedule), sr.reason);
+      fieldsReport.unverified('schedule_at', schedSrc, String(rawBiliSchedule), sr.reason);
+    }
+  } else {
+    const sf = await fillBilibiliVideoSchedule(page, shanghaiParts(schedParsed.ms), { step: STEP });
+    if (sf.ok) {
+      log(STEP, `B站定时发布已填入并回读：${sf.readback}（停在定时态，交人工点「提交投稿」）`);
+      fieldsReport.applied('schedule_at', schedSrc, String(rawBiliSchedule), sf.readback);
+    } else {
+      warn(STEP, `B站定时发布填写失败（${sf.reason}）→ 交人工，不降级为立即发布`);
+      biliScheduleFailed = true;
+      fieldsReport.failed('schedule_at', schedSrc, String(rawBiliSchedule), sf.reason || 'failed', sf.reason || 'schedule_fill_failed');
     }
   }
 
@@ -776,11 +796,12 @@ const coverDialogOpen = (page) =>
       report: finish.report(),
       finish: finish.fromCommit,
       markSideEffect,
+      scheduleFailed: biliScheduleFailed,
       log,
       warn,
     });
   } else {
-    finish('ready', { handoff: true }, true);
+    finish('ready', { handoff: true, ...(biliScheduleFailed ? { scheduleFailed: true } : {}) }, true);
     if (handoff) {
       await task.handOff();
       console.log('已交还浏览器控制权（task.handOff）。请在 ego lite 窗口里点「提交投稿」。');
@@ -1697,6 +1718,174 @@ export async function setBilibiliVideoContentDeclaration(page, value, { step = S
     await sleep(150);
   }
   return { ok: false, status: 'unverified', reason: 'content_declaration_readback_mismatch', diag: { actual: after?.value || null, optionClicked: true, menuVisible: false, optionsFound: opt.n } };
+}
+
+/**
+ * v2.7.0：B站视频「定时发布」真填写（.time-container .switch-container + .time-picker，div-picker）。
+ *   开定时开关 → 日期 div-picker 日历选天 → 时/分 bcc 下拉选值 → 回读 p.date-show / 输入框 == 目标时刻
+ *   → **留在定时态**（不点「提交投稿」，也绝不点任何发布按钮）。
+ * 回读不一致一律如实返回 {ok:false, reason}，调用方记 failed + scheduleFailed（禁止降级为立即发布）。
+ */
+export async function fillBilibiliVideoSchedule(page, target, { step = STEP, timeoutMs = 4000, intervalMs = 200 } = {}) {
+  const wantDate = `${target.y}-${target.mo}-${target.da}`;
+  const wantDateAlt = [wantDate, `${target.y}/${target.mo}/${target.da}`, `${Number(target.mo)}月${Number(target.da)}日`];
+  const wantHm = `${target.hh}:${target.mm}`;
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+
+  const read = () =>
+    page
+      .evaluate(() => {
+        const sw = document.querySelector('.time-container .switch-container, .time-switch-wrp .switch-container');
+        if (!sw) return null;
+        const r = sw.getBoundingClientRect();
+        const boxes = [...document.querySelectorAll('.time-picker .bcc-select-input-inner')].map((i) => String(i.value || '').trim());
+        const shows = [...document.querySelectorAll('.time-picker p.date-show')].map((p) => String(p.textContent || '').trim());
+        return {
+          active: /switch-container-active/.test(String(sw.className || '')),
+          picker: Boolean(document.querySelector('.time-picker')),
+          x: r.x + r.width / 2,
+          y: r.y + r.height / 2,
+          inputs: boxes,
+          timezone: boxes[0] || null,
+          dates: shows,
+        };
+      })
+      .catch(() => null);
+
+  const matches = (st) => {
+    if (!st) return false;
+    const flat = norm([...(st.dates || []), ...(st.inputs || [])].join(' '));
+    const hasDate = wantDateAlt.some((d) => flat.includes(norm(d)));
+    const hasTime = flat.includes(norm(wantHm)) || ((st.inputs || []).includes(target.hh) && (st.inputs || []).includes(target.mm));
+    return hasDate && hasTime;
+  };
+
+  const before = await read();
+  if (!before) return { ok: false, status: 'unverified', reason: 'schedule_switch_not_found' };
+  if (!before.active) {
+    await biliClickAt(page, before, '开启定时开关', step);
+    await humanDelay(500, 900, step);
+  }
+  let on = null;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    on = await read();
+    if (on && on.active && on.picker && (on.dates || []).length >= 2) break;
+    await sleep(150);
+  }
+  if (!on || !on.active || !on.picker || (on.dates || []).length < 2) {
+    return { ok: false, status: 'failed', reason: 'schedule_picker_not_ready', diag: on };
+  }
+  if (matches(on)) return { ok: true, status: 'applied', readback: `${wantDate} ${wantHm}`, alreadySet: true };
+
+  // ── 日期：点开日历（p.date-show 第一个）→ 翻到目标年月 → 点目标日 ──
+  const datePt = await page
+    .evaluate(() => {
+      const el = document.querySelector('.time-picker p.date-show') || document.querySelector('.time-picker .bcc-select-input-inner');
+      if (!el) return null;
+      el.scrollIntoView && el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    })
+    .catch(() => null);
+  if (!datePt) return { ok: false, status: 'failed', reason: 'schedule_date_control_not_found' };
+  await biliClickAt(page, datePt, '打开日期选择器', step);
+  await humanDelay(350, 650, step);
+  let dateOk = false;
+  for (let nav = 0; nav < 24; nav++) {
+    const cal = await page
+      .evaluate(() => {
+        const isVis = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const cands = [...document.querySelectorAll('[class*="calendar" i], [class*="datepicker" i], [class*="date-picker" i], .bcc-calendar')].filter(isVis);
+        const cal = cands[0] || null;
+        if (!cal) return null;
+        const text = String(cal.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        const next = [...cal.querySelectorAll('button, [class*="next" i], [class*="arrow" i]')].find((b) => /next|下|›|>/.test(String(b.className || '') + String(b.getAttribute?.('aria-label') || '') + String(b.textContent || '')));
+        const prev = [...cal.querySelectorAll('button, [class*="prev" i], [class*="arrow" i]')].find((b) => /prev|上|‹|</.test(String(b.className || '') + String(b.getAttribute?.('aria-label') || '') + String(b.textContent || '')));
+        const pt = (el) => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null;
+        };
+        return { text, next: pt(next), prev: pt(prev), days: [...cal.querySelectorAll('td, [class*="cell" i], [class*="day" i]')].filter(isVis).map((c) => ({ text: String(c.textContent || '').trim(), disabled: /disabled|other|prev-month|next-month/i.test(String(c.className || '')), pt: pt(c) })) };
+      })
+      .catch(() => null);
+    if (!cal) break;
+    const flat = norm(cal.text);
+    const ymHit = flat.includes(`${target.y}${target.mo}`) || flat.includes(`${target.y}年${Number(target.mo)}月`) || (flat.includes(target.y) && flat.includes(`${Number(target.mo)}月`));
+    if (!ymHit) {
+      const yNum = Number(target.y);
+      const mNum = Number(target.mo);
+      const curY = Number((flat.match(/(20\d{2})/) || [])[1] || 0);
+      const curM = Number((flat.match(/年\s*(\d{1,2})\s*月/) || flat.match(/(\d{1,2})\s*月/) || [])[1] || 0);
+      const goNext = curY ? curY * 12 + curM < yNum * 12 + mNum : true;
+      const arrow = goNext ? cal.next : cal.prev;
+      if (!arrow) break;
+      await biliClickAt(page, arrow, goNext ? '日期选择器下一月' : '日期选择器上一月', step);
+      await humanDelay(250, 450, step);
+      continue;
+    }
+    const dayHit = cal.days.find((d) => d.pt && !d.disabled && d.text === String(Number(target.da)));
+    if (!dayHit) break;
+    await biliClickAt(page, dayHit.pt, `选择日期 ${target.y}-${target.mo}-${target.da}`, step);
+    await humanDelay(350, 650, step);
+    dateOk = true;
+    break;
+  }
+  if (!dateOk) return { ok: false, status: 'failed', reason: 'schedule_date_pick_failed', diag: await read() };
+
+  // ── 时 / 分：点开 bcc 下拉 → 选 li.bcc-option（文本 == 两位数字/去零数字）──
+  const pickFromBox = async (boxIndex, wantedTexts, label) => {
+    const pt = await page
+      .evaluate((idx) => {
+        const el = [...document.querySelectorAll('.time-picker .bcc-select-input-inner')][idx];
+        if (!el) return null;
+        el.scrollIntoView && el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null;
+      }, boxIndex)
+      .catch(() => null);
+    if (!pt) return false;
+    await biliClickAt(page, pt, label, step);
+    await humanDelay(300, 550, step);
+    const optPt = await page
+      .evaluate((wanted) => {
+        const isVis = (el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const opts = [...document.querySelectorAll('li.bcc-option, .bcc-select-popup li, [class*="bcc-dropdown" i] li, [class*="popup" i] li')].filter(isVis);
+        for (const w of wanted) {
+          const hit = opts.find((o) => String(o.textContent || '').trim() === w || String(o.textContent || '').trim() === String(Number(w)));
+          if (hit) {
+            hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+            const r = hit.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+          }
+        }
+        return null;
+      }, wantedTexts)
+      .catch(() => null);
+    if (!optPt) return false;
+    await biliClickAt(page, optPt, `${label} 选择`, step);
+    await humanDelay(300, 550, step);
+    return true;
+  };
+  const hourOk = await pickFromBox(1, [target.hh, String(Number(target.hh)), `${target.hh}时`, `${Number(target.hh)}时`], '选择小时');
+  const minOk = await pickFromBox(2, [target.mm, String(Number(target.mm)), `${target.mm}分`, `${Number(target.mm)}分`], '选择分钟');
+  if (!hourOk || !minOk) {
+    return { ok: false, status: 'failed', reason: !hourOk ? 'schedule_hour_pick_failed' : 'schedule_minute_pick_failed', diag: await read() };
+  }
+
+  const after = await read();
+  if (!matches(after)) {
+    return { ok: false, status: 'failed', reason: 'schedule_readback_mismatch', diag: after };
+  }
+  return { ok: true, status: 'applied', readback: `${wantDate} ${wantHm}`, diag: after };
 }
 
 export async function verifyBilibiliVideoSchedule(page, { step = STEP, timeoutMs = 3000 } = {}) {

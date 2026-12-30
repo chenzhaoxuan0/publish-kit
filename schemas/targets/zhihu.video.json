@@ -171,8 +171,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "R17 Item 5 定时发布只读校验弹窗（验证 .ScheduledPublishModal-timePicker 存在后点「取消」，绝不点「确认」）。",
-      "required_tier": "optional"
+      "note": "v2.7.0：具体时刻字符串 → 真填写（Item 5 弹窗设日期时间 → 弹窗「确认」只写回表单 → 回读 → 留在定时态，交人工点发布）；true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验；strict skip-unset。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 30,
+        "max_ahead_minutes": 2880,
+        "step_minutes": 1,
+        "evidence": "page_copy",
+        "note": "Item 5 弹窗 .ScheduledPublishModal-timePicker 日期/时/分控件：最早 30 分钟后、最晚 48 小时内"
+      }
     },
     "column": {
       "status": "unsupported",
@@ -285,10 +292,10 @@
       "type": "label.css-cebez9 > input[type=checkbox] + .ScheduledPublishModal-timePicker",
       "location": "上传后表单 Item 5",
       "field": "fields.schedule_at",
-      "status": "partial",
-      "skip_unset": "✅ 零触碰",
-      "verified_round": "Wave 2B",
-      "notes": "Wave 2B 接线只读校验弹窗（验证日期/时/分控件存在后必点「取消」，绝不点「确认」）"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "verified_round": "v2.7.0 W2",
+      "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 30m~48h（page_copy）；待 live 复核"
     },
     {
       "id": "content_source",

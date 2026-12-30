@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-31
+
+本版把「定时发布」从**只读校验**升级为**真填写（填入 + 回读）**：review 模式下按 `fields.schedule_at` 的未来时刻切到平台的定时控件、写入时刻、回读核对，**停在最终提交前**交本人点。默认语义不变（`false` / 缺省 = 跳过不动）；新增统一契约层与离线窗口校验。
+
+### 新增与改进
+
+- **统一契约层 `schedule_window` / `schedule_support`**：目标 schema 的 `fields.schedule_at` 里写平台窗口（`min_ahead_minutes` / `max_ahead_minutes` / `step_minutes` / `evidence` / `note`），无定时能力的目标写 `schedule_support`（`unsupported` / `absent` / `forbidden` / `unprobed` + 原因）。纯函数落在 `lib/schedule-window.mjs`，validator 与驱动共用同一份。
+- **离线快速失败**：`validate` / `doctor` / `submit --dry-run` 注入 `now` 做窗口判断 —— 格式错 `SCHEDULE_FORMAT_INVALID`、太早 `SCHEDULE_TOO_SOON`、太晚 `SCHEDULE_TOO_FAR`、目标不支持 `SCHEDULE_UNSUPPORTED`（消息写明该平台窗口与原因）。
+- **回执语义修正**：旧版 cancel-only 只读校验**不再记 `applied`**（此前 `applied(…,'verified_readonly')` 会被误读成「已定时」），改为独立的 `verified_readonly` 桶（`schedule_set: false`）；真填写成功才是 `applied` + `schedule_set: true`；失败是 `failed` + `scheduleFailed: true`（不降级为立即发布）。
+- **7 个目标真填写**：B站视频、B站专栏、知乎想法 / 专栏 / 视频、X（浏览器安排表）、YouTube（`schedule_at` 作为 `publish_at` 的别名，API 仍发 `status.publishAt`）。
+- **只读探查结论（任务 C）**：公众号定时发表位于发表流程内（红线后）→ 不支持；微博定时是 VIP 皇冠门控 → 不支持；头条微头条 / 微博长文 / 公众号贴图入口页未见定时控件。
+
+### 变更
+
+- `schedule_at` 兼容三种值：具体时刻字符串（ISO-8601 带显式时区，或 `YYYY-MM-DD HH:MM` / `YYYY-MM-DDTHH:MM` 按 Asia/Shanghai 解释）→ 真填写；`true` / `readonly_verify` / `verified_readonly` → 旧版只读校验；`false` / 缺省 → 跳过。
+- 知乎「开启定时发布」弹窗的「确认」按钮**只在证据表明它只把时刻写回表单时**才点（开关保持开启、显示所选时刻、发布按钮仍在、无成功 toast、无提交请求）；X 的 `scheduledConfirmationPrimaryAction` 同理（点击后 composer 按钮变「Schedule」，但**绝不点它**）。
+- B站专栏的定时必须在 `visibility=self` 之前处理（平台互斥：定时发布专栏不支持仅自己可见）。
+- 能力矩阵 `schedule_at` 行如实标注：真填写 ✅（备注「fill+readback，停在确认前」）/ 仅校验 ⚠️ / 不可 ❌（写原因）。
+
 ## [2.6.0] - 2026-12-30
 
 本版为上游备料前置（Upstream Prep）与 SSOT v2.6 扩展版本，新增离线 `spec` / `prep` / `count` CLI、自动生成备料参考文档与 CI 漂移门禁，并回填 7 项实站只读核验结果。默认浏览器仍为 `ego-lite`，可选 Chrome 159 人工交接通道保持不变；所有通道仍停在发布按钮前由本人确认。

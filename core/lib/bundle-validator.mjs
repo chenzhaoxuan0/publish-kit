@@ -15,6 +15,7 @@ import { judgeCoverAspect } from './cover-aspect.mjs';
 import { matchCatalogOption } from './catalog.mjs';
 import { isXhsProductionNote } from '../delivery-plan.mjs';
 import { probeMediaFile } from './media-probe.mjs';
+import { evaluateScheduleField, SCHEDULE_CODES } from './schedule-window.mjs';
 import { sha256File } from './file-hash.mjs';
 export { sha256File };
 
@@ -645,6 +646,7 @@ export function validateBundle(
     catalog = null,
     hashCache = null,
     stateless = false,
+    now = Date.now(),
   } = {}
 ) {
   const issues = [];
@@ -1475,6 +1477,31 @@ export function validateBundle(
       } else if (hasSource) {
         chosen = sourceDefaults[fk];
         origin = 'source_default';
+      }
+
+      // ── v2.7.0 定时发布契约（schedule-window.mjs）：格式 / 窗口 / 无定时能力 离线快速失败 ──
+      // 兼容 token（true / readonly_verify / verified_readonly）规整成字符串再走下面通用校验。
+      if (fk === 'schedule_at' && chosen !== undefined && chosen !== null) {
+        const schedWin = fSpec.schedule_window || null;
+        const ev = evaluateScheduleField({
+          value: chosen,
+          scheduleWindow: schedWin,
+          scheduleSupport: spec.schedule_support || null,
+          now,
+        });
+        if (!ev.ok) {
+          tIssues.push({
+            target: targetId,
+            field_path: hasTarget ? `targets.${targetId}.fields.schedule_at` : `common.schedule_at`,
+            rule: ev.code || SCHEDULE_CODES.FORMAT_INVALID,
+            actual: chosen,
+            expected: ev.expected || 'ISO-8601 带时区时刻 / true|readonly_verify|verified_readonly / false 省略',
+            fix_hint: ev.message || 'schedule_at 不满足该平台定时窗口',
+            severity: 'error',
+          });
+          continue;
+        }
+        if (ev.kind === 'verify') chosen = 'readonly_verify';
       }
 
       if (fSpec.status === 'forbidden_write') {

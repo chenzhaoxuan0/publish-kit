@@ -102,8 +102,9 @@ import { assertAutoAllowed } from '../lib/platforms.mjs';
 import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledger.mjs';
 import { commitPublish, commitEnabled, waitForCommitSlot } from '../lib/publish-commit.mjs';
 import { clickVerified } from '../lib/click.mjs';
-import { verifySchedule } from '../lib/form-controls.mjs';
+import { verifySchedule, fillZhihuSchedule } from '../lib/form-controls.mjs';
 import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/driver-contract.mjs';
+import { parseScheduleAt, shanghaiParts } from '../core/lib/schedule-window.mjs';
 
 const STEP = 'zhihu';
 
@@ -1701,14 +1702,22 @@ export async function applyZhihuPinSettings(page, { args = {}, job = null, field
     }
   }
 
-  const wantSchedule = args.scheduleAt !== undefined ? String(args.scheduleAt).trim() : '';
-  if (!wantSchedule) {
+  // v2.7.0：具体时刻字符串 → 真填写（弹窗设日期时间 → 弹窗「确认」只应用到表单 → 回读 → 留在定时态）；
+  // true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（verified_readonly，不再算 applied）
+  const rawSchedule = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
+  const wantSchedule = rawSchedule === undefined || rawSchedule === null ? '' : String(rawSchedule).trim();
+  const schedParsed = parseScheduleAt(rawSchedule);
+  const schedSrc = job?.field_sources?.schedule_at || 'args';
+  if (schedParsed.kind === 'unset' || (rawSchedule === undefined && !wantSchedule)) {
     if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
-  } else {
+  } else if (!schedParsed.ok) {
+    warn(step, `想法定时发布格式非法（${schedParsed.code}）：不写定时`);
+    if (fieldsReport) fieldsReport.failed('schedule_at', schedSrc, wantSchedule, 'failed', schedParsed.code);
+  } else if (schedParsed.kind === 'verify') {
     const ready = await ensureZhihuPinScheduleToggleVisible(page, step);
     if (!ready.ok) {
       warn(step, `想法定时发布设置未打开（${ready.reason || 'unknown'}）`);
-      if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', wantSchedule, ready.reason || 'schedule_toggle_not_found');
+      if (fieldsReport) fieldsReport.unverified('schedule_at', schedSrc, wantSchedule, ready.reason || 'schedule_toggle_not_found');
     } else {
       const sr = await verifySchedule(page, {
         toggleSelector: 'div.css-1er8cjk label.css-cebez9',
@@ -1721,10 +1730,33 @@ export async function applyZhihuPinSettings(page, { args = {}, job = null, field
       });
       await page.keyboard?.press?.('Escape').catch(() => {});
       if (sr.ok) {
-        if (fieldsReport) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', wantSchedule, 'verified_readonly', sr.pickers);
+        if (fieldsReport) fieldsReport.verifiedReadonly('schedule_at', schedSrc, wantSchedule, sr.pickers);
       } else {
         warn(step, `想法定时发布只读校验未完成（${sr.reason}）`);
-        if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', wantSchedule, sr.reason);
+        if (fieldsReport) fieldsReport.unverified('schedule_at', schedSrc, wantSchedule, sr.reason);
+      }
+    }
+  } else {
+    const ready = await ensureZhihuPinScheduleToggleVisible(page, step);
+    if (!ready.ok) {
+      warn(step, `想法定时发布设置未打开（${ready.reason || 'unknown'}）→ 定时未填写（绝不降级为立即发布）`);
+      if (fieldsReport) fieldsReport.failed('schedule_at', schedSrc, wantSchedule, 'failed', ready.reason || 'schedule_toggle_not_found');
+    } else {
+      const fr = await fillZhihuSchedule(page, shanghaiParts(schedParsed.ms), {
+        step,
+        toggleSelector: 'div.css-1er8cjk label.css-cebez9',
+        checkboxSelector: 'div.css-1er8cjk input[type="checkbox"].css-1i5t6yb',
+        modalSelector: 'div.Modal-wrapper',
+        modalHeading: '开启定时发布',
+        cancelSelector: 'button.css-e7n7wj',
+        confirmSelector: 'button.css-14y7lrs',
+      });
+      if (fr.ok) {
+        log(step, `想法定时发布已填入并回读：${fr.readback}（停在表单，交人工点发布）`);
+        if (fieldsReport) fieldsReport.applied('schedule_at', schedSrc, String(wantSchedule), fr.readback);
+      } else {
+        warn(step, `想法定时发布填写失败（${fr.reason}）→ 交人工，不降级为立即发布`);
+        if (fieldsReport) fieldsReport.failed('schedule_at', schedSrc, String(wantSchedule), fr.reason || 'failed', fr.reason || 'schedule_fill_failed');
       }
     }
   }

@@ -84,6 +84,8 @@ import { assertAutoAllowed } from '../lib/platforms.mjs';
 import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledger.mjs';
 import { commitPublish, commitEnabled, waitForCommitSlot } from '../lib/publish-commit.mjs';
 import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/driver-contract.mjs';
+import { fillZhihuSchedule } from '../lib/form-controls.mjs';
+import { parseScheduleAt, shanghaiParts } from '../core/lib/schedule-window.mjs';
 
 const STEP = 'zhihu-video';
 const CREATOR_URL = 'https://www.zhihu.com/creator';
@@ -1308,6 +1310,25 @@ export async function verifyZhihuVideoSchedule(page, { step = STEP } = {}) {
     : { ok: false, why: 'schedule_cancel_not_verified', defaultParts: modal.buttons };
 }
 
+/**
+ * v2.7.0：知乎视频「定时发布」真填写（Item 5 弹窗，与 zhihu.article / zhihu.pin 同一套日期/时/分控件逻辑）。
+ * 只点弹窗「确认」（把时间应用到表单）—— 绝不点页面上的发布按钮。
+ */
+export async function fillZhihuVideoSchedule(page, target, { step = STEP } = {}) {
+  return fillZhihuSchedule(page, target, {
+    step,
+    toggleSelector: '.VideoUploadForm-scheduledPublish label',
+    checkboxSelector: '.VideoUploadForm-scheduledPublish input[type="checkbox"]',
+    modalSelector: '.Modal, .Modal-wrapper, [role="dialog"]',
+    modalHeading: '定时发布',
+    pickerSelector: '.ScheduledPublishModal-timePicker button, .ScheduledPublishModal-timePicker button.InputButton',
+    cancelSelector: '',
+    confirmSelector: '',
+    confirmText: '确认',
+    cancelText: '取消',
+  });
+}
+
 // ── 小工具 ────────────────────────────────────────────────────────────────
 
 /** 读介绍编辑器（Draft.js）的文本与位置 */
@@ -1849,16 +1870,35 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     }
   }
 
-  if (args.scheduleAt !== undefined && args.scheduleAt !== '' && args.scheduleAt !== false) {
-    const sv = await verifyZhihuVideoSchedule(videoPage, { step: STEP });
-    if (sv.ok) {
-      fieldsReport.applied('schedule_at', 'verify_only', args.scheduleAt, 'cancelled_after_verify', JSON.stringify(sv.defaultParts || []));
+  // v2.7.0：具体时刻 → 真填写（Item 5 弹窗设日期时间 → 弹窗「确认」只应用到表单 → 回读 → 留在定时态）；
+  // true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（verified_readonly，不再算 applied）
+  {
+    const rawSched = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
+    const schedParsed = parseScheduleAt(rawSched);
+    const schedSrc = job?.field_sources?.schedule_at || 'args';
+    if (schedParsed.kind === 'unset') {
+      fieldsReport.skippedUnset('schedule_at', 'unset');
+    } else if (!schedParsed.ok) {
+      warn(STEP, `定时发布格式非法（${schedParsed.code}）→ 不写定时`);
+      fieldsReport.failed('schedule_at', schedSrc, String(rawSched), 'failed', schedParsed.code);
+    } else if (schedParsed.kind === 'verify') {
+      const sv = await verifyZhihuVideoSchedule(videoPage, { step: STEP });
+      if (sv.ok) {
+        fieldsReport.verifiedReadonly('schedule_at', schedSrc, String(rawSched), sv.defaultParts || []);
+      } else {
+        warn(STEP, `定时发布弹窗只读校验未通过（${sv.why}），未点确认`);
+        fieldsReport.unverified('schedule_at', schedSrc, String(rawSched), sv.why);
+      }
     } else {
-      warn(STEP, `定时发布弹窗只读校验未通过（${sv.why}），未点确认`);
-      fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', args.scheduleAt, sv.why);
+      const fv = await fillZhihuVideoSchedule(videoPage, shanghaiParts(schedParsed.ms));
+      if (fv.ok) {
+        log(STEP, `定时发布已填入并回读：${fv.readback}（停在表单，交人工点发布）`);
+        fieldsReport.applied('schedule_at', schedSrc, String(rawSched), fv.readback);
+      } else {
+        warn(STEP, `定时发布填写失败（${fv.reason}）→ 交人工，不降级为立即发布`);
+        fieldsReport.failed('schedule_at', schedSrc, String(rawSched), fv.reason || 'failed', fv.reason || 'schedule_fill_failed');
+      }
     }
-  } else {
-    fieldsReport.skippedUnset('schedule_at', 'unset');
   }
 
   // ── 10. 所属领域（必须在封面之前，坑位⑨）──────────────────────────────

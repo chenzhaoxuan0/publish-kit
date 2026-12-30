@@ -136,7 +136,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "required_tier": "optional"
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 120,
+        "max_ahead_minutes": 10080,
+        "step_minutes": 1,
+        "evidence": "page_copy",
+        "note": "实测：定时发布最早 +2 小时、最晚 7 天（switch + date-time-picker）；平台互斥「定时发布专栏不支持仅自己可见」→ 定时必须在 visibility=self 之前"
+      },
+      "note": "v2.7.0：具体时刻字符串 → 真填写（开定时开关 → 设日期时间 → 回读 → 留在定时态，交人工点发布）；必须在 visibility=self 之前处理；true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验；strict skip-unset。"
     },
     "topics": {
       "status": "optional",
@@ -265,10 +273,10 @@
       "type": "switch + date-time-picker",
       "location": "「发布设置」（+2h~7d）",
       "field": "fields.schedule_at",
-      "status": "partial",
-      "skip_unset": "✅ 零触碰",
-      "verified_round": "R9",
-      "notes": "仅支持只读校验面板展开，不设未来时间"
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "verified_round": "v2.7.0 W2",
+      "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点发布）；窗口 +2h~7d（page_copy）；须在 visibility=self 之前"
     },
     {
       "id": "doc_import",

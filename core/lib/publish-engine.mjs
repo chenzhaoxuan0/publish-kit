@@ -222,6 +222,11 @@ function materializeCompiledDelivery({
       }
 
       const jobFields = { ...s.fields };
+      // v2.7.0：youtube.video 的 fields.schedule_at 是 fields.publish_at 的别名（两者任一，API 仍发 status.publishAt）
+      if (jobFields.schedule_at !== undefined && jobFields.publish_at === undefined) {
+        const aliasTarget = getTargetSpec(s.target);
+        if (aliasTarget?.fields?.publish_at) jobFields.publish_at = jobFields.schedule_at;
+      }
       const jobAssets = {};
       let inlineRels;
       if (s.line === 'longform' && Array.isArray(assets.inline_images) && assets.inline_images.length) {
@@ -517,6 +522,7 @@ export async function submitBundle({
   _loginCheck,
   _checkLogin,
   preflightLogin = false,
+  now = Date.now(),
 } = {}) {
   const timer = createRunTimer();
   const isStateless = Boolean(stateless || process.env.OP_STATELESS === '1');
@@ -586,6 +592,7 @@ export async function submitBundle({
       schemasDir,
       catalog,
       stateless: isStateless,
+      now,
     });
     timer.markStage('validate', Date.now() - valT0);
 

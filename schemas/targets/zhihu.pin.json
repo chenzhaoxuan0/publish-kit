@@ -97,8 +97,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 4L-4 live-verified (r18-01 20/20 PASS, 26.4s) read-only verify via shared verifySchedule (cancel-only, never confirm), strict skip-unset.",
-      "required_tier": "optional"
+      "note": "v2.7.0：具体时刻字符串 → 真填写（弹窗设日期时间 → 弹窗「确认」只写回表单 → 回读 → 留在定时态，交人工点发布）；true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验；strict skip-unset。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 30,
+        "max_ahead_minutes": 2880,
+        "step_minutes": 1,
+        "evidence": "page_copy",
+        "note": "弹窗「开启定时发布」日期/时/分控件：最早 30 分钟后、最晚 48 小时内（与 zhihu.article 同一套弹窗）"
+      }
     }
   },
   "page_controls": [
@@ -198,10 +205,10 @@
       "location": "发布设置弹层",
       "field": "fields.schedule_at",
       "status": "supported",
-      "skip_unset": "✅ 零触碰",
+      "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "R17-B",
-      "notes": "Wave 4L-4 live-verified (r18-01 20/20 PASS, 26.4s); 复用共享 verifySchedule 只读校验（必点取消 button.css-e7n7wj，绝不点确认 button.css-14y7lrs）"
+      "verified_round": "v2.7.0 W2",
+      "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点发布/发送）；窗口 30m~48h（page_copy）"
     },
     {
       "id": "circle",

@@ -1,4 +1,4 @@
-# publish-kit v2.6.0 命令速查
+# publish-kit v2.7.0 命令速查
 
 ## 统一 CLI：`bin/publish-kit.mjs`
 
@@ -86,6 +86,24 @@ node bin/publish-kit.mjs count --target shipinhao.video --field short_title --te
 node bin/publish-kit.mjs count --target wechat.newspic --file ./body.txt --json
 ```
 
+## 定时发布（`fields.schedule_at`）· v2.7.0
+
+- **值格式**：具体时刻字符串（`"2027-01-01T20:00:00+08:00"`；兼容 `"YYYY-MM-DD HH:MM"` / `"YYYY-MM-DDTHH:MM"`，按 Asia/Shanghai 解释）→ 真填写；`true` / `"readonly_verify"` / `"verified_readonly"` → 只读校验；`false` / 缺省 → 跳过。
+- **离线门禁**：`validate` / `doctor` / `submit --dry-run` 按 SSOT 的 `schedule_window`（`min_ahead_minutes` / `max_ahead_minutes`）判 `SCHEDULE_FORMAT_INVALID` / `SCHEDULE_TOO_SOON` / `SCHEDULE_TOO_FAR`；目标无定时能力（`schedule_support.status`）→ `SCHEDULE_UNSUPPORTED`。
+- **回执**：真填写成功 = `applied` + `schedule_set: true`；只读校验 = `verified_readonly` + `schedule_set: false`（**不算 applied**）；失败 = `failed` + `scheduleFailed: true`（不降级为立即发布）。
+- **终点**：页面停在带定时时刻的表单上，最终提交由本人点。
+
+```bash
+# 离线先验窗口（不碰浏览器）
+node bin/publish-kit.mjs validate publish.json --mode review --json
+# 真填写（review：填入 + 回读，停在确认前）
+node bin/publish-kit.mjs submit publish.json --mode review --json
+```
+
+```json
+{ "schema_version": "2.0", "targets": { "zhihu.pin": { "enabled": true, "fields": { "body": "正文……", "schedule_at": "2027-01-01T20:00:00+08:00" } } } }
+```
+
 ## npm scripts
 
 - `npm test`：运行 `tests/run-all.mjs` 全量跨平台离线测试
@@ -101,7 +119,7 @@ node bin/publish-kit.mjs count --target wechat.newspic --file ./body.txt --json
 - `PUBLISH_KIT_HOME`：覆写外部用户目录（默认 Windows `%LOCALAPPDATA%\publish-kit`，POSIX `~/.config/publish-kit`）；自动加载该目录下 `.env`（**严格拒收** repo-cwd 或含 `.git` 目录下的 `.env`）
 - `PUBLISH_KIT_CONFIG`：显式指定外部 `config.yaml` 路径
 - `OP_SCREENSHOT_DIR`：覆写截图输出目录（默认在 `PUBLISH_KIT_HOME` 或 `--stateless` 下落入 `defaultUserDataDir()/screenshots`，不污染仓库）
-- `X_TRANSPORT`：设 `api` 强制切换 `x.post` 为可选付费 X API v2（默认零 API 成本 EgoLite 浏览器填单；`x.post` 可选 `fields.schedule_at` ISO-8601 在 review 模式仅做 cancel-only 安排表校验，绝不确认定时或发帖）
+- `X_TRANSPORT`：设 `api` 强制切换 `x.post` 为可选付费 X API v2（默认零 API 成本 EgoLite 浏览器填单；`x.post` 的 `fields.schedule_at` ISO-8601 在 review 模式**真填写**安排表（只把时刻写回 composer，**绝不点**最终 `Schedule`/`Post`））
 - `WECHAT_APP_ID` / `WECHAT_APP_SECRET`：公众号 API 凭证环境变量覆写
 - `YOUTUBE_ACCESS_TOKEN` / `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN`：YouTube Data API v3 凭证环境变量覆写
 - `X_ACCESS_TOKEN` / `X_CLIENT_ID` / `X_REFRESH_TOKEN` / `X_API_KEY` / `X_API_SECRET` / `X_OAUTH_TOKEN` / `X_OAUTH_TOKEN_SECRET`：X API v2 凭证环境变量覆写（忽略 app-only `X_BEARER_TOKEN`）

@@ -157,8 +157,15 @@
       "status": "optional",
       "type": "string",
       "readback": true,
-      "note": "ISO-8601 timestamp; YouTube API requires privacyStatus='private' for scheduled publishing.",
-      "required_tier": "optional"
+      "note": "ISO-8601 timestamp; YouTube API requires privacyStatus='private' for scheduled publishing. v2.7.0：窗口见 schedule_window；fields.schedule_at 为别名。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 15,
+        "max_ahead_minutes": 525600,
+        "step_minutes": 1,
+        "evidence": "docs",
+        "note": "YouTube Data API status.publishAt 必须为未来时刻；Studio 文档口径：最短约 15 分钟、最长 1 年；设置 publishAt 时 privacyStatus 强制 private。未真上传实测（API 字段级）"
+      }
     },
     "made_for_kids": {
       "status": "optional",
@@ -231,6 +238,22 @@
       "status": "optional",
       "type": "string",
       "readback": true,
+      "required_tier": "optional"
+    },
+    "schedule_at": {
+      "status": "optional",
+      "type": "string",
+      "nullable": true,
+      "readback": true,
+      "alias_of": "publish_at",
+      "schedule_window": {
+        "min_ahead_minutes": 15,
+        "max_ahead_minutes": 525600,
+        "step_minutes": 1,
+        "evidence": "docs",
+        "note": "YouTube Data API status.publishAt 必须为未来时刻；Studio 文档口径：最短约 15 分钟、最长 1 年；设置 publishAt 时 privacyStatus 强制 private。未真上传实测（API 字段级）"
+      },
+      "note": "v2.7.0：publish_at 的别名（fields.publish_at 与 fields.schedule_at 任一即可，API 仍发 status.publishAt）；ISO-8601 带时区；具体时刻 → 真填写（API）；true / readonly_verify / verified_readonly → 兼容旧版（API 通道无可读页面，如实 unverified）；strict skip-unset。",
       "required_tier": "optional"
     }
   },
@@ -315,7 +338,7 @@
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
       "verified_round": "Wave 6A",
-      "notes": "设定 publishAt 时自动要求 privacyStatus=private"
+      "notes": "设定 publishAt 时自动要求 privacyStatus=private｜v2.7.0：fields.schedule_at 为别名，两者任一；窗口见 schedule_window（docs）"
     },
     {
       "id": "made_for_kids",

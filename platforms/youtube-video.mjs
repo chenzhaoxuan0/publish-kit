@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as cfg from '../lib/config.mjs';
 import { loadDriverJob, writeSlotResult, createFieldsReport } from '../lib/driver-contract.mjs';
+import { parseScheduleAt } from '../core/lib/schedule-window.mjs';
 
 const STEP = 'youtube-video';
 const CHANNELS_ME_URL = 'https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true';
@@ -534,6 +535,7 @@ export const YOUTUBE_EXPECTED_FIELDS = Object.freeze([
   'category_id',
   'privacy_status',
   'publish_at',
+  'schedule_at',
   'made_for_kids',
   'ai_generated',
   'default_language',
@@ -662,7 +664,13 @@ export function recordYoutubeFieldsReport(fieldsReport, { opts = {}, res = null,
   }
 
   checkExactString('category_id', opts.categoryId, rb.categoryId);
-  checkExactString('publish_at', opts.publishAt, rb.publishAt);
+  // v2.7.0：fields.schedule_at 是 fields.publish_at 的别名（两者任一）——给了别名就按 API 回读记 schedule_at，不重复记 publish_at
+  {
+    const hasPub = job?.fields?.publish_at !== undefined && job.fields.publish_at !== null && String(job.fields.publish_at).trim() !== '';
+    const hasAlias = job?.fields?.schedule_at !== undefined && job.fields.schedule_at !== null && String(job.fields.schedule_at).trim() !== '';
+    if (hasAlias && !hasPub) checkExactString('schedule_at', opts.publishAt, rb.publishAt);
+    else checkExactString('publish_at', opts.publishAt, rb.publishAt);
+  }
   checkBool('made_for_kids', opts.madeForKids, rb.madeForKids);
   checkBool('ai_generated', opts.aiGenerated, rb.aiGenerated);
   checkExactString('default_language', opts.defaultLanguage, rb.defaultLanguage);
@@ -783,7 +791,15 @@ if (isMain && !globalThis.__OP_NO_AUTORUN) {
     tags: f.tags,
     categoryId: f.category_id,
     privacyStatus: f.privacy_status,
-    publishAt: f.publish_at,
+    // v2.7.0：schedule_at 别名（publish_at 优先）；"YYYY-MM-DD HH:MM" 本地格式按 Asia/Shanghai 转 ISO
+    publishAt: (() => {
+      const raw = f.publish_at !== undefined && f.publish_at !== null && String(f.publish_at).trim() !== '' ? f.publish_at : f.schedule_at;
+      if (raw === undefined || raw === null || String(raw).trim() === '') return raw;
+      const p = parseScheduleAt(raw);
+      if (p.ok && p.kind === 'fill') return p.assumedTz ? p.iso : String(raw).trim();
+      if (p.ok && p.kind === 'verify') return ''; // 旧版只读 token 在 API 通道没有可读页面 → 不设定时
+      return raw;
+    })(),
     madeForKids: f.made_for_kids,
     aiGenerated: f.ai_generated,
     defaultLanguage: f.default_language,

@@ -150,8 +150,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "浏览器通道 review 模式仅做 cancel-only 安排表校验（严格经 button[data-testid=app-bar-close] 安全关闭，绝不点击确认按钮；Wave 8X-5/8X-6 真机实证）；X API v2 无原生定时端点。",
-      "required_tier": "optional"
+      "note": "v2.7.0：浏览器通道——具体时刻字符串 → 真填写安排表（dialog 日期+时间 → scheduledConfirmationPrimaryAction 写回 composer → 回读 → 停在 composer「Schedule」按钮前交人工点）；X API v2 无原生定时端点（API 通道不支持，仍忽略）；true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（app-bar-close 安全关闭）；strict skip-unset。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 5,
+        "max_ahead_minutes": 525600,
+        "step_minutes": 1,
+        "evidence": "docs",
+        "note": "X 官方文档（docs.x.com 安排帖子）：只能排未来时刻，最短约 5 分钟、最长 1 年；本轮未 live 实测（x.com 需本地代理）。安排表 dialog → Schedule → 日期+时间 → scheduledConfirmationPrimaryAction 只把时间写进 composer（按钮变「Schedule」，绝不点它）"
+      }
     }
   },
   "page_controls": [
@@ -247,7 +254,18 @@
       "status": "forbidden_write",
       "skip_unset": "—（绝不自动点确认发帖/排期）",
       "verified_round": "Wave 8X-5/8X-6",
-      "notes": "浏览器默认严格限定 dialog 触发安排表并以 button[data-testid=app-bar-close] 安全取消关闭（真机 scheduleCancelled=true，绝不点 scheduledConfirmationPrimaryAction / tweetButton）；X API v2 无原生草稿箱与定时端点，review 硬拦并输出 API_DRY_RUN_READY 计划"
+      "notes": "最终提交/发帖仍 🚫：绝不点 tweetButton / tweetButtonInline / Post / 发帖 / Schedule（最终）；v2.7.0 起安排表的「填写」拆到独立行 schedule_at（scheduledConfirmationPrimaryAction 只把时间写进 composer，证据见 release-tests/2026-12-31-schedule-fill/w2/x.post.md）"
+    },
+    {
+      "id": "schedule_at",
+      "label": "安排表（Schedule · 定时填写）",
+      "type": "dialog: [data-testid=\"scheduleOption\"] → 日期+时间 → scheduledConfirmationPrimaryAction（只写进 composer，不提交）",
+      "location": "composer 底部工具栏 → Schedule dialog",
+      "field": "fields.schedule_at",
+      "status": "supported",
+      "skip_unset": "✅ 严格 skip-unset",
+      "verified_round": "v2.7.0 W2",
+      "notes": "v2.7.0：fill+readback，停在 composer「Schedule」按钮前（绝不点最终提交）；窗口 5 分钟~1 年（docs）；待 live 复核"
     }
   ],
   "media_behaviors": {
@@ -270,5 +288,6 @@
       ],
       "source_evidence": "schema_verified"
     }
-  }
+  },
+  "transport_notes": {}
 }

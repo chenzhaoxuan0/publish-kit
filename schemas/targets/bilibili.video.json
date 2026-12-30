@@ -220,8 +220,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s): read-only cancel-only verify (toggle ON, verify timezone/dates, toggle back OFF); strict skip-unset.",
-      "required_tier": "optional"
+      "note": "v2.7.0：具体时刻字符串 → 真填写（开定时开关 → 设日期时间 → 回读 → 留在定时态，交人工点「定时发布」）；true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验；strict skip-unset。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 5,
+        "max_ahead_minutes": 21600,
+        "step_minutes": 1,
+        "evidence": "page_copy",
+        "note": "页面文案/实测：定时发布可选时刻须晚于当前时间 5 分钟以上、不超过 15 天（.time-container .switch-container + .time-picker，div-picker）"
+      }
     },
     "dynamic_text": {
       "status": "unsupported",
@@ -438,8 +445,8 @@
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "R18",
-      "notes": "Wave 4L-3 live-verified (r19-02 29/29 PASS, 68.1s); cancel-only verify via toggle ON then OFF, never confirm"
+      "verified_round": "v2.7.0 W2",
+      "notes": "v2.7.0 W2：fill+readback，停在确认前（绝不点「提交投稿/定时发布」）；窗口 5 分钟~15 天（page_copy）"
     },
     {
       "id": "commercial_promotion",

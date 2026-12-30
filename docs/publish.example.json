@@ -9,6 +9,13 @@
       "fields": {
         "body": "Inline micro-post example. publish.json v2 works without assets.json or config.yaml, and any unset optional fields (location, declarations, images) are skipped untouched."
       }
+    },
+    "x.post": {
+      "enabled": true,
+      "fields": {
+        "body": "Schedule example. schedule_at is a concrete moment -> the driver fills the platform schedule control, reads it back, and stops before the final submit (v2.7.0).",
+        "schedule_at": "2027-01-01T20:00:00+08:00"
+      }
     }
   }
 }

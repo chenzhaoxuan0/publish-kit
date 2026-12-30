@@ -174,6 +174,14 @@ export function deriveRegistryOverlay(opts = {}) {
     if (coverSpec) {
       entry.coverSpec = coverSpec;
     }
+    // v2.7.0：定时发布窗口与能力声明透传给 registry 消费者（getPlatformSpec）
+    const scheduleField = s.fields?.schedule_at || s.fields?.publish_at || null;
+    if (scheduleField?.schedule_window) {
+      entry.scheduleWindow = scheduleField.schedule_window;
+    }
+    if (s.schedule_support) {
+      entry.scheduleSupport = s.schedule_support;
+    }
     if (runtimeCoverSlot) {
       entry.requiresCover = true;
     }

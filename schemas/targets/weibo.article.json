@@ -152,6 +152,12 @@
     "linked_weibo_text": {
       "status": "unsupported",
       "reason": "Appendix B column 3: out of Phase 1 scope"
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "2026-12-31 只读探查（card.weibo.com/article/v5/editor#/draft）：可见 DOM（发布设置/设置封面/专栏设置/其他设置/仅粉丝阅读全文/设置推荐文章/保存草稿/预览/下一步）无定时控件 → 保持 skip-unset",
+      "required_tier": "optional",
+      "note": "v2.7.0：目标级 schedule_support.status=absent —— 2026-12-31 只读探查（card.weibo.com/article/v5/editor#/draft）：可见 DOM（发布设置/设置封面/专栏设置/其他设置/仅粉丝阅读全文/设置推荐文章/保存草稿/预览/下一步）无定时控件 → 保持 skip-unset"
     }
   },
   "page_controls": [
@@ -288,5 +294,9 @@
       "source_evidence": "live_r3",
       "note": "live_r3 实测编辑器拒收 PNG+GIF 混排；本次只读探针未重复写入草稿。"
     }
+  },
+  "schedule_support": {
+    "status": "absent",
+    "reason": "2026-12-31 只读探查（card.weibo.com/article/v5/editor#/draft）：可见 DOM（发布设置/设置封面/专栏设置/其他设置/仅粉丝阅读全文/设置推荐文章/保存草稿/预览/下一步）无定时控件 → 保持 skip-unset"
   }
 }

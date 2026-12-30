@@ -1,4 +1,4 @@
-# 安装 publish-kit skill（v2.6.0）
+# 安装 publish-kit skill（v2.7.0）
 
 本 skill 的事实源在仓库 `skills/publish-kit/`。
 

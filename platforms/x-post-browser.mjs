@@ -10,11 +10,13 @@
 //   - Reply restriction portal: [role="radiogroup"] under HoverCard outside dialog (5 <label> rows)
 //                               selection = input[type="radio"].checked || svg >= 2 || .r-1ck5maq svg (NOT r-b88u0q — bold on ALL 5 rows!)
 //   - Poll controls:            createPollButton, addPollChoice, selectPollDays/Hours/Minutes, removePollButton
-//   - Schedule (cancel-only!):  [role="dialog"] [data-testid="scheduleOption"] -> /compose/post/schedule -> button[data-testid="app-bar-close"]
+//   - Schedule: v2.7.0 起「具体时刻」真填写走 fillXSchedule（scheduleOption → 写时间 → scheduledConfirmationPrimaryAction
+//     只把时间写回 composer）；旧版 cancel-only 只读校验仍走 /compose/post/schedule → app-bar-close（verified_readonly）
 //   - Escape pitfall:           NEVER press Escape to close menus (closes the entire composer modal!)
 //
 // HARD REDLINE (structural):
-//   - ZERO click path for tweetButton, tweetButtonInline, Post, 发帖, or scheduledConfirmationPrimaryAction.
+//   - ZERO click path for tweetButton, tweetButtonInline, Post, 发帖。唯一例外：fillXSchedule 内
+//     scheduledConfirmationPrimaryAction 只把定时时间写回 composer（不是最终提交），最终提交恒不点。
 //   - Always stops before Publish, verifies button enabled state, logs "存在（未点击）", returns HANDOFF_READY.
 //   - Strict LOGIN_REQUIRED detection (zero auto-login, zero password entry, zero CAPTCHA/2FA bypass).
 //   - All clicks use clickVerified (zero bare page.mouse.click calls).
@@ -38,6 +40,7 @@ import {
 import * as cfg from '../lib/config.mjs';
 import { clickVerified } from '../lib/click.mjs';
 import { loadDriverJob, createFieldsReport } from '../lib/driver-contract.mjs';
+import { parseScheduleAt, shanghaiParts } from '../core/lib/schedule-window.mjs';
 
 const STEP = 'x-post-browser';
 export const X_COMPOSE_URL = 'https://x.com/compose/post';
@@ -283,6 +286,9 @@ export function finalizeXBrowserSlot({
     for (const item of fillRes.unverified || []) {
       fieldsReport.unverified(item.field, job?.field_sources?.[item.field] || 'job', '', item.reason);
     }
+    for (const item of fillRes.verifiedOnly || []) {
+      fieldsReport.verifiedReadonly(item.field, job?.field_sources?.[item.field] || 'job', item.expected, item.evidence);
+    }
     for (const field of fillRes.skipped || []) {
       fieldsReport.skippedUnset(field, 'unset');
     }
@@ -301,7 +307,8 @@ export function finalizeXBrowserSlot({
 /**
  * Pure, fake-DOM-testable X composer form-filler.
  * Strictly stops before Publish — structurally contains ZERO click paths for
- * tweetButton, tweetButtonInline, Post, 发帖, or scheduledConfirmationPrimaryAction.
+ * tweetButton, tweetButtonInline, Post, 发帖。定时填写（v2.7.0）由 fillXSchedule 负责：
+ * 它只点 scheduledConfirmationPrimaryAction 把时间写回 composer，最终提交按钮仍恒不点。
  */
 export async function fillXComposer(page, opts = {}) {
   const body = String(opts.body ?? '');
@@ -310,7 +317,11 @@ export async function fillXComposer(page, opts = {}) {
   const altTexts = Array.isArray(opts.altTexts) ? opts.altTexts : [];
   const replySettings = opts.replySettings ? String(opts.replySettings).trim() : '';
   const poll = opts.poll && typeof opts.poll === 'object' ? opts.poll : null;
-  const verifyScheduleCancelOnly = Boolean(opts.verifyScheduleCancelOnly || opts.scheduleAt);
+  // v2.7.0：schedule_at 具体时刻 → 安排表真填写（停在 composer「Schedule」按钮前，绝不点最终提交）；
+  // true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（app-bar-close 安全关闭）
+  const schedParsed = opts.scheduleAt !== undefined ? parseScheduleAt(opts.scheduleAt) : { ok: true, kind: 'unset' };
+  const verifyScheduleCancelOnly = Boolean(opts.verifyScheduleCancelOnly || schedParsed.kind === 'verify');
+  const fillSchedule = schedParsed.ok && schedParsed.kind === 'fill';
   const delayFn = typeof opts.delayFn === 'function' ? opts.delayFn : sleep;
   const nowFn = typeof opts.now === 'function' ? opts.now : () => Date.now();
   const logger = typeof opts.logger === 'function' ? opts.logger : (msg) => log(STEP, msg);
@@ -958,6 +969,7 @@ export async function fillXComposer(page, opts = {}) {
 
   // 7. Optional cancel-only schedule verification (dialog-scoped trigger -> wait /compose/post/schedule -> close ONLY via app-bar-close!)
   let scheduleCancelled = false;
+  const verifiedOnly = [];
   if (verifyScheduleCancelOnly) {
     const schedOpen = await clickVerified(page, {
       locate: async () =>
@@ -1032,7 +1044,8 @@ export async function fillXComposer(page, opts = {}) {
         }
       }
       if (scheduleCancelled) {
-        applied.push({ field: 'schedule_at', value: 'cancel_only', readback: closeHow });
+        // v2.7.0：旧版 cancel-only 只读校验 → verifiedOnly（不是 applied，schedule_set=false）
+        verifiedOnly.push({ field: 'schedule_at', expected: 'readonly_verify', evidence: closeHow });
         logger(`schedule_at 定时面板已校验并安全关闭（未点击确认按钮，${closeHow}）`);
       } else {
         unverified.push({ field: 'schedule_at', reason: 'schedule_close_control_missing' });
@@ -1042,6 +1055,17 @@ export async function fillXComposer(page, opts = {}) {
       const reason = schedOpen.why || 'schedule_option_missing';
       unverified.push({ field: 'schedule_at', reason });
       logger(`schedule_at 定时面板校验未确认（${reason}）`);
+    }
+  } else if (fillSchedule) {
+    // v2.7.0：安排表真填写 —— 只点 scheduledConfirmationPrimaryAction（把时间写回 composer），
+    // 绝不点 composer 上的「Schedule」/「Post」最终提交按钮。
+    const fr = await fillXSchedule(page, shanghaiParts(schedParsed.ms), { delayFn, logger });
+    if (fr.ok) {
+      applied.push({ field: 'schedule_at', value: fr.readback, readback: fr.readback });
+      logger(`schedule_at 已填入安排表并回读：${fr.readback}（停在 composer「Schedule」按钮前）`);
+    } else {
+      unverified.push({ field: 'schedule_at', reason: fr.reason || 'schedule_fill_failed' });
+      logger(`schedule_at 安排表填写失败（${fr.reason || 'unknown'}）—— 绝不降级为立即发帖`);
     }
   } else {
     skipped.push('schedule_at');
@@ -1074,11 +1098,168 @@ export async function fillXComposer(page, opts = {}) {
     postButtonEnabled: postState.enabled,
     postButtonClicked: false,
     scheduleCancelled,
+    scheduleFilled: Boolean(fillSchedule && applied.some((a) => a.field === 'schedule_at')),
     weightedChars: weightedLen,
     applied,
     unverified,
+    verifiedOnly,
     skipped,
   };
+}
+
+/**
+ * v2.7.0：X 安排表（Schedule）真填写。
+ *   dialog [data-testid="scheduleOption"] → 日期/时间选择（原生 input/select 用 setter+事件）→
+ *   点 [data-testid="scheduledConfirmationPrimaryAction"]（只把时间写回 composer）→
+ *   回读：dialog 关闭 + composer 出现「Schedule」按钮（**绝不点它**）。
+ * 任何一步失败都如实返回 {ok:false, reason}；本函数没有、也不允许有最终提交点击路径。
+ */
+export async function fillXSchedule(page, target, { delayFn = sleep, logger = () => {} } = {}) {
+  const wantDate = `${target.y}-${target.mo}-${target.da}`;
+  const wantStamp = `${target.y}-${target.mo}-${target.da} ${target.hh}:${target.mm}`;
+  const open = await clickVerified(page, {
+    locate: async () =>
+      page.evaluate(() => {
+        const el =
+          document.querySelector('[role="dialog"] button[data-testid="scheduleOption"]') ||
+          document.querySelector('[role="dialog"] [data-testid="scheduleOption"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+      }),
+    want: { attr: { 'data-testid': 'scheduleOption' } },
+    label: '打开安排表（填写定时）',
+  }).catch(() => ({ ok: false }));
+  if (!open.ok) return { ok: false, reason: 'schedule_option_not_clickable' };
+
+  // 等安排表就绪（出现日期/时间输入）
+  let ready = null;
+  for (let i = 0; i < 20; i++) {
+    ready = await page
+      .evaluate(() => {
+        const dlg = document.querySelector('[role="dialog"]') || document;
+        const inputs = [...dlg.querySelectorAll('input, select')].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && !el.disabled;
+        });
+        const confirm = dlg.querySelector('[data-testid="scheduledConfirmationPrimaryAction"]');
+        return inputs.length >= 3 && confirm ? { inputs: inputs.length } : null;
+      })
+      .catch(() => null);
+    if (ready) break;
+    await delayFn(150);
+  }
+  if (!ready) return { ok: false, reason: 'schedule_dialog_inputs_missing' };
+
+  // 原生表单控件：select 按值/文本选；input 用原生 setter + input/change 事件
+  const set = await page
+    .evaluate(
+      ({ y, mo, da, hh, mm }) => {
+        // v2.7.0 修复：date/stamp 必须在这里从 target 现场拼（调用方只传 {y,mo,da,hh,mm}，
+        // 之前从参数解构 date/stamp 恒为 undefined → 原生 date/time 输入框不会被写值）
+        const date = `${y}-${mo}-${da}`;
+        const stamp = `${date} ${hh}:${mm}`;
+        const dlg = document.querySelector('[role="dialog"]') || document;
+        const vis = (el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && !el.disabled;
+        };
+        const setVal = (el, v) => {
+          const proto = el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+          el.focus?.();
+          if (setter) setter.call(el, v);
+          else el.value = v;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          el.blur?.();
+        };
+        const selects = [...dlg.querySelectorAll('select')].filter(vis);
+        const inputs = [...dlg.querySelectorAll('input')].filter(vis);
+        const done = [];
+        // 1) select 控件：按 option value/text 匹配
+        const wants = [
+          { names: ['month'], v: mo, alts: [mo, String(Number(mo))] },
+          { names: ['day'], v: da, alts: [da, String(Number(da))] },
+          { names: ['year'], v: y, alts: [y] },
+          { names: ['hour'], v: hh, alts: [hh, String(Number(hh))] },
+          { names: ['minute'], v: mm, alts: [mm, String(Number(mm))] },
+        ];
+        for (const sel of selects) {
+          const label = String(sel.getAttribute('aria-label') || sel.name || sel.id || '').toLowerCase();
+          for (const w of wants) {
+            if (!w.names.some((n) => label.includes(n))) continue;
+            const opt = [...sel.options].find((o) => w.alts.includes(String(o.value).trim()) || w.alts.includes(String(o.textContent).trim()));
+            if (opt) {
+              setVal(sel, opt.value);
+              done.push(w.names[0]);
+            }
+          }
+        }
+        // 2) 原生 input：按 placeholder/aria-label/type 猜
+        for (const inp of inputs) {
+          const hint = String(inp.getAttribute('placeholder') || inp.getAttribute('aria-label') || inp.name || inp.type || '').toLowerCase();
+          let v = '';
+          if (inp.type === 'date') v = date;
+          else if (inp.type === 'time') v = `${hh}:${mm}`;
+          else if (inp.type === 'datetime-local') v = `${date}T${hh}:${mm}`;
+          else if (/date|日期/.test(hint)) v = date;
+          else if (/time|时间/.test(hint)) v = `${hh}:${mm}`;
+          if (v) {
+            setVal(inp, v);
+            done.push(inp.type || hint.slice(0, 12));
+          }
+        }
+        return { done, stamp, y };
+      },
+      target
+    )
+    .catch(() => ({ done: [] }));
+
+  await delayFn(300);
+  // 点「确认安排」：只把时间写回 composer（不是最终发帖）
+  const conf = await clickVerified(page, {
+    locate: async () =>
+      page.evaluate(() => {
+        const el =
+          document.querySelector('[data-testid="scheduledConfirmationPrimaryAction"]') ||
+          document.querySelector('[role="dialog"] [data-testid="scheduledConfirmationPrimaryAction"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+      }),
+    want: { attr: { 'data-testid': 'scheduledConfirmationPrimaryAction' } },
+    label: '确认安排时间（写回 composer，不是最终提交）',
+  }).catch(() => ({ ok: false }));
+  if (!conf.ok) return { ok: false, reason: 'schedule_confirm_not_clickable', set: set.done };
+
+  // 回读：dialog 关闭 + composer 按钮文案变「Schedule」 + 显示所选时间（若有）
+  let rb = null;
+  for (let i = 0; i < 20; i++) {
+    rb = await page
+      .evaluate(
+        (stamps) => {
+          const dlg = document.querySelector('[role="dialog"] [data-testid="tweetTextarea_0"]');
+          const btn =
+            document.querySelector('[role="dialog"] [data-testid="tweetButton"]') ||
+            document.querySelector('[data-testid="tweetButtonInline"]');
+          const text = String(btn?.textContent || '').trim();
+          const pageText = String(document.body?.innerText || '').replace(/\s+/g, ' ');
+          const visible = stamps.some((s) => pageText.includes(s)) || /\d{4}年\d{1,2}月\d{1,2}日/.test(pageText);
+          const dialogGone = !document.querySelector('[data-testid="scheduledConfirmationPrimaryAction"]');
+          return { text, dialogGone, composerPresent: Boolean(dlg || document.querySelector('[data-testid="tweetTextarea_0"]')), visible };
+        },
+        [wantStamp, `${target.y}年${Number(target.mo)}月${Number(target.da)}日`]
+      )
+      .catch(() => null);
+    if (rb && rb.dialogGone && /schedule|安排/i.test(rb.text)) break;
+    await delayFn(150);
+  }
+  if (!rb || !rb.dialogGone || !/schedule|安排/i.test(rb.text || '')) {
+    return { ok: false, reason: 'schedule_readback_not_scheduled', readback: rb };
+  }
+  logger(`安排表已写回 composer：按钮「${rb.text}」（未点击最终提交）；可见时间=${rb.visible}`);
+  return { ok: true, status: 'applied', readback: wantStamp, composerButton: rb.text, visible: rb.visible };
 }
 
 // ── Autorun under EgoLite (skipped when __OP_NO_AUTORUN = true) ─────────────

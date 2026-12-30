@@ -113,6 +113,10 @@
         "example": "#话题",
         "no_spaces": false
       }
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "红线#5：小红书零自动化、零 HTTP 探活"
     }
   },
   "page_controls": [
@@ -246,5 +250,9 @@
       ],
       "source_evidence": "manual_reference"
     }
+  },
+  "schedule_support": {
+    "status": "forbidden",
+    "reason": "红线#5：小红书零自动化、零 HTTP 探活"
   }
 }

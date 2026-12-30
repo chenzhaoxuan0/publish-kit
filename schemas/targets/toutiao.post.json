@@ -108,6 +108,12 @@
     "original_first": {
       "status": "forbidden_write",
       "reason": "头条首发（72 小时激励承诺声明），策略排除，只读禁止写入。"
+    },
+    "schedule_at": {
+      "status": "unsupported",
+      "reason": "2026-12-31 只读探查（mp.toutiao.com/profile_v4/weitoutiao/publish）：可见 DOM 无任何「定时/预约/发布时间/延迟发布」控件（发文助手/声明首发/添加位置/作品声明/存草稿）→ 页面无定时控件，保持 skip-unset",
+      "required_tier": "optional",
+      "note": "v2.7.0：目标级 schedule_support.status=absent —— 2026-12-31 只读探查（mp.toutiao.com/profile_v4/weitoutiao/publish）：可见 DOM 无任何「定时/预约/发布时间/延迟发布」控件（发文助手/声明首发/添加位置/作品声明/存草稿）→ 页面无定时控件，保持 skip-unset"
     }
   },
   "page_controls": [
@@ -231,5 +237,9 @@
       "gif_behavior": "animated",
       "source_evidence": "schema_verified"
     }
+  },
+  "schedule_support": {
+    "status": "absent",
+    "reason": "2026-12-31 只读探查（mp.toutiao.com/profile_v4/weitoutiao/publish）：可见 DOM 无任何「定时/预约/发布时间/延迟发布」控件（发文助手/声明首发/添加位置/作品声明/存草稿）→ 页面无定时控件，保持 skip-unset"
   }
 }

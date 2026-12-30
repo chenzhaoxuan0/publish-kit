@@ -221,7 +221,9 @@
     },
     "schedule_at": {
       "status": "unsupported",
-      "reason": "Appendix B column 3: out of Phase 1 scope"
+      "reason": "2026-12-31 只读探查（weibo.com/upload/channel）：入口页仅渲染上传区（发布设置面板需先上传视频才出现），未见定时控件；另：微博定时为 VIP 皇冠门控（weibo.post R17-B 只读确认）→ 保持 skip-unset",
+      "required_tier": "optional",
+      "note": "v2.7.0：目标级 schedule_support.status=absent —— 2026-12-31 只读探查（weibo.com/upload/channel）：入口页仅渲染上传区（发布设置面板需先上传视频才出现），未见定时控件；另：微博定时为 VIP 皇冠门控（weibo.post R17-B 只读确认）→ 保持 skip-unset"
     }
   },
   "page_controls": [
@@ -406,5 +408,9 @@
       "source_evidence": "schema_verified",
       "note": "超过 48MB 提醒易静默失败。"
     }
+  },
+  "schedule_support": {
+    "status": "absent",
+    "reason": "2026-12-31 只读探查（weibo.com/upload/channel）：入口页仅渲染上传区（发布设置面板需先上传视频才出现），未见定时控件；另：微博定时为 VIP 皇冠门控（weibo.post R17-B 只读确认）→ 保持 skip-unset"
   }
 }

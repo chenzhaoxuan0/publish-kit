@@ -67,10 +67,12 @@ import {
   setOpusVisibility,
   setOpusSwitch,
   readOpusSwitch,
+  readOpusSettings,
   verifyOpusScheduleSwitch,
   OPUS_SWITCH_KEYWORDS,
 } from '../lib/form-controls.mjs';
 import { clickVerified } from '../lib/click.mjs';
+import { parseScheduleAt, shanghaiParts } from '../core/lib/schedule-window.mjs';
 
 const opusClickAt = (page, pt, label, step = 'bili-opus', want = {}) =>
   clickVerified(page, {
@@ -1167,25 +1169,39 @@ async function afterBody({ page, args, STEP, job, fieldsReport }) {
         ? Boolean(job.fields.featured_comment)
         : undefined;
 
-  // ── ① 定时发布只读校验（必须在 visibility=self 之前，见上）────────────
-  const wantScheduleVerify =
-    args.verifySchedule !== undefined ? Boolean(args.verifySchedule) : args.scheduleAt !== undefined || job?.fields?.schedule_at !== undefined;
-  if (args.scheduleAt !== undefined || job?.fields?.schedule_at !== undefined) {
-    warn(
-      STEP,
-      'B站专栏 schedule_at 收到了值，但**定时发布到未来时间 = owner 决策项**（round1 只验证开关与时间控件可打开，未验证设值/提交）→ 不设时间，改做只读校验。' +
-        '要真定时请在 ego lite 窗口里人工设置。'
-    );
-    if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', args.scheduleAt || job.fields.schedule_at, 'schedule_needs_owner_decision');
-  }
-  if (wantScheduleVerify) {
-    const sv = await verifyOpusScheduleSwitch(page, { step: STEP });
-    if (sv.ok) {
-      log(STEP, `定时发布开关校验 ✓ 开→时间控件出现（${sv.picker.hasDate && sv.picker.hasTime ? '日期+时间两个 div-picker' : JSON.stringify(sv.picker)}）→ 关回（未设未来时间）`);
-      if (fieldsReport) fieldsReport.applied('schedule_at', 'verify_only', 'control_opens', 'verified');
+  // ── ① 定时发布（v2.7.0：owner 已决策 → 真填写；必须在 visibility=self 之前，见上）────
+  //   具体时刻 → 开定时开关 → 设日期/时间 → 回读 → 留在定时态，交人工点发布；
+  //   true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（verified_readonly，不再算 applied）
+  let opusScheduleFailed = false;
+  {
+    const rawSched = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
+    const schedParsed = parseScheduleAt(rawSched);
+    const schedSrc = job?.field_sources?.schedule_at || 'args';
+    if (schedParsed.kind === 'unset') {
+      if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
+    } else if (!schedParsed.ok) {
+      warn(STEP, `专栏定时发布格式非法（${schedParsed.code}）→ 不写定时`);
+      opusScheduleFailed = true;
+      if (fieldsReport) fieldsReport.failed('schedule_at', schedSrc, String(rawSched), 'failed', schedParsed.code);
+    } else if (schedParsed.kind === 'verify' || args.verifySchedule === true) {
+      const sv = await verifyOpusScheduleSwitch(page, { step: STEP });
+      if (sv.ok) {
+        log(STEP, `定时发布开关校验 ✓ 开→时间控件出现（${sv.picker.hasDate && sv.picker.hasTime ? '日期+时间两个 div-picker' : JSON.stringify(sv.picker)}）→ 关回（未设未来时间）`);
+        if (fieldsReport) fieldsReport.verifiedReadonly('schedule_at', schedSrc, 'control_opens', sv.picker);
+      } else {
+        warn(STEP, `定时发布开关只读校验没过：${sv.why} —— 请人工确认「发布设置」面板状态`);
+        if (fieldsReport) fieldsReport.unverified('schedule_at', schedSrc, 'control_opens', sv.why || 'verify_failed');
+      }
     } else {
-      warn(STEP, `定时发布开关只读校验没过：${sv.why} —— 请人工确认「发布设置」面板状态`);
-      if (fieldsReport) fieldsReport.unverified('schedule_at', 'verify_only', 'control_opens', sv.why || 'verify_failed');
+      const ofr = await fillOpusSchedule(page, shanghaiParts(schedParsed.ms), { step: STEP });
+      if (ofr.ok) {
+        log(STEP, `专栏定时发布已填入并回读：${ofr.readback}（停在定时态，交人工点发布）`);
+        if (fieldsReport) fieldsReport.applied('schedule_at', schedSrc, String(rawSched), ofr.readback);
+      } else {
+        warn(STEP, `专栏定时发布填写失败（${ofr.reason}）→ 交人工，不降级为立即发布`);
+        opusScheduleFailed = true;
+        if (fieldsReport) fieldsReport.failed('schedule_at', schedSrc, String(rawSched), ofr.reason || 'failed', ofr.reason || 'schedule_fill_failed');
+      }
     }
   }
 
@@ -1297,6 +1313,164 @@ export {
   uploadCoverViaPanel,
   realClear as biliOpusRealClear,
 };
+
+/**
+ * v2.7.0：B站专栏「定时发布」真填写（div.date-time-picker: .date-input + .time-input）。
+ *   开定时开关（可见范围必须仍为「所有人」——「定时发布专栏不支持仅自己可见」）→ 写日期/时间 →
+ *   回读 picker 文本 == 目标（Asia/Shanghai）→ 留在定时态（不点发布）。
+ * 输入框是 input 时走原生 setter + input/change 事件；否则走「点击 → 选项按文本选」。
+ * 回读不一致一律如实失败，绝不宣称成功。
+ */
+export async function fillOpusSchedule(page, target, { step = 'bili-opus', timeoutMs = 4000, intervalMs = 200 } = {}) {
+  const wantDate = `${target.y}-${target.mo}-${target.da}`;
+  const dateAlts = [wantDate, `${target.y}/${target.mo}/${target.da}`, `${target.y}年${Number(target.mo)}月${Number(target.da)}日`];
+  const wantTime = `${target.hh}:${target.mm}`;
+  const norm = (s) => String(s || '').replace(/\s+/g, '');
+
+  const st0 = await readOpusSettings(page).catch(() => null);
+  const selfPicked = st0 ? st0.radios.some((r) => /仅自己可见/.test(r.label || '') && r.checked) : false;
+  if (selfPicked) {
+    return { ok: false, status: 'failed', reason: 'visibility_self_conflict（定时发布专栏不支持仅自己可见）' };
+  }
+  const sw = await readOpusSwitch(page, OPUS_SWITCH_KEYWORDS.schedule).catch(() => null);
+  if (!sw) return { ok: false, status: 'failed', reason: 'schedule_switch_not_found' };
+  if (!sw.checked) {
+    const on = await setOpusSwitch(page, OPUS_SWITCH_KEYWORDS.schedule, true, { step });
+    if (!on.ok) return { ok: false, status: 'failed', reason: 'schedule_switch_on_failed' };
+    await humanDelay(800, 1400, step);
+  }
+
+  const readPicker = () =>
+    page
+      .evaluate(() => {
+        const picker = document.querySelector('div.date-time-picker');
+        if (!picker) return null;
+        const grab = (sel) => {
+          const el = picker.querySelector(sel);
+          if (!el) return null;
+          return { tag: el.tagName, value: String(el.value ?? '').trim(), text: String(el.innerText ?? '').trim() };
+        };
+        return { text: String(picker.innerText || '').trim(), date: grab('.date-input'), time: grab('.time-input') };
+      })
+      .catch(() => null);
+
+  const readOk = (pk) => {
+    if (!pk) return false;
+    const flat = norm([pk.text, pk.date?.value, pk.date?.text, pk.time?.value, pk.time?.text].filter(Boolean).join(' '));
+    return dateAlts.some((d) => flat.includes(norm(d)) || flat.includes(norm(d.replace(/-/g, '')))) && flat.includes(norm(wantTime));
+  };
+
+  let opened = null;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    opened = await readPicker();
+    if (opened && (opened.date || opened.time)) break;
+    await sleep(150);
+  }
+  if (!opened) return { ok: false, status: 'failed', reason: 'schedule_picker_not_shown' };
+  if (readOk(opened)) return { ok: true, status: 'applied', readback: `${wantDate} ${wantTime}`, alreadySet: true };
+
+  // ① 原生 input：setter + input/change 事件（React/Vue 受控组件口径）
+  const nativeSet = async (sel, value) => {
+    const res = await page
+      .evaluate(
+        ({ s, v }) => {
+          const root = document.querySelector('div.date-time-picker');
+          const el = root && root.querySelector(s);
+          if (!el || el.tagName !== 'INPUT') return { ok: false, why: 'not_input' };
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          el.focus();
+          setter.call(el, v);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          el.blur();
+          return { ok: true, value: String(el.value || '') };
+        },
+        { s: sel, v: value }
+      )
+      .catch(() => ({ ok: false, why: 'eval_error' }));
+    return res;
+  };
+  const dSet = await nativeSet('.date-input', `${wantDate} ${wantTime}`);
+  if (dSet.ok) {
+    await humanDelay(300, 600, step);
+  } else {
+    // ② 点击 + 选项按文本选：日期与时间各一次
+    // v2.7.0：两处点击都走 clickVerified（滚进视口 → 等布局稳定 → 重新量坐标 → 校验 → 点）。
+    // 裸 page.mouse.click 会踩「同一帧量到旧坐标」「点空」两个老坑（lib/click.mjs 头注释）。
+    const pickPanel = async (sel, wantedTexts, label) => {
+      let inputHit = null;
+      const measureInput = async () => {
+        inputHit = await page
+          .evaluate((s) => {
+            const root = document.querySelector('div.date-time-picker');
+            const el = root && root.querySelector(s);
+            if (!el) return null;
+            el.scrollIntoView && el.scrollIntoView({ block: 'center' });
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0
+              ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }
+              : null;
+          }, sel)
+          .catch(() => null);
+      };
+      const c1 = await clickVerified(page, {
+        scroll: measureInput,
+        locate: async () => inputHit,
+        center: true,
+        settleMs: 300,
+        want: {},
+        label,
+      });
+      if (!c1.ok) return false;
+      await humanDelay(300, 600, step);
+
+      let optHit = null;
+      const measureOpt = async () => {
+        optHit = await page
+          .evaluate((wanted) => {
+            const normT = (s) => String(s || '').replace(/\s+/g, '');
+            const isVis = (el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            };
+            const cands = [...document.querySelectorAll('li, td, [role="option"], [class*="option" i], [class*="cell" i], [class*="item" i]')].filter(isVis);
+            for (const w of wanted) {
+              const hit = cands.find((c) => normT(c.textContent) === normT(w));
+              if (hit) {
+                hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
+                const r = hit.getBoundingClientRect();
+                return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+              }
+            }
+            return null;
+          }, wantedTexts)
+          .catch(() => null);
+      };
+      const c2 = await clickVerified(page, {
+        scroll: measureOpt,
+        locate: async () => optHit,
+        center: true,
+        settleMs: 300,
+        // 选项文案对得上才算点对（平台常在文案外再套一层 td/span）
+        want: { texts: wantedTexts.map(String), contains: true },
+        label: `${label} 选值`,
+      });
+      if (!c2.ok) return false;
+      await humanDelay(300, 600, step);
+      return true;
+    };
+    const dOk = await pickPanel('.date-input', dateAlts, '打开专栏日期选择器');
+    const tOk = await pickPanel('.time-input', [wantTime, `${target.hh}时${target.mm}分`, target.hh], '打开专栏时间选择器');
+    if (!dOk || !tOk) {
+      return { ok: false, status: 'failed', reason: !dOk ? 'schedule_date_pick_failed' : 'schedule_time_pick_failed' };
+    }
+  }
+
+  const after = await readPicker();
+  if (!readOk(after)) return { ok: false, status: 'failed', reason: 'schedule_readback_mismatch', diag: after };
+  return { ok: true, status: 'applied', readback: `${wantDate} ${wantTime}`, diag: after };
+}
 
 (globalThis.__OP_NO_AUTORUN ? null : runLongformBrowser({
   platform: PLATFORM,
