@@ -692,6 +692,11 @@ const coverDialogOpen = (page) =>
       fieldsReport.applied('schedule_at', schedSrc, String(rawBiliSchedule), sf.readback);
     } else {
       warn(STEP, `B站定时发布填写失败（${sf.reason}）→ 交人工，不降级为立即发布`);
+      if (sf.diagDom) {
+        const dj = JSON.stringify(sf.diagDom);
+        for (let i = 0; i < dj.length; i += 3000) warn(STEP, 'B站定时发布失败 DOM 现状[' + i + ']：' + dj.slice(i, i + 3000));
+      }
+
       biliScheduleFailed = true;
       fieldsReport.failed('schedule_at', schedSrc, String(rawBiliSchedule), sf.reason || 'failed', sf.reason || 'schedule_fill_failed');
     }
@@ -1726,10 +1731,107 @@ export async function setBilibiliVideoContentDeclaration(page, value, { step = S
  *   → **留在定时态**（不点「提交投稿」，也绝不点任何发布按钮）。
  * 回读不一致一律如实返回 {ok:false, reason}，调用方记 failed + scheduleFailed（禁止降级为立即发布）。
  */
+/**
+ * 失败取证：把「定时发布」区域的 DOM 现状 dump 出来（开关 / picker / 页面文案）。
+ * 2026-12-31 W2：schedule_picker_not_ready 只有一个 reason 看不出根因 → 附 DOM 现状。
+ */
+async function dumpBiliTimeArea(page) {
+  return page
+    .evaluate(() => {
+      const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+      const q = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return { found: false };
+        const r = el.getBoundingClientRect();
+        return {
+          found: true,
+          cls: String(el.className || '').slice(0, 140),
+          text: clean(el.innerText || el.textContent).slice(0, 160),
+          visible: r.width > 0 && r.height > 0,
+          rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+        };
+      };
+      const body = clean(document.body ? document.body.innerText : '');
+      return {
+        timeContainer: q('.time-container'),
+        timeSwitchWrp: q('.time-switch-wrp'),
+        switchContainer: q('.time-container .switch-container'),
+        switchContainer2: q('.time-switch-wrp .switch-container'),
+        timePicker: q('.time-picker'),
+        dateShow: q('.time-picker p.date-show'),
+        dateShows: [...document.querySelectorAll('.time-picker p.date-show')].map((p) => clean(p.textContent)),
+        selectInputs: [...document.querySelectorAll('.time-picker .bcc-select-input-inner')].map((i) => ({ value: String(i.value || ''), text: clean(i.innerText) })),
+        timeTexts: (body.match(/定时.{0,40}/g) || []).slice(0, 8),
+        pickerHtml: (document.querySelector('.time-picker') || null) ? document.querySelector('.time-picker').outerHTML.slice(0, 6000) : null,
+        navArrows: [...document.querySelectorAll('.time-picker [class*="arrow" i], .time-picker [class*="prev" i], .time-picker [class*="next" i], .time-picker [class*="nav" i]')].slice(0, 20).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { tag: el.tagName, cls: String(el.className || '').slice(0, 100), text: clean(el.textContent || '').slice(0, 24), visible: r.width > 0 && r.height > 0, rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } };
+        }),
+        leafTexts: [...document.querySelectorAll('.time-picker *')].filter((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return false;
+          const t = clean(el.textContent || '');
+          if (!t || t.length > 8) return false;
+          return ![...el.children].some((c) => { const cr = c.getBoundingClientRect(); return cr.width > 0 && cr.height > 0 && clean(c.textContent || '').length > 0; });
+        }).slice(0, 200).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { tag: el.tagName, cls: String(el.className || '').slice(0, 100), text: clean(el.textContent || '').slice(0, 12), rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } };
+        }),
+
+        calendars: [...document.querySelectorAll('[class*="calendar" i], [class*="datepicker" i], [class*="date-picker" i], .bcc-calendar')].map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            tag: el.tagName,
+            cls: String(el.className || '').slice(0, 140),
+            text: clean(el.textContent || '').slice(0, 120),
+            visible: r.width > 0 && r.height > 0,
+            rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+            cells: [...el.querySelectorAll('td, [class*="cell" i], [class*="day" i]')].slice(0, 45).map((c) => {
+              const cr = c.getBoundingClientRect();
+              return {
+                tag: c.tagName,
+                cls: String(c.className || '').slice(0, 90),
+                text: clean(c.textContent || '').slice(0, 12),
+                visible: cr.width > 0 && cr.height > 0,
+              };
+            }),
+          };
+        }).slice(0, 6),
+        timeLikeRows: [...document.querySelectorAll('[class*="time" i]')].slice(0, 20).map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            tag: el.tagName,
+            cls: String(el.className || '').slice(0, 100),
+            text: clean(el.innerText || el.textContent).slice(0, 80),
+            visible: r.width > 0 && r.height > 0,
+          };
+        }),
+      };
+    })
+    .catch(() => null);
+}
+
 export async function fillBilibiliVideoSchedule(page, target, { step = STEP, timeoutMs = 4000, intervalMs = 200 } = {}) {
+  // ── 分钟粒度：B站视频定时面板的**分钟列只有 5 分钟一档** ──
+  //   2026-12-31 W2 live 取证（span.time-picker-panel-select-item）：
+  //     小时列 24 项 00..23（class 含 time-select-disabled 的不可选）/ 分钟列 12 项 00,05,…,55
+  //   → 请求分钟若不是 5 的倍数，平台**根本无法表达**该时刻：向下吸附到最近的 5 分钟槽；
+  //     若吸附后距今不足 6 分钟则改为向上取整（保 ≥5 分钟提前量），并**显式告警**说明被吸附。
+  let mm = Number(target.mm);
+  let snappedFrom = null;
+  if (mm % 5 !== 0) {
+    const down = Math.floor(mm / 5) * 5;
+    const up = down + 5;
+    const nowSh = new Date(Date.now() + 8 * 3600 * 1000);
+    const nowHM = nowSh.getUTCHours() * 60 + nowSh.getUTCMinutes();
+    const candHM = Number(target.hh) * 60 + down;
+    mm = candHM - nowHM < 6 ? up : down;
+    snappedFrom = Number(target.mm);
+    warn(step, 'B站定时分钟粒度只有 5 分钟（平台分钟列只提供 00,05,…,55）→ 请求 ' + target.mm + ' 分已吸附为 ' + String(mm).padStart(2, '0') + ' 分');
+  }
   const wantDate = `${target.y}-${target.mo}-${target.da}`;
   const wantDateAlt = [wantDate, `${target.y}/${target.mo}/${target.da}`, `${Number(target.mo)}月${Number(target.da)}日`];
-  const wantHm = `${target.hh}:${target.mm}`;
+  const wantHm = `${target.hh}:${String(mm).padStart(2, '0')}`;
   const norm = (s) => String(s || '').replace(/\s+/g, '');
 
   const read = () =>
@@ -1737,6 +1839,9 @@ export async function fillBilibiliVideoSchedule(page, target, { step = STEP, tim
       .evaluate(() => {
         const sw = document.querySelector('.time-container .switch-container, .time-switch-wrp .switch-container');
         if (!sw) return null;
+        // ⚠ 2026-12-31 W2 live：定时发布这一行在视口**下方**（y≈1090 > 视口高 1065）→
+        //   不滚进视口就点 → 坐标落在视口外 → 点击落空 → .time-picker 不出现（schedule_picker_not_ready）。
+        sw.scrollIntoView && sw.scrollIntoView({ block: 'center' });
         const r = sw.getBoundingClientRect();
         const boxes = [...document.querySelectorAll('.time-picker .bcc-select-input-inner')].map((i) => String(i.value || '').trim());
         const shows = [...document.querySelectorAll('.time-picker p.date-show')].map((p) => String(p.textContent || '').trim());
@@ -1774,11 +1879,14 @@ export async function fillBilibiliVideoSchedule(page, target, { step = STEP, tim
     await sleep(150);
   }
   if (!on || !on.active || !on.picker || (on.dates || []).length < 2) {
-    return { ok: false, status: 'failed', reason: 'schedule_picker_not_ready', diag: on };
+    return { ok: false, status: 'failed', reason: 'schedule_picker_not_ready', diag: on, diagDom: await dumpBiliTimeArea(page) };
   }
   if (matches(on)) return { ok: true, status: 'applied', readback: `${wantDate} ${wantHm}`, alreadySet: true };
 
   // ── 日期：点开日历（p.date-show 第一个）→ 翻到目标年月 → 点目标日 ──
+  //   2026-12-31 W2 live 取证：B站视频定时面板 = .time-picker
+  //     p.date-show[0] = 日期 / p.date-show[1] = 时刻(HH:MM) / .bcc-select-input-inner = 时区(UTC+08:00)
+  //     月份头文本形如 "2026年12月"；前后月是**图标**（class 含 arrow/left/right，不是 button）。
   const datePt = await page
     .evaluate(() => {
       const el = document.querySelector('.time-picker p.date-show') || document.querySelector('.time-picker .bcc-select-input-inner');
@@ -1791,94 +1899,161 @@ export async function fillBilibiliVideoSchedule(page, target, { step = STEP, tim
   if (!datePt) return { ok: false, status: 'failed', reason: 'schedule_date_control_not_found' };
   await biliClickAt(page, datePt, '打开日期选择器', step);
   await humanDelay(350, 650, step);
-  let dateOk = false;
-  for (let nav = 0; nav < 24; nav++) {
-    const cal = await page
+
+  const monthState = () =>
+    page
       .evaluate(() => {
-        const isVis = (el) => {
-          if (!el) return false;
-          const r = el.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
-        };
-        const cands = [...document.querySelectorAll('[class*="calendar" i], [class*="datepicker" i], [class*="date-picker" i], .bcc-calendar')].filter(isVis);
-        const cal = cands[0] || null;
-        if (!cal) return null;
-        const text = String(cal.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-        const next = [...cal.querySelectorAll('button, [class*="next" i], [class*="arrow" i]')].find((b) => /next|下|›|>/.test(String(b.className || '') + String(b.getAttribute?.('aria-label') || '') + String(b.textContent || '')));
-        const prev = [...cal.querySelectorAll('button, [class*="prev" i], [class*="arrow" i]')].find((b) => /prev|上|‹|</.test(String(b.className || '') + String(b.getAttribute?.('aria-label') || '') + String(b.textContent || '')));
-        const pt = (el) => {
-          if (!el) return null;
-          const r = el.getBoundingClientRect();
-          return r.width > 0 && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null;
-        };
-        return { text, next: pt(next), prev: pt(prev), days: [...cal.querySelectorAll('td, [class*="cell" i], [class*="day" i]')].filter(isVis).map((c) => ({ text: String(c.textContent || '').trim(), disabled: /disabled|other|prev-month|next-month/i.test(String(c.className || '')), pt: pt(c) })) };
+        const isVis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        const pt = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; };
+        const desc = (el) => (String(el.className || '') + ' ' + String(el.getAttribute?.('aria-label') || '') + ' ' + String(el.getAttribute?.('title') || '')).toLowerCase();
+        const scope = [...document.querySelectorAll('.time-picker *')].filter(isVis);
+        const headEl = scope.find((el) => /^\d{4}\s*年\s*\d{1,2}\s*月$/.test(String(el.textContent || '').replace(/\s+/g, ' ').trim()));
+        const head = headEl ? String(headEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+        const m = head.match(/(\d{4})\s*年\s*(\d{1,2})\s*月/);
+        const icons = scope.filter((el) => !el.children.length);
+        const left = icons.find((el) => /left|prev|arrow_l|上一/.test(desc(el)));
+        const right = icons.find((el) => /right|next|arrow_r|下一/.test(desc(el)));
+        return { head, y: m ? Number(m[1]) : 0, mo: m ? Number(m[2]) : 0, left: left ? pt(left) : null, right: right ? pt(right) : null, leftCls: left ? String(left.className || '').slice(0, 90) : null, rightCls: right ? String(right.className || '').slice(0, 90) : null };
       })
       .catch(() => null);
-    if (!cal) break;
-    const flat = norm(cal.text);
-    const ymHit = flat.includes(`${target.y}${target.mo}`) || flat.includes(`${target.y}年${Number(target.mo)}月`) || (flat.includes(target.y) && flat.includes(`${Number(target.mo)}月`));
-    if (!ymHit) {
-      const yNum = Number(target.y);
-      const mNum = Number(target.mo);
-      const curY = Number((flat.match(/(20\d{2})/) || [])[1] || 0);
-      const curM = Number((flat.match(/年\s*(\d{1,2})\s*月/) || flat.match(/(\d{1,2})\s*月/) || [])[1] || 0);
-      const goNext = curY ? curY * 12 + curM < yNum * 12 + mNum : true;
-      const arrow = goNext ? cal.next : cal.prev;
+
+  const dayCells = () =>
+    page
+      .evaluate(() => {
+        const isVis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        const pt = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; };
+        const scope = [...document.querySelectorAll('.time-picker *')].filter(isVis);
+        const cells = scope.filter((el) => /cell|day|date-item|calendar-item|calendar-cell/i.test(String(el.className || '')));
+        const out = [];
+        for (const c of cells) {
+          const t = String(c.textContent || '').replace(/\s+/g, '').trim();
+          if (!/^\d{1,2}$/.test(t)) continue;
+          out.push({ text: t, disabled: /disabled|prev-month|next-month|other-month|outside|forbid/i.test(String(c.className || '')), cls: String(c.className || '').slice(0, 90), pt: pt(c) });
+        }
+        return out;
+      })
+      .catch(() => []);
+
+  let dateOk = false;
+  for (let nav = 0; nav < 24; nav++) {
+    // 目标日期已是面板当前日期（如目标就是今天）→ 不必点日格
+    const stNow = await read();
+    if (stNow && (stNow.dates || []).some((d) => norm(d) === norm(wantDate))) { dateOk = true; break; }
+    const ms = await monthState();
+    if (!ms || !ms.y) break;
+    const targetIdx = Number(target.y) * 12 + Number(target.mo);
+    const curIdx = ms.y * 12 + ms.mo;
+    if (curIdx !== targetIdx) {
+      const arrow = curIdx < targetIdx ? ms.right : ms.left;
       if (!arrow) break;
-      await biliClickAt(page, arrow, goNext ? '日期选择器下一月' : '日期选择器上一月', step);
-      await humanDelay(250, 450, step);
+      await biliClickAt(page, arrow, curIdx < targetIdx ? '日期选择器下一月' : '日期选择器上一月', step);
+      await humanDelay(300, 600, step);
       continue;
     }
-    const dayHit = cal.days.find((d) => d.pt && !d.disabled && d.text === String(Number(target.da)));
+    const cells = await dayCells();
+    const want = String(Number(target.da));
+    const dayHit = cells.find((c) => !c.disabled && c.text === want);
     if (!dayHit) break;
-    await biliClickAt(page, dayHit.pt, `选择日期 ${target.y}-${target.mo}-${target.da}`, step);
-    await humanDelay(350, 650, step);
-    dateOk = true;
+    await biliClickAt(page, dayHit.pt, '选择日期 ' + target.y + '-' + target.mo + '-' + target.da, step);
+    await humanDelay(450, 800, step);
+    const st2 = await read();
+    dateOk = !!(st2 && (st2.dates || []).some((d) => norm(d) === norm(wantDate)));
     break;
   }
-  if (!dateOk) return { ok: false, status: 'failed', reason: 'schedule_date_pick_failed', diag: await read() };
+  if (!dateOk) return { ok: false, status: 'failed', reason: 'schedule_date_pick_failed', diag: await read(), diagDom: await dumpBiliTimeArea(page) };
+  if (!dateOk) return { ok: false, status: 'failed', reason: 'schedule_date_pick_failed', diag: await read(), diagDom: await dumpBiliTimeArea(page) };
 
-  // ── 时 / 分：点开 bcc 下拉 → 选 li.bcc-option（文本 == 两位数字/去零数字）──
-  const pickFromBox = async (boxIndex, wantedTexts, label) => {
-    const pt = await page
-      .evaluate((idx) => {
-        const el = [...document.querySelectorAll('.time-picker .bcc-select-input-inner')][idx];
+  // ── 时 / 分：B站视频的时间**不是** bcc-select 下拉 ──
+  //   2026-12-31 W2 live 取证（diagDom）：.time-picker 里 p.date-show 有**两个** → [日期 "2026-12-31", 时间 "04:59"]；
+  //   .bcc-select-input-inner 只有一个 → 那是**时区**（UTC+08:00），不是时/分。
+  //   → 时间走「第二个 p.date-show」触发器，点开后按文本选时/分。
+  const pickTimeByShow = async () => {
+    const trig = await page
+      .evaluate(() => {
+        const shows = [...document.querySelectorAll('.time-picker p.date-show')];
+        const el = shows.find((p) => /^\d{1,2}:\d{2}$/.test(String(p.textContent || '').trim())) || shows[1];
         if (!el) return null;
         el.scrollIntoView && el.scrollIntoView({ block: 'center' });
         const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null;
-      }, boxIndex)
+        if (r.width <= 0 || r.height <= 0) return null;
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, text: String(el.textContent || '').trim() };
+      })
       .catch(() => null);
-    if (!pt) return false;
-    await biliClickAt(page, pt, label, step);
-    await humanDelay(300, 550, step);
-    const optPt = await page
-      .evaluate((wanted) => {
-        const isVis = (el) => {
-          const r = el.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
-        };
-        const opts = [...document.querySelectorAll('li.bcc-option, .bcc-select-popup li, [class*="bcc-dropdown" i] li, [class*="popup" i] li')].filter(isVis);
-        for (const w of wanted) {
-          const hit = opts.find((o) => String(o.textContent || '').trim() === w || String(o.textContent || '').trim() === String(Number(w)));
-          if (hit) {
-            hit.scrollIntoView && hit.scrollIntoView({ block: 'center' });
-            const r = hit.getBoundingClientRect();
-            return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    if (!trig) return { ok: false, reason: 'schedule_time_trigger_not_found' };
+    await biliClickAt(page, trig, '打开定时时间选择器', step);
+    await humanDelay(500, 900, step);
+
+    // 时刻面板结构（2026-12-31 W2 live 取证）：span.time-picker-panel-select-item 分**两列**
+    //   · 小时列 24 项 00..23（class 含 time-select-disabled 的不可选；time-selected = 当前值）
+    //   · 分钟列 12 项 00,05,…,55（**平台只有 5 分钟粒度**）
+    // 按 x 坐标聚类分列（不依赖父节点结构，两种 DOM 变体都适用）。
+    const dumpCols = () =>
+      page
+        .evaluate(() => {
+          const isVis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+          const items = [...document.querySelectorAll('[class*="time-picker-panel-select-item"]')].filter(isVis);
+          const byX = new Map();
+          for (const el of items) {
+            const r = el.getBoundingClientRect();
+            const k = Math.round(r.x / 8) * 8;
+            if (!byX.has(k)) byX.set(k, []);
+            byX.get(k).push({
+              text: String(el.textContent || '').replace(/\s+/g, '').trim(),
+              disabled: /disabled|forbid/i.test(String(el.className || '')),
+              selected: /selected/i.test(String(el.className || '')),
+              cls: String(el.className || '').slice(0, 90),
+              rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+            });
           }
-        }
-        return null;
-      }, wantedTexts)
-      .catch(() => null);
-    if (!optPt) return false;
-    await biliClickAt(page, optPt, `${label} 选择`, step);
-    await humanDelay(300, 550, step);
-    return true;
+          const cols = [...byX.values()].sort((a, b) => b.length - a.length);
+          const hourCol = cols.find((c) => c.length >= 20) || cols[0] || [];
+          const minCol = cols.find((c) => c !== hourCol && c.length > 0) || [];
+          const showEl = document.querySelector('.time-picker p.time-picker-show');
+          return { hourCol, minCol, show: showEl ? String(showEl.textContent || '').trim() : null, itemCount: items.length };
+        })
+        .catch(() => ({ hourCol: [], minCol: [], show: null, itemCount: 0 }));
+
+    const clickCol = async (col, want, label) => {
+      const wantTxt = String(want).padStart(2, '0');
+      const hit =
+        col.find((o) => !o.disabled && o.text === wantTxt) ||
+        col.find((o) => !o.disabled && o.text === String(Number(wantTxt)));
+      if (!hit) return false;
+      const c = await biliClickAt(page, { x: hit.rect.x + hit.rect.w / 2, y: hit.rect.y + hit.rect.h / 2, w: hit.rect.w, h: hit.rect.h }, label + ' ' + wantTxt, step);
+      if (!c || !c.ok) return false;
+      await humanDelay(400, 800, step);
+      return true;
+    };
+
+    let cols = await dumpCols();
+    if (!cols.itemCount) return { ok: false, reason: 'schedule_time_panel_not_found', dump: cols };
+    const hourOk = await clickCol(cols.hourCol, target.hh, '选择定时小时');
+    if (!hourOk) return { ok: false, reason: 'schedule_hour_pick_failed', dump: cols };
+    cols = await dumpCols();
+    if (!cols.itemCount) {
+      // 点完小时后面板可能收起 → 再点一次时刻触发器把面板叫回来
+      const trig2 = await page
+        .evaluate(() => {
+          const shows = [...document.querySelectorAll('.time-picker p.date-show')];
+          const el = shows.find((p) => /^\d{1,2}:\d{2}$/.test(String(p.textContent || '').trim())) || shows[1];
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+        })
+        .catch(() => null);
+      if (trig2) {
+        await biliClickAt(page, trig2, '重新打开定时时间选择器', step);
+        await humanDelay(500, 900, step);
+        cols = await dumpCols();
+      }
+    }
+    const minOk = await clickCol(cols.minCol, mm, '选择定时分钟');
+    if (!minOk) return { ok: false, reason: 'schedule_minute_pick_failed', dump: cols };
+    return { ok: true, dump: cols };
   };
-  const hourOk = await pickFromBox(1, [target.hh, String(Number(target.hh)), `${target.hh}时`, `${Number(target.hh)}时`], '选择小时');
-  const minOk = await pickFromBox(2, [target.mm, String(Number(target.mm)), `${target.mm}分`, `${Number(target.mm)}分`], '选择分钟');
-  if (!hourOk || !minOk) {
-    return { ok: false, status: 'failed', reason: !hourOk ? 'schedule_hour_pick_failed' : 'schedule_minute_pick_failed', diag: await read() };
+  const tp = await pickTimeByShow();
+  if (!tp.ok) {
+    return { ok: false, status: 'failed', reason: tp.reason, diag: await read(), diagDom: await dumpBiliTimeArea(page) };
   }
 
   const after = await read();
@@ -1894,6 +2069,9 @@ export async function verifyBilibiliVideoSchedule(page, { step = STEP, timeoutMs
       .evaluate(() => {
         const sw = document.querySelector('.time-container .switch-container, .time-switch-wrp .switch-container');
         if (!sw) return null;
+        // ⚠ 2026-12-31 W2 live：定时发布这一行在视口**下方**（y≈1090 > 视口高 1065）→
+        //   不滚进视口就点 → 坐标落在视口外 → 点击落空 → .time-picker 不出现（schedule_picker_not_ready）。
+        sw.scrollIntoView && sw.scrollIntoView({ block: 'center' });
         const r = sw.getBoundingClientRect();
         const boxes = [...document.querySelectorAll('.time-picker .bcc-select-input-inner')].map((i) => String(i.value || '').trim());
         const shows = [...document.querySelectorAll('.time-picker p.date-show')].map((p) => String(p.textContent || '').trim());

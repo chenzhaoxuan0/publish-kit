@@ -220,14 +220,14 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "v2.7.0：具体时刻字符串 → 真填写（开定时开关 → 设日期时间 → 回读 → 留在定时态，交人工点「定时发布」）；true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验；strict skip-unset。",
+      "note": "v2.7.0：具体时刻字符串 → 真填写（开定时开关 → .time-picker 选日期 → 时刻面板点小时列/分钟列 → 回读 → 留在定时态，交人工点「提交投稿」）；true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验；strict skip-unset。分钟粒度 5 分钟（见 schedule_window）。",
       "required_tier": "optional",
       "schedule_window": {
         "min_ahead_minutes": 5,
         "max_ahead_minutes": 21600,
-        "step_minutes": 1,
+        "step_minutes": 5,
         "evidence": "page_copy",
-        "note": "页面文案/实测：定时发布可选时刻须晚于当前时间 5 分钟以上、不超过 15 天（.time-container .switch-container + .time-picker，div-picker）"
+        "note": "页面文案/实测：定时发布可选时刻须晚于当前时间 5 分钟以上、不超过 15 天（.time-container .switch-container + .time-picker）；2026-12-31 W2 live 取证：.time-picker 时刻面板 = span.time-picker-panel-select-item 两列 —— 小时列 24 项 00..23、分钟列 12 项 00,05,…,55 → **分钟只有 5 分钟粒度**，非 5 整倍的请求分钟由驱动向下吸附（不足 6 分钟提前量时向上取整）并告警"
       }
     },
     "dynamic_text": {
