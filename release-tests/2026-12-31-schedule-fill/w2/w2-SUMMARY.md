@@ -58,7 +58,8 @@
 ## 5. 提交
 
 - 外层 operation 仓（本分支 `chenzhaoxuan0/pk27-schedule-b`，**不 push**）：`13a1360` 契约层 → `b2ed1ca` B站 → `4c41974` 知乎 → `1683cb1` X → `26c5b7c` YouTube → `3aebb55` schema → `d849123` 既有测试适配 → `4a698c5` 知乎取证/B站 clickVerified/任务C 结论回填。
-- 嵌套仓 `06_tools/publish-kit`（分支 `pk27-schedule-b`）：代码导出 + README/CHANGELOG/SKILL/commands/example + 版本 2.7.0 + 本证据目录。
+- 外层续作：`4a698c5`（知乎取证多信号 + B站 clickVerified + 任务C 结论回填）→ `b7b2e42`（字段级 status 回到 SSOT 词汇）。
+- 嵌套仓 `06_tools/publish-kit`（分支 `pk27-schedule-b`）：`0003586` —— 代码导出 + README/CHANGELOG/SKILL/commands/example + 版本 2.7.0 + 本证据目录。
 
 ## 6. 红线自检
 
