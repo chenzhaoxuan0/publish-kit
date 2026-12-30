@@ -1,6 +1,6 @@
 # publish-kit
 
-[![Version](https://img.shields.io/badge/version-2.5.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.6.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](package.json)
 [![Targets](https://img.shields.io/badge/targets-19%20auto%20%2B%203%20manual-orange.svg)](docs/capability-matrix.md)

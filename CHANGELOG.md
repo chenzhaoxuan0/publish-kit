@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-30
+
+本版为上游备料前置（Upstream Prep）与 SSOT v2.6 扩展版本，新增离线 `spec` / `prep` / `count` CLI、自动生成备料参考文档与 CI 漂移门禁，并回填 7 项实站只读核验结果。默认浏览器仍为 `ego-lite`，可选 Chrome 159 人工交接通道保持不变；所有通道仍停在发布按钮前由本人确认。
+
+### 新增与改进
+
+- **SSOT v2.6 扩展（22 个活跃目标）**：全量补充 `required_tier`、`required_when`、四类字数计量单位（`unit`）、`assets.cover_spec` 与 `media_behaviors`；`registry`、`bundle-validator` 与 `init` 全面收敛至 SSOT，移除硬编码特判。
+- **离线备料 CLI（`spec` / `prep` / `count`）**：
+  - `publish-kit spec <target|csv> --json`：输出精简上游备料视图（封面规格、硬上限、分级字段与待核验标注）。
+  - `publish-kit prep --targets <csv> [--mode min|recommended|full] [--override <path>] [--emit-bundle <path>]`：求解跨目标最严字数/格式约束与 Greedy Set Cover 最小封面比例集合；`--override` 守卫仅允许收窄约束；`--emit-bundle` 可直接产出 `publish.json` v2 骨架。
+  - `publish-kit count --target <id> (--file <path> | --text <str>)`：按 SSOT 真实计量单位（`code_points` / `utf16_units` / `utf8_bytes` / `x_weighted`）统计字数并检测禁用字符。
+- **渐进式披露 Skill 升级与 `check:prep` 门禁**：`skills/publish-kit/SKILL.md` 新增 Step 0 上游备料入口；新增自动生成的 `skills/publish-kit/references/upstream-prep.md` 与 `gen:prep` / `check:prep` 脚本，防止与 SSOT 漂移。
+
+### 实站核验回填与修复
+
+- **7 项只读实站核验回填与缺陷修复**：
+  - `douyin.image`：`TITLE_MAX` 由 `30` 修正为 `20`。
+  - `bilibili.video`：确认 `4:3 + 16:9` 双封面槽。
+  - `douyin.video`：补充双封面槽说明。
+  - `toutiao.article`：封面推荐 `4:3`、`20MB`，`title.min_len=2`。
+  - `weibo.article`：封面建议 `16:9`、`20MB`，移出 `webp`。
+  - `weibo.video`：确认支持 `16:9` 封面。
+  - `bilibili.article`：封面 `≥600×336`，移出 `webp`。
+  - `zhihu.pin`：确认支持 GIF 图片。
+  - `youtube.video`：缩略图上限修正为 `50 MiB`（保留 `2 MiB` 兼容告警），新增 `tags ≤500` 字符校验。
+  - `shipinhao.video`：4:3 分享封面槽显式标注 `pending_live_verify`。
+- **修复 `secret-scanner.mjs` 误报**：在 git worktree 下 `.git` 为文本指针文件时跳过扫描，避免误报。
+
 ## [2.5.0] - 2026-12-29
 
 本版汇总自 2.3.4 以来的改动。默认浏览器仍为 `ego-lite`，Chrome 159 可选。两种浏览器都停在发布前，由本人核对并决定是否发布。

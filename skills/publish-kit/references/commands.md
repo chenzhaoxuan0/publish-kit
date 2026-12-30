@@ -1,4 +1,4 @@
-# publish-kit v2.5.0 命令速查
+# publish-kit v2.6.0 命令速查
 
 ## 统一 CLI：`bin/publish-kit.mjs`
 
