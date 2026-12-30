@@ -161,8 +161,15 @@
       "type": "string",
       "nullable": true,
       "readback": true,
-      "note": "Wave 5A-1 offline implemented (Wave 4P-3 probed): readonly_verify runs cancel-only verifyDouyinSchedule (restores 立即发布); real future timestamps stay blocked per WP0 safety. Strict skip-unset.",
-      "required_tier": "optional"
+      "note": "v2.7.0 W1-③: 具体时刻 → 真填写（fill+readback，停在「定时发布」按钮前交人工点；Wave 6A-fix D1：定时须在 /poster/ 封面路由之前跑）；true / readonly_verify / verified_readonly → cancel-only verifyDouyinSchedule 只读校验（恢复立即发布）；缺省 / false → skip-unset。",
+      "required_tier": "optional",
+      "schedule_window": {
+        "min_ahead_minutes": 120,
+        "max_ahead_minutes": 20160,
+        "step_minutes": 1,
+        "evidence": "page_copy",
+        "note": "页面文案「支持2小时后及14天内的定时发布」（2026-11-14 实测）"
+      }
     },
     "cover": {
       "status": "optional",
@@ -371,15 +378,15 @@
     },
     {
       "id": "schedule_at",
-      "label": "发布时间（定时发布，cancel-only 校验）",
+      "label": "发布时间（定时发布，真填写）",
       "type": "label.radio-d4zkru + .date-picker-ioPchj + .semi-datepicker",
       "location": "发布设置区",
       "field": "fields.schedule_at",
       "status": "supported",
       "skip_unset": "✅ 严格 skip-unset",
       "skip_unset_verified": true,
-      "verified_round": "Wave 4P-3",
-      "notes": "Wave 5A-1 offline implemented: readonly_verify 走共享 verifyDouyinSchedule 恢复立即发布；真实未来时间戳仍按 WP0 阻断；待 r20-02 live 验收"
+      "verified_round": "pk27-live",
+      "notes": "fill+readback，停在确认前"
     },
     {
       "id": "official_activity",

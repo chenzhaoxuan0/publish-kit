@@ -67,7 +67,7 @@ import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/dri
 import { selectTopics, recordTopicReadback } from '../lib/douyin-topics.mjs';
 import { selectMusic, readApplied, closeMusicPanel } from '../lib/douyin-music.mjs';
 import { selectAlbum, assertAlbum } from '../lib/douyin-album.mjs';
-import { resolveScheduleAt } from '../lib/douyin-schedule.mjs';
+import { fillDouyinSchedule, resolveScheduleAt } from '../lib/douyin-schedule.mjs';
 import { closeSyncPublishSwitch, readDouyinPublishRadios, setDouyinVisibilityRadio, setDouyinDownloadRadio, setDouyinLocationSelect } from '../lib/form-controls.mjs';
 import { verifyDouyinSchedule, editDouyinImageCover } from '../lib/form-controls.mjs';
 
@@ -151,7 +151,17 @@ runDriver(async () => {
   const isScheduleReadonlyVerify =
     rawScheduleSpec === true || /^(readonly_verify|verified_readonly)$/i.test(String(rawScheduleSpec || '').trim());
   const scheduleSpec = isScheduleReadonlyVerify ? '' : String(rawScheduleSpec || '').trim();
-  const scheduleAt = scheduleSpec ? resolveScheduleAt(scheduleSpec) : null;
+  // 窗口校验提前做（开页面前就能判越界）；**不抛错中断驱动** —— 越界要记 failed 并交人工，
+  //   绝不静默降级为立即发布（v2.7.0 W1-③）。
+  let scheduleAt = null;
+  let scheduleResolveErr = null;
+  if (scheduleSpec) {
+    try {
+      scheduleAt = resolveScheduleAt(scheduleSpec, { now: new Date(), minAheadMin: 120, maxAheadMin: 20160 });
+    } catch (e) {
+      scheduleResolveErr = e;
+    }
+  }
   const statelessMode = Boolean(args.stateless) || cfg.isStateless();
   // 合集：**显式值才动**（R11 选择性执行收敛）：publish.json/命令行没给 = 不再回退 config
   // 自动选合集（旧兜底让「上游删字段=关字段」失效，R10 code-audit F-2）。
@@ -958,19 +968,42 @@ runDriver(async () => {
   }
 
   // ── 8.45 定时发布（Wave 6A-fix D1：先于 /poster/ 封面编辑运行，避免跨路由后设置区 DOM 未水合导致 datetime_input_not_shown）──
+  //   v2.7.0 W1-③：具体时刻 → **真填写**（复用 lib/douyin-schedule.mjs 的 resolveScheduleAt + selectSchedule）；
+  //   readonly_verify → 旧版 cancel-only 只读校验；缺省 / false → 零触碰。
   let scheduleVerifyRes = null;
+  let scheduleFillRes = null;
+  const scheduleRequested = Boolean(scheduleSpec);
   if (isScheduleReadonlyVerify) {
     scheduleVerifyRes = await verifyDouyinSchedule(page, { step: STEP });
     if (!scheduleVerifyRes.ok) {
       warn(STEP, `图文定时发布只读校验未通过：${scheduleVerifyRes.reason || 'unknown'}`);
     }
-  }
-  const scheduleBlocked = Boolean(scheduleSpec || scheduleAt);
-  if (scheduleBlocked) {
-    warn(
-      STEP,
-      `douyin.image 不支持定时发布（scheduleAt=${scheduleSpec || scheduleAt?.target}）—— 已阻止定时操作，不会立即发布`
-    );
+  } else if (scheduleSpec) {
+    if (scheduleResolveErr) {
+      // 窗口越界（<2h / >14d）或格式错 → 记 failed；表单保持「立即发布」但**绝不自动发布**
+      scheduleFillRes = {
+        ok: false,
+        set: false,
+        value: '',
+        target: null,
+        code: scheduleResolveErr.code || 'schedule_parse_failed',
+        reason: scheduleResolveErr.message,
+      };
+      warn(STEP, `定时发布时刻不可用：${scheduleResolveErr.message} —— 不降级为立即发布，交人工处理`);
+    } else {
+      scheduleFillRes = await fillDouyinSchedule(page, scheduleSpec, {
+        step: STEP,
+        now: new Date(),
+        minAheadMin: 120,
+        maxAheadMin: 20160,
+        resolved: scheduleAt,
+      });
+      if (scheduleFillRes.ok) {
+        log(STEP, `定时发布已填入「${scheduleFillRes.target}」并回读一致（${scheduleFillRes.minutesAhead} 分钟后）→ 停在「定时发布」按钮前交人工点`);
+      } else {
+        warn(STEP, `定时发布时间没设上：${scheduleFillRes.reason} —— 请人工在页面里设置（**不会降级为立即发布**）`);
+      }
+    }
   }
 
   // ── 8.48 Wave 5A-1：图文编辑封面（独立路由 /publish/poster/，严格 skip-unset）────
@@ -1069,11 +1102,13 @@ runDriver(async () => {
   console.log('');
   console.log('════════════════════════════════════════');
   console.log(
-    scheduleBlocked
-      ? 'STATUS: 已阻止定时发布并停在「发布」前，等待用户人工处理'
-      : autoPublish
-        ? 'STATUS: 准备自动提交发布'
-        : 'STATUS: 已停在「发布」前，等待用户人工点击'
+    scheduleFillRes && !scheduleFillRes.ok
+      ? 'STATUS: 定时排期失败（不降级为立即发布），停在「发布」前等待用户人工处理'
+      : scheduleRequested
+        ? 'STATUS: 定时发布已填入，停在「定时发布」前等待用户人工点击'
+        : autoPublish
+          ? 'STATUS: 准备自动提交发布'
+          : 'STATUS: 已停在「发布」前，等待用户人工点击'
   );
   console.log(`  spaceId : ${task.spaceId}`);
   // ── 结构化结果（编排层直接读这个文件）─────────────────
@@ -1087,11 +1122,17 @@ runDriver(async () => {
       attempt: job.attempt,
       input_digest: job.input_digest,
       slot: args.slot || 'douyin',
-      endpoint: autoPublish && !scheduleBlocked ? 'auto_publish' : 'handoff',
+      endpoint: autoPublish && !scheduleRequested ? 'auto_publish' : 'handoff',
       space_id: task.spaceId,
     });
   }
-  result({ spaceId: task.spaceId, spaceName, status: 'ready' });
+  result({
+    spaceId: task.spaceId,
+    spaceName,
+    status: 'ready',
+    scheduleSet: Boolean(scheduleFillRes && scheduleFillRes.ok),
+    scheduleFailed: Boolean(scheduleFillRes && !scheduleFillRes.ok),
+  });
   console.log(`  空间    : ${spaceName}`);
   console.log(`  截图    : ${shotPath}`);
   console.log(`  「发布」按钮: ${pub ? `存在（未点击，w=${pub.w}）` : '未找到'}`);
@@ -1177,8 +1218,12 @@ runDriver(async () => {
         } else {
           fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', String(rawScheduleSpec), scheduleVerifyRes?.reason || 'verify_failed');
         }
-      } else if (scheduleBlocked) {
-        fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', scheduleSpec || scheduleAt?.target, 'schedule_blocked_unsupported');
+      } else if (scheduleRequested) {
+        if (scheduleFillRes?.ok) {
+          fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', scheduleFillRes.target, scheduleFillRes.value);
+        } else {
+          fieldsReport.failed('schedule_at', job?.field_sources?.schedule_at || 'args', scheduleFillRes?.target || scheduleSpec, scheduleFillRes?.value || null, scheduleFillRes?.code || 'schedule_fill_failed');
+        }
       } else {
         fieldsReport.skippedUnset('schedule_at', 'unset');
       }
@@ -1196,7 +1241,8 @@ runDriver(async () => {
     },
   });
 
-  if (scheduleBlocked) {
+  if (scheduleRequested && !(scheduleFillRes && scheduleFillRes.ok)) {
+    // 排期失败 → publish-commit 的 scheduleFailed 闸门：禁止降级为立即发布，交还人工处理
     await commitPublish(page, {
       platform: 'douyin',
       step: STEP,
@@ -1213,6 +1259,13 @@ runDriver(async () => {
       log,
       warn,
     });
+  } else if (scheduleRequested) {
+    // 定时稿已填入 → 交人工点最后的「定时发布」（红线：绝不自动点定时发布的最终提交）
+    finish('ready', { handoff: true, scheduleSet: true }, true);
+    if (handoff) {
+      await task.handOff();
+      console.log('已交还浏览器控制权（task.handOff）。请在 ego lite 窗口里点「定时发布」。');
+    }
   } else if (autoPublish) {
     await waitForCommitSlot(args.commitAt, { step: STEP, log });
     await commitPublish(page, {

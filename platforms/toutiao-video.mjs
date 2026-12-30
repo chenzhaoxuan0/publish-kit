@@ -63,6 +63,7 @@ import { assertNotRepeated, handoffPending, allowRepeatFlag } from '../lib/ledge
 import { loadDriverJob, writeIntentAtomic, createFieldsReport } from '../lib/driver-contract.mjs';
 import { risk } from '../lib/slot-report.mjs';
 import { clickVerified } from '../lib/click.mjs';
+import { classifyScheduleSpec, fillToutiaoSchedule, SCHEDULE_MODE } from '../lib/toutiao-schedule.mjs';
 
 const STEP = 'toutiao-video';
 
@@ -1401,17 +1402,7 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
     logFn: (_step, msg) => log(STEP, msg),
   });
 
-  // ── 9.6 定时发布（Wave 4C：封面就绪后取消式只读校验，绝不点确认）──
-  if (scheduleWanted === undefined || scheduleWanted === null || String(scheduleWanted).trim() === '') {
-    fieldsReport.skippedUnset('schedule_at', 'unset');
-  } else {
-    await verifyToutiaoVideoScheduleCancel(page, {
-      fieldsReport,
-      srcOf,
-      warnFn: (m) => warn(STEP, m),
-      logFn: (_step, msg) => log(STEP, msg),
-    });
-  }
+  // ── 9.6 定时发布：**已挪到第 11 步之后**（真填写要留下打开的定时弹窗，不能挡着后面的合集点击）──
 
   // ── 10. 「生成图文」只读观察（激励类，绝不能写）────────────────────
   const gen = await page
@@ -1459,6 +1450,41 @@ export async function applyCover(page, coverFile, { fieldsReport, srcOf, warnFn 
   if (biz.expandLink) {
     warn(STEP, '检测到「扩展链接」入口 → 不碰（低价值 + 未探），保持平台默认');
     fieldsReport.skippedUnset('expand_link', 'unset');
+  }
+
+  // ── 11.5 定时发布（v2.7.0 W1-②：三分支；具体时刻 → 真填写 + 回读，**停在弹窗确认前**）──
+  //    · 具体时刻字符串 → 真填写（选日/时/分 → 回读平台自己的时间显示）→ 弹窗留在页面上，交人工点确认
+  //    · true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验
+  //    · 缺省 / false → skip-unset（零触碰）
+  const toutiaoSchedMode = classifyScheduleSpec(scheduleWanted).mode;
+  if (toutiaoSchedMode === SCHEDULE_MODE.READONLY) {
+    await verifyToutiaoVideoScheduleCancel(page, {
+      fieldsReport,
+      srcOf,
+      warnFn: (m) => warn(STEP, m),
+      logFn: (_step, msg) => log(STEP, msg),
+    });
+  } else if (toutiaoSchedMode === SCHEDULE_MODE.FILL) {
+    const fr = await fillToutiaoSchedule(page, String(scheduleWanted), {
+      kind: 'video',
+      step: STEP,
+      now: new Date(),
+      minAheadMin: 120,
+      maxAheadMin: 10080,
+    });
+    if (fr.ok) {
+      log(
+        STEP,
+        `定时发布已选好「${fr.target}」并回读一致（${fr.minutesAhead} 分钟后）→ 弹窗确认按钮按红线未点，请人工点「定时发布」确认`
+      );
+      if (fieldsReport) fieldsReport.applied('schedule_at', srcOf('schedule_at'), fr.target, fr.value);
+    } else {
+      warn(STEP, `定时发布时间没设上：${fr.reason} —— 请人工在页面里设置（**不会降级为立即发布**）`);
+      if (fieldsReport)
+        fieldsReport.failed('schedule_at', srcOf('schedule_at'), fr.target || String(scheduleWanted), fr.value || null, fr.code || 'schedule_fill_failed');
+    }
+  } else {
+    fieldsReport.skippedUnset('schedule_at', 'unset');
   }
 
   // ── 12. 契约：停在「发布」前 ────────────────────────────────────────

@@ -44,6 +44,7 @@ import { runLongformBrowser } from '../lib/longform-browser.mjs';
 import { pasteLongformBody, findLeafByText, findSmallestByText, setAiDeclarationByText, detectBusinessField } from '../lib/longform-images.mjs';
 import { log, warn, humanDelay, abs, pickFileWithRetry, slash } from '../lib/runtime.mjs';
 import { clickVerified } from '../lib/click.mjs';
+import { classifyScheduleSpec, fillToutiaoSchedule, SCHEDULE_MODE } from '../lib/toutiao-schedule.mjs';
 import {
   setToutiaoLocation,
   clearToutiaoLocation,
@@ -916,48 +917,7 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     if (posField.found && fieldsReport) fieldsReport.skippedUnset('location', 'unset');
   }
 
-  // ── 定时发布（T10）：**永不自动设未来时间**（round1 只验证控件可打开，owner 决策未决）──
-  //    · args.scheduleAt 给值 → 明确拒绝 + 提示人工；
-  //    · args.verifySchedule=true → 只读校验（含封面必填门槛绕行：切「无封面」→ 弹窗读默认
-  //      时间 → Esc → 封面还原；全程不点「预览并定时发布」）。
-  const rawScheduleAt = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
-  if (rawScheduleAt !== undefined && rawScheduleAt !== '' && rawScheduleAt !== false) {
-    warn(
-      STEP,
-      '头条 schedule_at 收到了值，但**定时发布到未来时间 = owner 决策项**（round1 只验证弹窗可打开，未验证设值/提交）→ 不设时间。' +
-        '要真定时请在 ego lite 窗口里人工点「定时发布」设置。'
-    );
-    // R9 D-11b：值分支此前只在 args.verifySchedule 时才做只读校验，而 submit 管道不注入该 arg
-    //   → 「只读校验」从未真正执行（R9 case 11 实测：清单 reason 命中但无 verify 日志）。
-    //   修正：只要收到 schedule_at 值就**总是**做只读校验（弹窗开后 Esc、封面还原，
-    //   绝不设时间、绝不点「预览并定时发布」），并把校验结果如实并进清单 reason。
-    let verifyNote = '';
-    try {
-      const sv = await verifyToutiaoSchedule(page, { step: STEP });
-      verifyNote = sv.ok
-        ? `verify_ok（默认时间：${String(sv.defaultAt || '').slice(0, 40)}，已取消还原${sv.gateBlocked ? '，封面门槛绕行' : ''}）`
-        : `verify_failed：${sv.why || 'unknown'}`;
-      log(STEP, sv.ok ? `定时弹窗只读校验 ✓（默认时间：${sv.defaultAt.slice(0, 60)}）` : `定时弹窗只读校验没过：${sv.why}`);
-    } catch (e) {
-      verifyNote = `verify_failed：${String((e && e.message) || e).slice(0, 120)}`;
-      warn(STEP, `定时弹窗只读校验异常：${verifyNote}`);
-    }
-    if (fieldsReport) fieldsReport.unverified('schedule_at', job?.field_sources?.schedule_at || 'args', rawScheduleAt, 'schedule_needs_owner_decision（' + verifyNote + '）');
-  } else if (args.verifySchedule) {
-    const sv = await verifyToutiaoSchedule(page, { step: STEP });
-    if (sv.ok) {
-      log(
-        STEP,
-        `定时发布只读校验 ✓${sv.gateBlocked ? '（封面门槛绕行：默认单图被拦 → 切「无封面」→ 弹窗出现）' : ''} 默认时间「${sv.defaultAt.slice(0, 60)}」→ Esc 关闭、封面还原。全程未点「预览并定时发布」`
-      );
-      if (fieldsReport) fieldsReport.applied('schedule_at', 'verify_only', 'control_opens', 'verified');
-    } else {
-      warn(STEP, `定时发布只读校验没过：${sv.why} —— 请人工在页面里核对封面/定时状态`);
-      if (fieldsReport) fieldsReport.unverified('schedule_at', 'verify_only', 'control_opens', sv.why || 'verify_failed');
-    }
-  } else {
-    if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
-  }
+  // ── 定时发布：**已挪到本函数最后**（v2.7.0 W1-② 真填写要留下打开的定时弹窗，不能挡着后面的合集/声明点击）──
 
   // ── 合集（Wave 5B，显式传值才动；未命中如实报 collection_not_found）──
   const wantCollection = String(args.collection ?? job?.fields?.collection ?? '').trim();
@@ -1048,6 +1008,53 @@ async function afterBody({ page, args, job, fieldsReport, STEP }) {
     // 旧提示「未检测到复选框」会误导人工去找一个不存在的勾。
     log(STEP, '未检测到「发布得更多收益/同时发布微头条」复选框（当前版页面无此控件；广告位是 radio「投放广告赚收益」，默认「不投放广告」—— 只读观察，不改）');
     if (fieldsReport) fieldsReport.skippedUnset('crosspost_weitoutiao', 'not_present');
+  }
+
+  // ── 定时发布（v2.7.0 W1-②：三分支；具体时刻 → 真填写 + 回读，**停在弹窗确认前**）──
+  //    · 具体时刻字符串 → 真填写（选日/时/分 → 回读平台自己的时间显示）→ 弹窗留在页面上，交人工点确认
+  //    · true / readonly_verify / verified_readonly → 旧版 cancel-only 只读校验（含封面门槛绕行）
+  //    · 缺省 / false → skip-unset（零触碰）
+  const rawScheduleAt = args.scheduleAt !== undefined ? args.scheduleAt : job?.fields?.schedule_at;
+  const toutiaoArticleSchedMode = classifyScheduleSpec(rawScheduleAt).mode;
+  if (toutiaoArticleSchedMode === SCHEDULE_MODE.READONLY || args.verifySchedule) {
+    const sv = await verifyToutiaoSchedule(page, { step: STEP });
+    if (sv.ok) {
+      log(
+        STEP,
+        `定时发布只读校验 ✓${sv.gateBlocked ? '（封面门槛绕行：默认单图被拦 → 切「无封面」→ 弹窗出现）' : ''} 默认时间「${sv.defaultAt.slice(0, 60)}」→ Esc 关闭、封面还原。全程未点「预览并定时发布」`
+      );
+      if (fieldsReport) fieldsReport.applied('schedule_at', 'verify_only', 'control_opens', 'verified');
+    } else {
+      warn(STEP, `定时发布只读校验没过：${sv.why} —— 请人工在页面里核对封面/定时状态`);
+      if (fieldsReport) fieldsReport.unverified('schedule_at', 'verify_only', 'control_opens', sv.why || 'verify_failed');
+    }
+  } else if (toutiaoArticleSchedMode === SCHEDULE_MODE.FILL) {
+    const fr = await fillToutiaoSchedule(page, String(rawScheduleAt), {
+      kind: 'article',
+      step: STEP,
+      now: new Date(),
+      minAheadMin: 120,
+      maxAheadMin: 10080,
+    });
+    if (fr.ok) {
+      log(
+        STEP,
+        `定时发布已选好「${fr.target}」并回读一致（${fr.minutesAhead} 分钟后）→ 弹窗确认按钮（「预览并定时发布」）按红线未点，请人工点确认`
+      );
+      if (fieldsReport) fieldsReport.applied('schedule_at', job?.field_sources?.schedule_at || 'args', fr.target, fr.value);
+    } else {
+      warn(STEP, `定时发布时间没设上：${fr.reason} —— 请人工在页面里设置（**不会降级为立即发布**）`);
+      if (fieldsReport)
+        fieldsReport.failed(
+          'schedule_at',
+          job?.field_sources?.schedule_at || 'args',
+          fr.target || String(rawScheduleAt),
+          fr.value || null,
+          fr.code || 'schedule_fill_failed'
+        );
+    }
+  } else {
+    if (fieldsReport) fieldsReport.skippedUnset('schedule_at', 'unset');
   }
 }
 
