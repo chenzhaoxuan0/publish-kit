@@ -73,3 +73,18 @@
    后续若把这两处迁到 clickVerified，把预算再调小。
 4. **截图能力**：本机 ego 的截图接口现在 15s 超时（连 `doctor` 探活都失败）→ 证据链目前靠 DOM + 回执；
    若要图片证据，需要先修 ego 截图。
+
+## 7. 门禁（收口复跑）
+
+| 门禁 | 结果 |
+|---|---|
+| operation 全量 `06_tools/tests/run-all.mjs` | **71/74 suites passed（3 failed）**，417.50s |
+| 剩余 3 个失败 | `p0-eval-harness-and-skip` / `p1-stateless-ssot-l2` / `r17-d1-ego-args-bridge`——同一根因：本 worktree 缺 gitignored 的 `.agents/skills/ego-publish/config.yaml`，与本次改动无关 |
+| 嵌套仓 `tests/run-all.mjs` | **16/16 PASS**（36.49s） |
+| 脱敏 `secret-scanner.mjs --dir 06_tools/publish-kit` | ✓ SCAN_CLEAN 0 hits（206 文件） |
+| `sync-publish-kit.mjs` | ✓ files=129（exported + gates passed，导出后两仓无漂移） |
+
+过程中修掉两处**被本轮改动撞过期**的既有断言（operation `d920bf5`）：
+① 抖音×3 单测硬断言 `verified_round === 'pk27-offline'`（`4925dae` 已按任务书改成 `pk27-live`）→ 改为不锁死轮次；
+② `r9-followups` 的 `D-11b` 还在要求头条长文走「只读校验 + 交 owner 决定」老形状 → 改为断言新契约
+（真填写 + 回读后如实上报 / 填不上报 failed 且明写不降级 / 只读分支仍在 / 旧拒绝分支已删）。

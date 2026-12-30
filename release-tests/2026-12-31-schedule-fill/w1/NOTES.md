@@ -131,7 +131,24 @@
 
 ## 5. 下一步（交 W2 / 主控）
 
-1. **README 覆盖率表**：sync 会自动重写（191/236），按红线未提交 → 集成时跑一次 sync。
+1. **README 覆盖率表**：sync 会自动重写（191/236）——这几行是生成器机械产物且被 `README_DRIFT` 门禁要求，
+   已随 `0fa8959` 单独提交（只动生成块，**没碰 W2 的任何手写 README 文字**）→ 集成时无需再处理。
 2. **头条视频弹窗主按钮**：若 owner 批准一次可撤回验证，可把视频线升级成「点了主按钮再回读页脚」。
 3. **点击预算 175→184**：理由写在测试注释里，后续迁到 clickVerified 就再调小。
 4. **截图**：本机 ego 截图超时，要图片证据需先修 ego。
+
+## 6. 全量测试收口（复跑）
+
+- operation 全量 `node 06_tools/tests/run-all.mjs`：**71/74 suites passed (3 failed)**，417.50s。
+  仅剩 3 个**既有失败**，同一根因：本 worktree 缺 gitignored 的
+  `.agents/skills/ego-publish/config.yaml`（`p0-eval-harness-and-skip` / `p1-stateless-ssot-l2` /
+  `r17-d1-ego-args-bridge`）→ 与本次改动无关，如实报告。
+- 过程中修掉两处**被本轮改动撞过期**的既有断言（operation 提交 `d920bf5`）：
+  ① 抖音×3 单测硬断言 `verified_round === 'pk27-offline'`，但 `4925dae` 已按任务书把 6 目标改成
+     `pk27-live` → 改为 `/^pk27-(offline|live)$/`（不锁死轮次，与 M2 三个新测试同一口径）；
+  ② `r9-followups` 的 `D-11b` 还在要求头条长文走「只读校验 + 交 owner 决定」的老形状 → 改为断言
+     **新契约**：真填写 + 回读后如实上报、填不上报 failed 且明写「不会降级为立即发布」、
+     只读校验分支仍在、旧 `schedule_needs_owner_decision` 分支已删。
+- 嵌套仓 `node tests/run-all.mjs`：**16/16 PASS**（36.49s）。
+- 脱敏 `secret-scanner.mjs --dir 06_tools/publish-kit`：**SCAN_CLEAN 0 hits**（206 文件）。
+- `node 06_tools/sync-publish-kit.mjs`：**✓ files=129**（exported + gates passed，导出后无漂移）。
