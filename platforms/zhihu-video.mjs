@@ -65,6 +65,10 @@
 //      生效判定：主表单封面 img src = pic*.zhimg.com（服务端回图铁证）或 blob: 预览
 //      （data: base64 帧图不算生效）。
 //   ⑪ 内容来源**不加**（2026-09-22 用户裁定：只标注含 AI 生成内容）。
+//   ⑫ ⚠️「开始创作 → 发视频」可能先弹广告/活动弹层，新开 popup 被广告跳到
+//      /topic/<id>/hot?…bidId=…&planId=…（2026-12-30 001-birthday-V2 实证）——
+//      老逻辑只 warn 就继续，在错误页上找不到上传入口。→ dismissZhihuPopups 安全关弹层 +
+//      关被劫持 popup 页、直接 goto /upload-video（仍被跳再重试一次）、复核 URL 才继续。
 //
 // ── 与 Playwright 版的移植差异 ──────────────────────────────────────────
 //   p.waitForEvent('filechooser') → page.waitForFileChooser()
@@ -112,6 +116,69 @@ export const ZHIHU_VIDEO_COMMENT_POLICIES = {
 
 const TOAST_REJECT_RE = /视频必须大于\s*100\s*KB|格式不支持|上传失败|文件过大|视频无法解析|请重新选择上传/i;
 
+/** 是否已落在知乎视频投稿页 /upload-video（广告跳转页一律不算） */
+export function isZhihuUploadVideoUrl(url) {
+  return /zhihu\.com\/upload-video/i.test(String(url || ''));
+}
+
+/**
+ * 安全关闭知乎广告/活动/促销弹层（坑位⑫，2026-12-30 001-birthday-V2 实证）。
+ * 只点明确的关闭控件（.Modal-closeButton / aria-label=关闭 / Modal·Ad 容器内 class 含 close
+ * 的按钮），仅当确有 Modal/dialog 遮罩在时按一次 Escape 兜底；**绝不**点发布/提交类按钮，
+ * **绝不**主动导航离开当前页。没有弹层时是零操作 no-op。
+ */
+export async function dismissZhihuPopups(page, { step = STEP } = {}) {
+  const res = await page
+    .evaluate(() => {
+      const isVis = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        if (!(r.width > 0 && r.height > 0)) return false;
+        if (typeof getComputedStyle === 'function') {
+          const cs = getComputedStyle(el);
+          if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+        }
+        return true;
+      };
+      const closeSels = [
+        '.Modal-closeButton',
+        'button[aria-label="关闭"]',
+        '[class*="Modal"] button[class*="close"]',
+        '[class*="Modal"] button[class*="Close"]',
+        '[class*="modal"] button[class*="close"]',
+        '[class*="Ad"] button[class*="close"]',
+        '[class*="Ad"] [role="button"][class*="close"]',
+      ];
+      const clicked = [];
+      const seen = new Set();
+      for (const sel of closeSels) {
+        for (const el of document.querySelectorAll(sel)) {
+          if (!isVis(el) || seen.has(el)) continue;
+          // 保险：绝不碰发布/提交语义的控件
+          const cls = String(el.className || '');
+          if (/publish|submit|Confirm--primary/i.test(cls)) continue;
+          if (el.closest && el.closest('[class*="Publish"], [class*="publish"]')) continue;
+          seen.add(el);
+          try {
+            el.click();
+            clicked.push(String(el.getAttribute('aria-label') || cls || el.tagName || '').slice(0, 40));
+          } catch {}
+        }
+      }
+      const hasOverlay = [...document.querySelectorAll('[class*="Modal"], [class*="modal"], [role="dialog"]')].some(isVis);
+      return { clicked, hasOverlay };
+    })
+    .catch(() => ({ clicked: [], hasOverlay: false }));
+  if (res.hasOverlay && page.keyboard && typeof page.keyboard.press === 'function') {
+    await page.keyboard.press('Escape').catch(() => {});
+  }
+  if (res.clicked.length || res.hasOverlay) {
+    await sleep(300);
+    log(step, `知乎弹层清理：关闭钮 x${res.clicked.length}${res.hasOverlay ? ' + Escape（有遮罩）' : ''}`);
+  }
+  return { ok: true, closedButtons: res.clicked.length, sawOverlay: res.hasOverlay };
+}
+
 export function checkZhihuVideoMinBytes(bytes) {
   const n = Number(bytes || 0);
   if (!Number.isFinite(n) || n < ZHIHU_VIDEO_MIN_BYTES) {
@@ -145,35 +212,38 @@ export async function uploadZhihuVideo(page, videoFile, { step = STEP } = {}) {
       }
     }
   }
-  const trigger = await waitFor(
-    async () =>
-      page
-        .evaluate(() => {
-          const vis = (el) => {
-            const r = el.getBoundingClientRect();
-            return r.width > 20 && r.height > 8 && r.y >= 0 && r.y < window.innerHeight * 2;
-          };
-          const WANT = ['上传视频', '选择视频', '本地上传', '点击上传'];
-          const cands = [...document.querySelectorAll('button,a,div,span,label')].filter((el) => {
-            const t = (el.textContent || '').trim();
-            if (!vis(el)) return false;
-            if (WANT.includes(t)) return true;
-            return t.length < 40 && /点击上传|拖.*视频|拖.*上传|选择.*视频/.test(t);
-          });
-          if (!cands.length) return null;
-          cands.sort((a, b) => {
-            const ra = a.getBoundingClientRect();
-            const rb = b.getBoundingClientRect();
-            return ra.width * ra.height - rb.width * rb.height;
-          });
-          const el = cands[0];
-          el.scrollIntoView({ block: 'center' });
+  const scanTrigger = () =>
+    page
+      .evaluate(() => {
+        const vis = (el) => {
           const r = el.getBoundingClientRect();
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2, tag: el.tagName, text: (el.textContent || '').trim().slice(0, 24) };
-        })
-        .catch(() => null),
-    { timeout: 25000, interval: 400, step }
-  ).catch(() => null);
+          return r.width > 20 && r.height > 8 && r.y >= 0 && r.y < window.innerHeight * 2;
+        };
+        const WANT = ['上传视频', '选择视频', '本地上传', '点击上传'];
+        const cands = [...document.querySelectorAll('button,a,div,span,label')].filter((el) => {
+          const t = (el.textContent || '').trim();
+          if (!vis(el)) return false;
+          if (WANT.includes(t)) return true;
+          return t.length < 40 && /点击上传|拖.*视频|拖.*上传|选择.*视频/.test(t);
+        });
+        if (!cands.length) return null;
+        cands.sort((a, b) => {
+          const ra = a.getBoundingClientRect();
+          const rb = b.getBoundingClientRect();
+          return ra.width * ra.height - rb.width * rb.height;
+        });
+        const el = cands[0];
+        el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, tag: el.tagName, text: (el.textContent || '').trim().slice(0, 24) };
+      })
+      .catch(() => null);
+  let trigger = await waitFor(scanTrigger, { timeout: 25000, interval: 400, step }).catch(() => null);
+  if (!trigger) {
+    // 坑位⑫：广告/活动弹层可能盖住上传入口 → 先安全关弹层，再补扫一轮
+    await dismissZhihuPopups(page, { step });
+    trigger = await waitFor(scanTrigger, { timeout: 8000, interval: 400, step }).catch(() => null);
+  }
   if (!trigger) {
     throw new Error('未找到视频上传入口（input.VideoUploadButton-fileInput 与「上传视频」按钮均缺失）。');
   }
@@ -1539,6 +1609,9 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
     throw new Error(`知乎未登录：${url}\n请在 ego lite 窗口里手动扫码登录后重跑（本脚本绝不自动登录）。`);
   }
 
+  // 坑位⑫：创作中心可能先弹广告/活动弹层（把「开始创作」盖住）→ 先安全清理
+  await dismissZhihuPopups(page, { step: STEP });
+
   const startBtn = await waitFor(
     async () =>
       page
@@ -1626,10 +1699,40 @@ if (!globalThis.__OP_NO_AUTORUN) runDriver(async () => {
   if (/signin|login/i.test(vurl)) {
     throw new Error(`知乎未登录：${vurl}\n请在 ego lite 窗口里手动扫码登录后重跑。`);
   }
-  if (!/upload-video/.test(vurl)) {
-    warn(STEP, `当前页不是 upload-video（${vurl}），继续尝试（页面可能还在跳转）`);
+
+  // ── 坑位⑫ 广告弹层劫持恢复（2026-12-30 001-birthday-V2 实证）──────────────
+  // 「发视频」新开的 popup 可能被广告跳到 /topic/<id>/hot?…bidId=…&planId=…。
+  // 恢复：关掉被劫持的 popup 页（若有）→ 回主页直接 goto /upload-video（仍被跳转
+  // 再重试一次）→ 关弹层 → 复核确在 /upload-video 才继续填单。
+  if (!isZhihuUploadVideoUrl(vurl)) {
+    warn(STEP, `当前页不是 upload-video（${vurl}），疑似广告弹层劫持 → 直接导航 /upload-video 恢复`);
+    if (videoPage !== page) {
+      await Promise.resolve(videoPage.close?.()).catch(() => {});
+      videoPage = page;
+    }
+    let landed = '';
+    for (let i = 0; i < 2 && !isZhihuUploadVideoUrl(landed); i++) {
+      await videoPage.goto(VIDEO_URL, { timeout: 45000, waitUntil: 'domcontentloaded' }).catch((e) => {
+        warn(STEP, `goto /upload-video 有告警（${e.message}），继续`);
+      });
+      await dismissZhihuPopups(videoPage, { step: STEP });
+      landed = String(await videoPage.url());
+      if (!isZhihuUploadVideoUrl(landed)) {
+        warn(STEP, `第 ${i + 1} 次 goto 后仍不在 upload-video（${landed}），再试`);
+      }
+    }
+    if (!isZhihuUploadVideoUrl(landed)) {
+      throw new Error(
+        `无法落到知乎视频投稿页 /upload-video（当前 ${landed}）。\n` +
+          `可能被平台广告持续跳转或未登录 —— 请在 ego lite 窗口人工确认后重跑（本脚本绝不自动登录）。`
+      );
+    }
   }
-  log(STEP, `知乎视频投稿页已开：${vurl}`);
+  const vurlFinal = String(await videoPage.url());
+  if (/signin|login/i.test(vurlFinal)) {
+    throw new Error(`知乎未登录：${vurlFinal}\n请在 ego lite 窗口里手动扫码登录后重跑。`);
+  }
+  log(STEP, `知乎视频投稿页已开：${vurlFinal}`);
 
   // ── 4. 上传视频（R17：setInputFiles 优先，失败回退原生 filechooser）─────────
   const upRes = await uploadZhihuVideo(videoPage, videoFile, { step: STEP });

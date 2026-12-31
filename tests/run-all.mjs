@@ -22,6 +22,8 @@ const SUITES = [
   'tests/stateless-submit.test.mjs',
   'tests/form-controls.test.mjs',
   'tests/zhihu-video.test.mjs',
+  'tests/zhihu-video-ad-recovery.test.mjs',
+  'tests/config-userdir-fallback.test.mjs',
   'tests/scaffold-target.test.mjs',
   'tests/init-and-api-channels.test.mjs',
   'tests/v26-cli-prep-and-skill.test.mjs',

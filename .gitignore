@@ -30,3 +30,6 @@ node_modules/
 .tmp/
 result-*.json
 publish-quota.json
+
+# Release test bundles & promo-material staging (kept out of the repo push stream)
+release-tests/
