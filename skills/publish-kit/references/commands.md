@@ -1,4 +1,4 @@
-# publish-kit v2.7.0 命令速查
+# publish-kit v2.7.1 命令速查
 
 ## 统一 CLI：`bin/publish-kit.mjs`
 
@@ -117,7 +117,7 @@ node bin/publish-kit.mjs submit publish.json --mode review --json
 ## 环境变量
 
 - `PUBLISH_KIT_HOME`：覆写外部用户目录（默认 Windows `%LOCALAPPDATA%\publish-kit`，POSIX `~/.config/publish-kit`）；自动加载该目录下 `.env`（**严格拒收** repo-cwd 或含 `.git` 目录下的 `.env`）
-- `PUBLISH_KIT_CONFIG`：显式指定外部 `config.yaml` 路径
+- `PUBLISH_KIT_CONFIG`：显式指定外部 `config.yaml` 路径（未显式指定且仓内无 `config.yaml` 时回退用户目录 `config.yaml`；显式指定或 `--stateless` 下禁用用户目录凭据兜底）
 - `OP_SCREENSHOT_DIR`：覆写截图输出目录（默认在 `PUBLISH_KIT_HOME` 或 `--stateless` 下落入 `defaultUserDataDir()/screenshots`，不污染仓库）
 - `X_TRANSPORT`：设 `api` 强制切换 `x.post` 为可选付费 X API v2（默认零 API 成本 EgoLite 浏览器填单；`x.post` 的 `fields.schedule_at` ISO-8601 在 review 模式**真填写**安排表（只把时刻写回 composer，**绝不点**最终 `Schedule`/`Post`））
 - `WECHAT_APP_ID` / `WECHAT_APP_SECRET`：公众号 API 凭证环境变量覆写

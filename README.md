@@ -180,6 +180,7 @@ node bin/publish-kit.mjs doctor --probe-api x --json
 - 推荐直接通过环境变量注入，或写入仓外用户目录的 **`.env`** / **`config.yaml`**（`defaultUserDataDir()`；**严格拒收**仓库 cwd 或含 `.git` 目录下的 `.env`）：
   - Windows：`%LOCALAPPDATA%\publish-kit\.env` 或 `%LOCALAPPDATA%\publish-kit\config.yaml`
   - POSIX：`$XDG_CONFIG_HOME/publish-kit/.env`（或 `~/.config/publish-kit/.env`）
+  - 仓内无 `config.yaml` 时自动回退上述用户目录 `config.yaml`；若激活文档缺失**凭据字段**，仅非显式配置来源且非 `--stateless` 模式下会回退读取用户目录 `config.yaml`（业务字段永不跨源泄漏）。
 - 可用 `node bin/publish-kit.mjs doctor --json` 查看本机精确的 `envFilePath` / `envFilePresent` 与 `configPath`；环境变量优先级高于 `.env` 文件。
 - 可通过 `PUBLISH_KIT_HOME` 覆写数据目录，通过 `PUBLISH_KIT_CONFIG` 指定配置文件路径，或通过 `OP_SCREENSHOT_DIR` 指定截图目录。
 - **截图隔离与 EgoLite `__OP_ARGS__` IPC 桥接**：`screenshotDir()` 严格按 `globalThis.__OP_ARGS__.screenshot_dir` > `OP_SCREENSHOT_DIR` > 显式 `config.yaml` `publish.screenshot_dir`（仅文件存在时读取）> `globalThis.__OP_ARGS__.publish_kit_home/screenshots` > `OP_STATELESS=1` 或裸 `PUBLISH_KIT_HOME` 下的 `defaultUserDataDir()/screenshots` 解析（裸设 `PUBLISH_KIT_HOME` 无 `config.yaml` 绝不抛错）。宿主机 `ego-direct.mjs` / `publish-all.mjs` / `wechat.mjs` 会在 `__OP_ARGS__` 中显式桥接 `screenshot_dir` 与 `publish_kit_home`，确保仓内零 `screenshots/` 写入。

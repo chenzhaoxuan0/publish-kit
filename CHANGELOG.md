@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1] - 2026-12-31
+
+补丁版，收录 2026-12-30 实证的两处缺陷修复，并将发布测试与宣传素材目录从推送流中隔离。
+
+### 修复
+
+- **凭据回退与配置隔离（`lib/config.mjs`）**：
+  - *现象*：`config.yaml` 被 `.gitignore` 排除（凭据绝不入仓），镜像/新克隆或仓内配置缺项时，YouTube 等 API 通道触发 `CREDENTIALS_REQUIRED`（2026-12-30 实证）。
+  - *根因与修复*：新增 `pickDefaultConfigPath()` / `resolveDefaultConfigPath()`，默认仓内 `config.yaml` 缺失时回退仓外用户目录 `PUBLISH_KIT_HOME` / `%LOCALAPPDATA%\publish-kit\config.yaml`（两处皆缺仍指向仓内路径以引导配置）；`hint()` 在激活文档缺失**凭据字段**（`CREDENTIAL_FIELDS` 白名单）时懒加载回退用户目录 `config.yaml`，业务字段绝不跨配置泄漏。同时收紧隔离闸门：显式指定配置来源（`__OP_ARGS__.configPath` / `OP_CONFIG_PATH` / `PUBLISH_KIT_CONFIG`）或处于 `--stateless`（`OP_STATELESS=1`）模式时，**禁用**用户目录兜底，保证单测、CI 与评测镜像的配置唯一权威。
+  - *回归*：新增 `tests/config-userdir-fallback.test.mjs`。
+- **知乎视频广告/活动弹层劫持恢复（`platforms/zhihu-video.mjs`）**：
+  - *现象*：进入创作中心点击「开始创作 → 发视频」时，可能先弹出广告/活动遮罩，新开 popup 页会被广告跳至 `/topic/<id>/hot?…bidId=…&planId=…`，旧逻辑仅打印警告便继续执行，导致在错误页面上找不到视频上传入口（2026-12-30 实证）。
+  - *根因与修复*：新增 `dismissZhihuPopups()` 安全关闭明确的广告/活动弹层关闭钮（`.Modal-closeButton`、`button[aria-label="关闭"]` 及 Modal/Ad 容器内 close 控件，仅在确有遮罩时按一次 Escape 兜底，严格避开发布/提交按钮且绝不主动导航离开）；新增 `isZhihuUploadVideoUrl()`，在上传入口未找到时先清理弹层再补扫，若 popup 被劫持则关闭该 popup 并直接 `goto /upload-video`（最多重试两次并复核 URL 确在 `/upload-video` 才继续）。
+  - *回归*：新增 `tests/zhihu-video-ad-recovery.test.mjs`。
+
+### 变更
+
+- **`.gitignore`**：新增 `release-tests/`，后续发布测试包与宣传素材暂存目录不再进入仓库推送流（已跟踪的历史证据不受影响）。
+
 ## [2.7.0] - 2026-12-31
 
 本版把「定时发布」从**只读校验**升级为**真填写（填入 + 回读）**：review 模式下按 `fields.schedule_at` 的未来时刻切到平台的定时控件、写入时刻、回读核对，**停在最终提交前**交本人点。默认语义不变（`false` / 缺省 = 跳过不动）；新增统一契约层与离线窗口校验。
